@@ -2,6 +2,8 @@
 
 # Solutions-cards
 
+[![CI](https://github.com/AngelRodIT/solutions-cards/actions/workflows/ci.yml/badge.svg)](https://github.com/AngelRodIT/solutions-cards/actions/workflows/ci.yml)
+
 Created in [T3 Code](https://t3.codes).
 
 El proyecto prepara un entrenador de inglés para personas de TI, adaptado a una vacante y a su experiencia.
@@ -18,7 +20,9 @@ Estado: MVP definido y desarrollo preparado para AWS Amplify Your Ideas. La apli
 - [Verificación de acceso para jueces](docs/verificacion-acceso-jueces.md).
 - [Plan de desarrollo y tareas con criterios de aceptación](docs/desarrollo/plan.md).
 - [Arquitectura, módulos y contratos](docs/desarrollo/arquitectura.md).
+- [Plan y seguimiento en GitHub Issues](https://github.com/AngelRodIT/solutions-cards/issues/1).
+- [Contribución y checks en GitHub Actions](CONTRIBUTING.md).
 
-El alcance principal está confirmado. Quedan decisiones de integración y validación, especialmente el proveedor de voz. El repositorio aún requiere licencia OSI y publicación antes de la entrega.
+El alcance principal está confirmado y el repositorio es público. El estado de trabajo se mantiene en GitHub Issues y cada cambio de desarrollo se valida en GitHub Actions mediante PR. Quedan decisiones de integración y validación, especialmente el proveedor de voz y la licencia OSI antes de la entrega.
 
-Para iniciar el desarrollo, leer el plan y `AGENTS.md`. La configuración de Node está en `mise.toml`. Todavía no existen comandos de arranque o pruebas de la aplicación.
+Para iniciar el desarrollo, leer el plan y `AGENTS.md`. La configuración de Node está en `mise.toml`. Los checks actuales del repositorio se ejecutan según `CONTRIBUTING.md`. Todavía no existen comandos de arranque ni tests de la aplicación.

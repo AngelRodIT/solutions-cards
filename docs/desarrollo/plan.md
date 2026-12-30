@@ -2,6 +2,8 @@
 
 Estado al 30 de diciembre de 2026. Este plan prepara el trabajo; sus tareas de implementación todavía no están hechas.
 
+El seguimiento de ejecución se mantiene en [el issue principal de GitHub](https://github.com/AngelRodIT/solutions-cards/issues/1) y sus sub-issues, con hitos y dependencias. Este documento conserva el diseño técnico. No duplica el estado diario de las tareas.
+
 ## Punto de entrada
 
 1. Leer [las decisiones confirmadas](../preparacion-mvp.md#decisiones-confirmadas-el-30-de-diciembre).
@@ -20,6 +22,7 @@ La preparación por texto, el PDF, las dos habilidades, el repaso, los invitados
 - Trabajar con Gen 3 y Node fijado en `mise.toml`. Revisar versiones compatibles y fijarlas con lockfile al inicializar.
 - Inicializar Next.js con TypeScript conservando la documentación existente. Si el generador rechaza el directorio ocupado, generar en un directorio temporal y copiar únicamente los archivos revisados de la aplicación.
 - Definir scripts de desarrollo, lint, comprobación de tipos y build. No documentar esos scripts como existentes hasta crearlos.
+- Incluir `test:ci`, lockfile y los scripts exigidos por el workflow. Los tests, tipos, lint y build se ejecutan en runners estándar de GitHub Actions. [CONTRIBUTING.md](../../CONTRIBUTING.md) describe el contrato de CI.
 - Inicializar el backend local desde la raíz de la aplicación con `aws amplifygen3 local init --type fullstack` y verificarlo con Docker.
 
 **Aceptación:** arranque y build local reproducibles, documentación conservada, skill acreditada y archivos locales sensibles excluidos de Git. La evidencia se guarda fuera del repositorio y se prepara una copia revisada para el concurso.
@@ -135,6 +138,6 @@ Las pruebas deben comprobar comportamientos con consecuencias reales:
 
 ## Estado de la preparación
 
-Hecho: documentación del contexto, MVP confirmado, propuestas, revisión de reglas, arquitectura, contratos, tareas y protección inicial de archivos locales.
+Hecho: documentación del contexto, MVP confirmado, propuestas, revisión de reglas, arquitectura, contratos, protección inicial de archivos locales y workflow de GitHub Actions para validación del repositorio. El backlog y sus dependencias se gestionan en GitHub.
 
 Pendiente: código de aplicación, lockfile, esquema, pruebas ejecutables, acceso vigente a Bedrock, servicios reales, despliegues y voz. No se han ejecutado las tareas P0 a P7 con este documento.

@@ -1,0 +1,29 @@
+name: Tarea de desarrollo
+description: Define un resultado verificable para el MVP.
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Resultado esperado
+      description: Describe qué podrá hacer el usuario o el desarrollador.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alcance y dependencias
+      description: Enlaza el issue principal y las tareas que bloquean esta entrega.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      description: Indica comportamientos que puedan comprobarse y su evidencia en CI o manual.
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Límites
+      description: Señala costos, proveedores en standby y condiciones que no deben asumirse.

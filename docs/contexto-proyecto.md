@@ -83,9 +83,9 @@ No se han elegido SDK, librería de agentes, esquema de respuestas ni mecanismos
 
 ## Entorno real comprobado
 
-Workspace: `/home/aetherangell/.t3/projects/solutions-cards`.
+Workspace local: raíz del clon de `solutions-cards`. Las rutas específicas de la máquina se conservan en los registros locales, fuera del repositorio.
 
-Repositorio: `https://github.com/AngelRodIT/solutions-cards`. La consulta con GitHub CLI del 30 de diciembre devuelve visibilidad privada y ninguna licencia. El concurso requiere publicarlo y añadir una licencia OSI antes de entregar. MIT fue sugerida, pero no se ha añadido.
+Repositorio: `https://github.com/AngelRodIT/solutions-cards`. El autor pidió hacerlo público y gestionar el trabajo mediante GitHub Issues y GitHub Actions. La licencia OSI sigue pendiente para la entrega. MIT fue sugerida, pero no se ha añadido.
 
 En la comprobación inicial, la rama era `main` con commit `b4f7f74`. Antes de estos documentos solo estaban el README inicial, el icono y `mise.toml` sin seguimiento. No había instrucciones locales de agentes. La preparación posterior incorpora `AGENTS.md` como entrada al MVP, la arquitectura y el plan.
 
@@ -106,7 +106,7 @@ La guía de instalación pide reiniciar el agente después de instalar la skill.
 
 El perfil AWS `solutions-cards` se autenticó mediante autorización de navegador. Se verificaron identidad y listado Gen 3 el 30 de diciembre a las 02:21 UTC. En ese momento no había apps en `us-east-1`. Una consulta posterior a Bedrock informó sesión vencida. No tratar la autenticación como vigente ni volver a pedir claves estáticas.
 
-Los registros privados están en `/home/aetherangell/.local/share/solutions-cards/setup-evidence/20261230T013238Z`. El manifiesto inicial decía autenticación pendiente. El archivo posterior `06-aws-access-check.json` acredita el acceso histórico. Una sesión vencida posterior no invalida ese registro.
+Los registros privados de instalación se conservan fuera del repositorio, en el directorio local de evidencia de configuración. El manifiesto inicial decía autenticación pendiente. El archivo posterior `06-aws-access-check.json` acredita el acceso histórico. Una sesión vencida posterior no invalida ese registro.
 
 El autor tiene cuenta Azure y reportó revisión pendiente de Azure for Students. No se ha verificado suscripción activa, crédito disponible, región ni recurso Speech. No hay credenciales Azure en el proyecto.
 
