@@ -4,6 +4,8 @@ Antes de implementar, lee [el MVP confirmado](docs/preparacion-mvp.md) y [el pla
 
 El estado del trabajo se gestiona en [GitHub Issues](https://github.com/AngelRodIT/solutions-cards/issues/1). Antes de desarrollar, elige un issue y verifica sus dependencias. Entrega el cambio por PR enlazado y comprueba `CI gate` antes de integrar. [CONTRIBUTING.md](CONTRIBUTING.md) define los checks y la diferencia entre validación del repositorio y tests de la app.
 
+La coordinación multiagente en T3 se rige por [la metodología del proyecto](docs/desarrollo/metodologia.md) y el manifiesto declarativo [equipo-t3/equipo.json](equipo-t3/equipo.json): Coordinación con Sonnet 5.5 sin programar, máximo dos especialistas activos, un editor por archivo y un coder por issue (`antigravity/gemini-4-neon` con `thought_level` `high`/`medium` o `claudeAgent/claude-opus-5-6` con `effort` explícito). Todo cambio pasa por revisión independiente sobre el SHA exacto (máximo dos rondas) antes del merge manual del autor. No copiar prompts privados ni registros locales de sesiones a Git.
+
 Para módulos, datos y adaptadores, usa [la arquitectura](docs/desarrollo/arquitectura.md). Los contratos son diseño pendiente de implementar, no funciones existentes.
 
 Azure permanece en standby hasta resolver cuenta y reglas del concurso. El [plan de reactivación](docs/desarrollo/plan.md#reactivación-de-la-voz) define la evidencia necesaria. Avanza con el recorrido por texto sin fabricar evaluación oral.
