@@ -20,6 +20,7 @@ Estado: MVP definido y desarrollo preparado para AWS Amplify Your Ideas. La apli
 - [Verificación de acceso para jueces](docs/verificacion-acceso-jueces.md).
 - [Plan de desarrollo y tareas con criterios de aceptación](docs/desarrollo/plan.md).
 - [Arquitectura, módulos y contratos](docs/desarrollo/arquitectura.md).
+- [Metodología multiagente en T3](docs/desarrollo/metodologia.md) y [manifiesto declarativo del equipo](equipo-t3/equipo.json).
 - [Plan y seguimiento en GitHub Issues](https://github.com/AngelRodIT/solutions-cards/issues/1).
 - [Contribución y checks en GitHub Actions](CONTRIBUTING.md).
 

@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "declarativeOnly": true,
+  "note": "Manifiesto declarativo para Solutions-cards. Guardar este archivo no crea sesiones en T3, no activa revisores ni instala servicios.",
+  "projectName": "solutions-cards",
+  "projectId": null,
+  "projectRoot": ".",
+  "stateSource": "github-issues",
+  "maxConcurrentSpecialists": 2,
+  "singleEditorPerFile": true,
+  "oneCoderPerIssue": true,
+  "maxReviewRounds": 2,
+  "automaticFallback": false,
+  "automaticCreditPurchase": false,
+  "paidApiSetup": false,
+  "automaticAstra": false,
+  "autoMerge": false,
+  "manualMergeOnly": true,
+  "timersOrSchedules": false,
+  "executionModel": {
+    "delegationTool": "delegate_task",
+    "codeIsolation": "worktree",
+    "createSixSessionsAutomatically": false,
+    "createTopLevelThreadsForSpecialists": false
+  },
+  "localStateIgnoredByGit": [
+    "equipo-t3/sesiones.json",
+    "equipo-t3/tareas.json",
+    "equipo-t3/*.local.json"
+  ],
+  "auth": {
+    "subscriptions": "Usar suscripciones existentes del autor; sin APIs de pago para agentes ni compra automática de créditos.",
+    "credentialsInGit": false,
+    "privatePromptsIncluded": false
+  },
+  "productConstraints": {
+    "azureVoiceStandby": true,
+    "productBudgetUsdMax": 50,
+    "bedrockIsProductServiceOnly": true
+  },
+  "roles": [
+    {
+      "id": "coordinacion",
+      "name": "Coordinación",
+      "provider": "claudeAgent",
+      "model": "claude-sonnet-5-5",
+      "options": {
+        "effort": "low"
+      },
+      "editsCode": false,
+      "status": "declarative",
+      "note": "Planifica, redacta handoffs y lanza delegados bajo demanda. No programa ni sustituye al coder."
+    },
+    {
+      "id": "desarrollo",
+      "name": "Desarrollo",
+      "selectionPolicy": "one_coder_per_issue",
+      "defaultCoder": "neon",
+      "allowedCoders": [
+        {
+          "id": "neon",
+          "provider": "antigravity",
+          "model": "gemini-4-neon",
+          "options": {
+            "thought_level": "high"
+          },
+          "allowedOptions": {
+            "thought_level": [
+              "high",
+              "medium"
+            ]
+          },
+          "catalogVerified": true,
+          "note": "thought_level high por defecto; medium para trabajo ligero. En Antigravity la opción expuesta por T3 es thought_level."
+        },
+        {
+          "id": "opus",
+          "provider": "claudeAgent",
+          "model": "claude-opus-5-6",
+          "options": {
+            "effort": null
+          },
+          "requiresExplicitEffort": true,
+          "catalogVerified": true,
+          "note": "Habilitado como coder por decisión explícita del autor; indicar effort en cada encargo."
+        }
+      ],
+      "status": "declarative",
+      "note": "Un coder por issue. Cambio de coder solo tras detener al anterior y dejar handoff. Sin sustitución automática."
+    },
+    {
+      "id": "revision",
+      "name": "Revisión",
+      "provider": "claudeAgent",
+      "model": "claude-sonnet-5-5",
+      "options": {
+        "effort": "high"
+      },
+      "readOnly": true,
+      "independentOf": [
+        "desarrollo",
+        "coordinacion"
+      ],
+      "verdictFormat": "SOL APROBADO <sha> | SOL CAMBIOS <sha>",
+      "maxRounds": 2,
+      "status": "not_activated",
+      "adaptation": "Prioridad de la skill local agente-sol vigente (Sonnet 5.5 con effort high) frente al perfil codex/gpt-6.2-sol de la plantilla base."
+    },
+    {
+      "id": "investigacion",
+      "name": "Investigación",
+      "provider": "antigravity",
+      "model": "gemini-4-hydrogen",
+      "options": {
+        "thought_level": "medium"
+      },
+      "readOnly": true,
+      "status": "unverified_not_activated"
+    },
+    {
+      "id": "diseno_contenido",
+      "name": "Diseño y contenido",
+      "provider": "antigravity",
+      "model": "gemini-4-neon",
+      "options": {
+        "thought_level": "medium"
+      },
+      "status": "unverified_not_activated"
+    },
+    {
+      "id": "operaciones",
+      "name": "Operaciones",
+      "provider": "antigravity",
+      "model": "gemini-3.8-flash",
+      "options": {
+        "thought_level": "low"
+      },
+      "status": "unverified_not_activated"
+    }
+  ]
+}

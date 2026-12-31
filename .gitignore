@@ -16,5 +16,10 @@ coverage/
 amplify.local.json
 .setup-evidence/
 
+# Local T3 team state (sessions, IDs and local task logs)
+equipo-t3/sesiones.json
+equipo-t3/tareas.json
+equipo-t3/*.local.json
+
 # Operating system files
 .DS_Store
