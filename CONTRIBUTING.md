@@ -6,7 +6,7 @@ El backlog y el estado del desarrollo se mantienen en [GitHub Issues](https://gi
 
 1. Elegir un issue listo y comprobar sus dependencias. Azure y las tareas de voz permanecen en standby.
 2. Crear una rama para ese issue (un coder por issue y un editor por archivo) y mantener acotado el cambio.
-3. Ejecutar los checks locales y pasar revisión independiente sobre el SHA exacto (máximo dos rondas, formato `SOL APROBADO`/`SOL CAMBIOS` según la adaptación vigente) antes de publicar o integrar.
+3. Ejecutar los checks locales, publicar el commit en la rama del issue y pasar revisión independiente sobre el SHA exacto ya publicado (máximo dos rondas, formato `SOL APROBADO`/`SOL CAMBIOS` según la adaptación vigente) antes de abrir o integrar el cambio (ver seguimiento en #18).
 4. Abrir un pull request que enlace el issue, describa el resultado y aporte evidencia de validación. Usar `Closes #N` solo si el PR resuelve todos los criterios del issue; en caso contrario, usar `Refs #N`.
 5. Esperar el check `CI gate` y resolver sus fallos antes de integrar. El merge es manual del autor; no usar auto-merge ni bypass de protección.
 6. Cerrar el issue solo cuando se cumplan sus criterios. Registrar cualquier validación manual pendiente y mantener los registros locales de sesiones o tareas fuera de Git.
@@ -22,9 +22,9 @@ node --test scripts/check-repository.test.mjs
 node scripts/check-repository.mjs
 ```
 
-El primer comando prueba el validador del repositorio. El segundo comprueba enlaces Markdown, fragmentos locales, rutas que no deben versionarse y el contrato futuro de CI de la app.
+El primer comando prueba el validador del repositorio. El segundo comprueba enlaces Markdown, fragmentos locales, rutas que no deben versionarse y el contrato de CI de la app.
 
-Todavía no hay aplicación ni tests funcionales del producto. GitHub Actions lo indica y omite el job de aplicación. Al añadir `package.json`, el repositorio debe incluir `package-lock.json` y scripts `lint`, `typecheck`, `test:ci` y `build`. El job de aplicación los ejecuta automáticamente; si faltan, el check falla.
+Con `package.json` y `package-lock.json` presentes en la raíz, GitHub Actions detecta automáticamente la aplicación y ejecuta los cuatro scripts obligatorios (`npm run lint`, `npm run typecheck`, `npm run test:ci` y `npm run build`). Si alguno falta o falla, el `CI gate` falla. `npm run test:ci` incluye los tests del validador del repositorio y las pruebas de comportamiento de la aplicación.
 
 Los tests de CI deben usar datos ficticios y servicios simulados cuando corresponda. Las llamadas reales a Bedrock y cualquier prueba cloud con costo se ejecutan aparte, con evidencia y límites. Azure no recibe solicitudes mientras esté en standby.
 

@@ -1,0 +1,36 @@
+{
+  "name": "solutions-cards",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Entrenador de inglés laboral para personas de TI que hablan español.",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test:ci": "node --test scripts/check-repository.test.mjs tests/*.test.ts"
+  },
+  "dependencies": {
+    "@aws-amplifygen3/auth-js": "1.0.0",
+    "@aws-amplifygen3/backend-client-js": "1.0.0",
+    "@aws-amplifygen3/db-js": "1.0.0",
+    "@aws-amplifygen3/postgrest-js": "1.0.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@aws-amplifygen3/adapter-nextjs": "1.1.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "typescript": "5.9.3"
+  }
+}

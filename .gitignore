@@ -1,6 +1,7 @@
 # Dependencies and generated output
 node_modules/
 .next/
+/.amplify/
 out/
 dist/
 coverage/
@@ -23,3 +24,5 @@ equipo-t3/*.local.json
 
 # Operating system files
 .DS_Store
+
+/amplify.local.json

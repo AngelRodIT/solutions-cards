@@ -6,14 +6,43 @@
 
 Created in [T3 Code](https://t3.codes).
 
-El proyecto prepara un entrenador de inglés para personas de TI, adaptado a una vacante y a su experiencia.
+El proyecto construye un entrenador de inglés para personas de TI que hablan español, adaptado a una vacante y a su experiencia real.
 
-El MVP incluye carga de CV en PDF con texto seleccionable y práctica de dos habilidades: presentarse y explicar un proyecto. La pronunciación y entonación se trabajan con frases guiadas; las respuestas libres reciben análisis de contenido e inglés.
+El MVP confirmado incluye carga de CV en PDF con texto seleccionable y práctica de dos habilidades: presentarse y explicar un proyecto. La pronunciación y entonación se trabajarán con frases guiadas; las respuestas libres recibirán análisis de contenido e inglés.
 
-Se podrá probar el recorrido completo sin registro mediante una sesión de invitado con voz real y límites de consumo. El registro será opcional para conservar el historial.
+El recorrido evaluable final funcionará sin registro mediante una sesión de invitado con límites de consumo, y el registro será opcional para conservar el historial.
 
-Estado: MVP definido y desarrollo preparado para AWS Amplify Your Ideas. La aplicación todavía no está implementada. Azure está en standby hasta aprobar la cuenta y aclarar su uso en el concurso. El trabajo activo puede avanzar con PDF, práctica escrita, datos, invitados, tutor de texto y repaso.
+## Estado actual (P0)
 
+Base ejecutable inicial implementada (Next.js 16, TypeScript, Node 24 y AWS Amplify Gen 3 local con Docker). Esta entrega **no es el MVP completo**: todavía están pendientes el recorrido de invitado por texto (P1), la carga de CV en PDF (P2), las tablas con RLS y control de consumo (P3), el tutor en Bedrock (P4) y el flujo de repaso (P5). La voz con Azure Speech permanece no configurada en esta base y no se simulan métricas acústicas.
+
+## Arranque y comprobaciones locales
+
+Requisitos: Node `24.24.0` ([mise.toml](mise.toml)), `npm`, AWS CLI v2 con `aws amplifygen3` y Docker para el backend local. Ver la guía detallada en [arranque local y trazabilidad](docs/desarrollo/arranque-local.md).
+
+```bash
+npm ci
+npm run lint
+npm run typecheck
+npm run test:ci
+npm run build
+node scripts/check-repository.mjs
+```
+
+Para iniciar el backend local de Amplify Gen 3 y el servidor de desarrollo Next.js:
+
+```bash
+mise exec -- aws amplifygen3 local run
+# en otra terminal para comprobar o detener:
+aws amplifygen3 local status
+aws amplifygen3 local stop
+```
+
+También se puede arrancar solo la aplicación web sin claves cloud mediante `npm run dev` (o `npm run start` tras `npm run build`).
+
+## Documentación del proyecto
+
+- [Arranque local, comandos y resumen de uso de la skill](docs/desarrollo/arranque-local.md).
 - [Contexto y estado real del entorno](docs/contexto-proyecto.md).
 - [Handoff para elaborar propuestas y preguntas](docs/handoff-propuestas.md).
 - [Preparación del MVP y decisiones pendientes](docs/preparacion-mvp.md).
@@ -24,6 +53,4 @@ Estado: MVP definido y desarrollo preparado para AWS Amplify Your Ideas. La apli
 - [Plan y seguimiento en GitHub Issues](https://github.com/AngelRodIT/solutions-cards/issues/1).
 - [Contribución y checks en GitHub Actions](CONTRIBUTING.md).
 
-El alcance principal está confirmado y el repositorio es público. El estado de trabajo se mantiene en GitHub Issues y cada cambio de desarrollo se valida en GitHub Actions mediante PR. Quedan decisiones de integración y validación, especialmente el proveedor de voz y la licencia OSI antes de la entrega.
-
-Para iniciar el desarrollo, leer el plan y `AGENTS.md`. La configuración de Node está en `mise.toml`. Los checks actuales del repositorio se ejecutan según `CONTRIBUTING.md`. Todavía no existen comandos de arranque ni tests de la aplicación.
+El alcance principal está confirmado y el repositorio es público. El estado de trabajo se mantiene en GitHub Issues y cada cambio de desarrollo se valida en GitHub Actions mediante PR. Quedan decisiones de integración y validación, especialmente el recurso y elegibilidad de voz y la licencia OSI antes de la entrega.
