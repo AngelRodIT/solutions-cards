@@ -14,8 +14,8 @@
   "automaticCreditPurchase": false,
   "paidApiSetup": false,
   "automaticAstra": false,
-  "autoMerge": false,
-  "manualMergeOnly": true,
+  "autoMerge": true,
+  "manualMergeOnly": false,
   "timersOrSchedules": false,
   "executionModel": {
     "delegationTool": "delegate_task",
@@ -137,5 +137,10 @@
       },
       "status": "unverified_not_activated"
     }
-  ]
+  ],
+  "mergeRequirements": {
+    "independentApproval": "SOL APROBADO <current-head-sha>",
+    "requiredCheck": "CI gate",
+    "bypassBranchProtection": false
+  }
 }
