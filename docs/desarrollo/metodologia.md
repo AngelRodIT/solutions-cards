@@ -41,7 +41,7 @@ Reglas de concurrencia:
 - **Veredicto:** según la skill local `agente-sol` vigente, el revisor es Claude Sonnet 5.5 (`effort: "high"`) y conserva el formato `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`.
 - **PR y CI gate:** todo cambio se integra por PR enlazado al issue con el check `CI gate` en verde ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - **Cierre de issues:** incluir `Closes #N` únicamente si el PR cumple todos los criterios del issue; en entregas parciales usar `Refs #N`.
-- **Merge manual:** solo el autor realiza el merge. Quedan descartados el auto-merge y cualquier bypass de protección de rama.
+- **Merge tras aprobación:** por decisión del autor del 31 de diciembre de 2026, Coordinación realiza el merge cuando existe `SOL APROBADO <sha>` de la revisión independiente para el head actual y `CI gate` está en verde. No requiere otra confirmación del autor. Si cambia el head, obtener la revisión del nuevo SHA antes de integrar. Mantener las protecciones de rama y verificar el estado `MERGED` en GitHub.
 
 ## Herramientas reales de T3
 
