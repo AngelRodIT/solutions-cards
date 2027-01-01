@@ -1154,3 +1154,66 @@ ins {
     max-width: 100%;
   }
 }
+
+/* Ayuda con hechos propios: plantilla con huecos y hechos utilizables */
+.prompt.hint {
+  font-size: 1.15rem;
+  align-content: start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.hint-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hint-empty {
+  font-size: 0.95rem;
+}
+
+.hint-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 16px;
+}
+
+.template-line {
+  line-height: 2.1;
+  overflow-wrap: anywhere;
+}
+
+.slot {
+  border-bottom: 2px dashed var(--ink);
+  background: #ffffff;
+  border-radius: 6px 6px 0 0;
+  padding: 2px 8px;
+  font-size: 0.85em;
+  color: var(--muted);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.hint-facts {
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.hint-facts ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.confirm-panel,
+.attempt .tag,
+.evidence-list,
+.phrase {
+  overflow-wrap: anywhere;
+}
+
+.attempt .tag {
+  margin-left: 8px;
+}

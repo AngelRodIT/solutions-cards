@@ -15,13 +15,13 @@ export function DeleteDataControl({
 }: DeleteDataControlProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
-  const [confirmedDeleted, setConfirmedDeleted] = useState(false);
+  const [outcome, setOutcome] = useState<"deleted" | "failed" | null>(null);
 
-  function handleConfirm() {
-    clearAllGuestData();
+  async function handleConfirm() {
+    const result = await clearAllGuestData();
     setConfirming(false);
-    setConfirmedDeleted(true);
-    if (redirectTo !== undefined) {
+    setOutcome(result.valid ? "deleted" : "failed");
+    if (result.valid && redirectTo !== undefined) {
       router.push(redirectTo);
     }
   }
@@ -41,7 +41,7 @@ export function DeleteDataControl({
           </p>
         </div>
         <div className="row">
-          <button type="button" className="danger" onClick={handleConfirm}>
+          <button type="button" className="danger" onClick={() => void handleConfirm()}>
             Sí, borrar todo
           </button>
           <button
@@ -62,15 +62,21 @@ export function DeleteDataControl({
         type="button"
         className={variant === "footer" ? undefined : "secondary"}
         onClick={() => {
-          setConfirmedDeleted(false);
+          setOutcome(null);
           setConfirming(true);
         }}
       >
         Borrar mis datos
       </button>
-      {confirmedDeleted && (
+      {outcome === "deleted" && (
         <span className="small" role="status">
           Datos borrados de este navegador.
+        </span>
+      )}
+      {outcome === "failed" && (
+        <span className="small" role="alert">
+          No pudimos borrar tus datos: siguen guardados en este navegador.
+          Puedes eliminarlos desde la configuración de datos del sitio.
         </span>
       )}
     </div>

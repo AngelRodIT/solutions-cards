@@ -12,11 +12,26 @@ export type PreparationSourceKind =
 
 export type FactStatus = "confirmado" | "pendiente" | "descartado";
 
+export type FactOrigin = "sample" | "cv" | "guided" | "manual";
+
 export type AmbiguousDecision = "pendiente" | "yo" | "equipo" | "descartar";
 
 export type ResolvedAmbiguousDecision = Exclude<AmbiguousDecision, "pendiente">;
 
 export type TurnKind = "intento" | "reintento" | "transferencia";
+
+export type TemplateAttributionMode = "individual" | "team" | "mixed";
+
+export type TemplateSegment =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "slot"; readonly id: string; readonly labelEs: string };
+
+export interface PracticeTemplate {
+  readonly attributionMode: TemplateAttributionMode;
+  readonly textEn: string;
+  readonly segments: readonly TemplateSegment[];
+  readonly connectorKeywordsEn: readonly string[];
+}
 
 export type Clock = () => Date;
 
@@ -52,6 +67,7 @@ export interface PracticeFact {
   readonly sourceRef: string;
   readonly sourcePage?: number;
   readonly sourceExcerpt: string;
+  readonly origin?: FactOrigin;
   readonly status: FactStatus;
   readonly editable: boolean;
   readonly ambiguous: boolean;
@@ -73,7 +89,9 @@ export interface PreparedQuestion {
   readonly promptEs: string;
   readonly expectedIdeas: readonly string[];
   readonly fullSentenceEn: string;
+  readonly template?: PracticeTemplate;
   readonly keywordsEn: readonly string[];
+  readonly technicalKeywords?: readonly string[];
   readonly untranslatedFacts: readonly string[];
   readonly factsVersion: number;
   readonly sourceFactVersions: readonly FactVersionRef[];
@@ -98,6 +116,7 @@ export interface AttemptReview {
   readonly communicatedIdeas: readonly CommunicatedIdea[];
   readonly corrections: readonly AttemptCorrection[];
   readonly referenceSentenceEn: string;
+  readonly template?: PracticeTemplate;
   readonly untranslatedFacts: readonly string[];
   readonly nextTurnTip: string;
 }
@@ -125,6 +144,8 @@ export interface NextReviewItem {
   readonly recommendedSupport: SupportLevelId;
   readonly lastAttemptId: string;
   readonly factsVersion: number;
+  /** Repaso migrado de la versión 1 sin el intento al que apunta. */
+  readonly legacyWithoutAttempt?: boolean;
 }
 
 export interface HechosStep {
@@ -201,7 +222,11 @@ export type PracticeStep =
   | TransferenciaStep
   | ProximoRepasoStep;
 
+export type ScopeGroup = "vacancy" | "guided" | "cv";
+
 export interface GuestPracticeState {
+  /** Identifica el contenido sobre el que se teclea; cambia al reemplazarlo. */
+  readonly scopes?: Readonly<Partial<Record<ScopeGroup, string>>>;
   readonly caseId: CaseId;
   readonly sourceKind: PreparationSourceKind;
   readonly personName: string;
@@ -237,6 +262,7 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_VACANCY";
+      readonly over?: string;
       readonly vacancyText: string;
     }
   | {
@@ -248,6 +274,8 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_CV_PAGE_TEXT";
+      /** Identidad del contenido sobre el que se escribió. */
+      readonly over?: string;
       readonly pageNumber: number;
       readonly text: string;
     }
@@ -257,6 +285,7 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_GUIDED_ANSWER";
+      readonly over?: string;
       readonly index: 0 | 1 | 2;
       readonly text: string;
     }
@@ -268,22 +297,26 @@ export type GuestAction =
       readonly type: "DECIDE_AMBIGUOUS_FACT";
       readonly decision: ResolvedAmbiguousDecision;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
   | {
       readonly type: "DECIDE_FACT_ATTRIBUTION";
       readonly factId: string;
       readonly decision: ResolvedAmbiguousDecision;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
   | {
       readonly type: "CONFIRM_FACT";
       readonly factId: string;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
   | {
       readonly type: "DISCARD_FACT";
       readonly factId: string;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
   | {
       readonly type: "RESTORE_FACT";
@@ -295,6 +328,7 @@ export type GuestAction =
       readonly confirmImmediately?: boolean;
       readonly sourceRef?: string;
       readonly sourcePage?: number;
+      readonly origin?: FactOrigin;
     }
   | { readonly type: "PROMOTE_OVERFLOW_FACT"; readonly factId: string }
   | { readonly type: "PROMOTE_ALL_OVERFLOW_FACTS" }
@@ -302,17 +336,36 @@ export type GuestAction =
       readonly type: "EDIT_FACT";
       readonly factId: string;
       readonly text: string;
+      /** El hecho tal como estaba al abrir el editor. */
+      readonly expectedVersion?: number;
+      readonly expectedText?: string;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
   | { readonly type: "PROCEED_TO_SKILLS" }
   | {
       readonly type: "SELECT_SKILL";
       readonly skill: SkillSlug;
       readonly discardActiveDraft?: boolean;
+      readonly abandonUnfinishedCycle?: boolean;
     }
-  | { readonly type: "CHANGE_SUPPORT"; readonly level: SupportLevelId }
-  | { readonly type: "UPDATE_DRAFT"; readonly draft: string }
-  | { readonly type: "SUBMIT_ATTEMPT"; readonly submissionId: string }
+  | {
+      readonly type: "CHANGE_SUPPORT";
+      readonly level: SupportLevelId;
+      readonly turnId?: string;
+    }
+  | {
+      readonly type: "UPDATE_DRAFT";
+      readonly draft: string;
+      readonly turnId?: string;
+    }
+  | {
+      readonly type: "SUBMIT_ATTEMPT";
+      readonly submissionId: string;
+      readonly turnId?: string;
+      /** La respuesta tal como se ve al enviar. */
+      readonly draft?: string;
+    }
   | { readonly type: "START_RETRY" }
   | { readonly type: "START_TRANSFER" }
   | { readonly type: "COMPLETE_PRACTICE" }
@@ -326,6 +379,7 @@ export type InvalidTransitionReason =
   | "empty_fact"
   | "unchanged_fact"
   | "active_draft_exists"
+  | "unfinished_cycle_exists"
   | "active_work_exists"
   | "cv_text_changed"
   | "no_cv_text"
@@ -333,7 +387,13 @@ export type InvalidTransitionReason =
   | "invalid_step"
   | "empty_attempt"
   | "duplicate_submission"
-  | "stale_question";
+  | "stale_question"
+  | "storage_busy"
+  | "fact_changed_elsewhere"
+  | "content_replaced"
+  | "clear_failed"
+  | "save_failed"
+  | "invalid_state";
 
 export interface TransitionResult {
   readonly state: GuestPracticeState;

@@ -6,10 +6,11 @@ import { useRouter } from "next/navigation";
 import {
   canProceedFromFacts,
   getRouteForStep,
-  hasActiveDraft,
+  getUnfinishedCycleInfo,
   isActiveAttemptStep,
 } from "@/lib/practice";
 import { V1_SKILLS, type SkillSlug } from "@/lib/skills";
+import { ConfirmPanel, useStartSkill } from "./cycle-guard";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 
@@ -25,8 +26,10 @@ export function HomePrimaryActions() {
       state.step.kind === "proximo-repaso" ||
       state.attempts.length > 0);
 
-  function handleUseSampleCv() {
-    const result = dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
+  const cycle = getUnfinishedCycleInfo(state);
+
+  async function handleUseSampleCv() {
+    const result = await dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
     if (result.valid) {
       setConfirmSwitchSample(false);
       router.push("/hechos");
@@ -37,8 +40,8 @@ export function HomePrimaryActions() {
     }
   }
 
-  function handleConfirmSwitchSample() {
-    const result = dispatch({
+  async function handleConfirmSwitchSample() {
+    const result = await dispatch({
       type: "SWITCH_TO_SAMPLE_CASE",
       confirmReplaceWork: true,
     });
@@ -54,7 +57,7 @@ export function HomePrimaryActions() {
         <Link className="primary" href="/objetivo">
           Probar sin cuenta <ArrowIcon />
         </Link>
-        <button type="button" className="link" onClick={handleUseSampleCv}>
+        <button type="button" className="link" onClick={() => void handleUseSampleCv()}>
           Usar un CV de ejemplo
         </button>
         {hasInProgress && (
@@ -65,35 +68,17 @@ export function HomePrimaryActions() {
       </div>
 
       {confirmSwitchSample && (
-        <div
-          className="confirm-panel"
-          style={{ marginTop: "16px" }}
-          role="region"
-          aria-label="Confirmar cambio al CV de ejemplo"
-        >
-          <div>
-            <strong>¿Cambiar al CV de ejemplo de Daniela Ríos?</strong>
-            <p className="small">
-              Ya tienes datos o práctica guardados en este navegador. Si cambias
-              al ejemplo, se reemplazará tu preparación actual.
-            </p>
-          </div>
-          <div className="row">
-            <button
-              type="button"
-              className="danger"
-              onClick={handleConfirmSwitchSample}
-            >
-              Sí, usar el ejemplo
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setConfirmSwitchSample(false)}
-            >
-              Cancelar
-            </button>
-          </div>
+        <div style={{ marginTop: "16px" }}>
+          <ConfirmPanel
+            title="¿Cambiar al CV de ejemplo de Daniela Ríos?"
+            confirmLabel="Sí, usar el ejemplo"
+            onConfirm={() => void handleConfirmSwitchSample()}
+            onCancel={() => setConfirmSwitchSample(false)}
+          >
+            Ya tienes datos o práctica guardados en este navegador. Si cambias
+            al ejemplo, se reemplazará tu preparación actual.
+            {cycle !== null && ` ${cycle.pendingSummaryEs}`}
+          </ConfirmPanel>
         </div>
       )}
     </>
@@ -103,19 +88,12 @@ export function HomePrimaryActions() {
 export function HomeSkillsGrid() {
   const router = useRouter();
   const { state, dispatch } = useGuestPractice();
+  const { startSkill, abandonPanel } = useStartSkill();
 
-  function handlePickSkill(slug: SkillSlug) {
-    if (hasActiveDraft(state)) {
-      router.push("/habilidad");
-      return;
-    }
-
+  async function handlePickSkill(slug: SkillSlug) {
     if (canProceedFromFacts(state)) {
-      const result = dispatch({ type: "SELECT_SKILL", skill: slug });
-      if (result.valid) {
-        router.push("/practica");
-        return;
-      }
+      startSkill(slug);
+      return;
     }
 
     if (state.facts.length === 0) {
@@ -123,18 +101,20 @@ export function HomeSkillsGrid() {
       return;
     }
 
-    dispatch({ type: "START_GUEST_CASE", preferredSkill: slug });
+    await dispatch({ type: "START_GUEST_CASE", preferredSkill: slug });
     router.push("/hechos");
   }
 
   return (
-    <div className="skills">
+    <>
+      {abandonPanel}
+      <div className="skills">
       {V1_SKILLS.map((skill) => (
         <button
           key={skill.slug}
           type="button"
           className="skill"
-          onClick={() => handlePickSkill(skill.slug)}
+          onClick={() => void handlePickSkill(skill.slug)}
         >
           <IllustrationArt
             kind={skill.slug === "presentarse" ? "person" : "project"}
@@ -147,6 +127,7 @@ export function HomeSkillsGrid() {
           <ArrowIcon />
         </button>
       ))}
-    </div>
+      </div>
+    </>
   );
 }

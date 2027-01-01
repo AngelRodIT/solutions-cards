@@ -18,6 +18,7 @@ import {
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 import { RouteHeading } from "./route-heading";
+import { TemplateLine } from "./template-line";
 
 function turnLabel(turnKind: TurnKind): string {
   switch (turnKind) {
@@ -39,6 +40,7 @@ export function PracticeFlow() {
   const { hydrated, state, dispatch } = useGuestPractice();
   const submittingTurnRef = useRef<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   const accessibleRoute = resolveAccessibleRoute("/practica", state);
 
@@ -74,17 +76,33 @@ export function PracticeFlow() {
   const maxSupportLabel = getSupportLabel(activeStep.maxSupportSeen);
   const hasEnglishSentence = activeStep.question.fullSentenceEn.length > 0;
   const hasEnglishKeywords = activeStep.question.keywordsEn.length > 0;
+  const template = activeStep.question.template;
+  const technicalKeywords = activeStep.question.technicalKeywords ?? [];
+  const usableFacts = activeStep.question.sourceFactVersions.flatMap((ref) => {
+    const fact = state.facts.find((item) => item.id === ref.factId);
+    return fact === undefined ? [] : [fact];
+  });
   const untranslatedFacts = activeStep.question.untranslatedFacts;
 
+  const showTemplate =
+    template !== undefined && activeStep.currentSupport === "frase-completa";
+  const showTemplateKeywords =
+    template !== undefined && activeStep.currentSupport === "palabras-clave";
   const isUnavailableHint =
-    (activeStep.currentSupport === "frase-completa" && !hasEnglishSentence) ||
+    (activeStep.currentSupport === "frase-completa" &&
+      !hasEnglishSentence &&
+      template === undefined) ||
     (activeStep.currentSupport === "palabras-clave" && !hasEnglishKeywords);
 
   function handleChangeSupport(level: SupportLevelId) {
-    dispatch({ type: "CHANGE_SUPPORT", level });
+    void dispatch({
+      type: "CHANGE_SUPPORT",
+      level,
+      turnId: activeStep.turnId,
+    });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!hasDraft) {
       setSubmitError("Escribe tu respuesta en inglés antes de enviarla.");
@@ -94,11 +112,24 @@ export function PracticeFlow() {
       return;
     }
     submittingTurnRef.current = activeStep.turnId;
+    setSending(true);
+    setSubmitError(null);
 
-    const result = dispatch({
-      type: "SUBMIT_ATTEMPT",
-      submissionId: activeStep.turnId,
-    });
+    let result;
+    try {
+      result = await dispatch({
+        type: "SUBMIT_ATTEMPT",
+        submissionId: activeStep.turnId,
+        turnId: activeStep.turnId,
+        draft: activeStep.draft,
+      });
+    } catch {
+      submittingTurnRef.current = null;
+      setSubmitError("No pudimos enviar tu respuesta. Sigue aquí: inténtalo otra vez.");
+      return;
+    } finally {
+      setSending(false);
+    }
 
     if (result.valid) {
       router.push("/revision");
@@ -113,6 +144,8 @@ export function PracticeFlow() {
       router.replace("/hechos");
     } else if (result.reason === "empty_attempt") {
       setSubmitError("Escribe tu respuesta en inglés antes de enviarla.");
+    } else if (result.reason === "storage_busy") {
+      setSubmitError("Otra pestaña está guardando. Vuelve a enviar.");
     }
   }
 
@@ -153,6 +186,7 @@ export function PracticeFlow() {
                 key={level.id}
                 type="button"
                 aria-pressed={activeStep.currentSupport === level.id}
+                disabled={sending}
                 onClick={() => handleChangeSupport(level.id)}
               >
                 {level.label}
@@ -160,75 +194,92 @@ export function PracticeFlow() {
             ))}
           </div>
 
-          <div
-            className={
-              activeStep.currentSupport === "sin-pistas" || isUnavailableHint
-                ? "prompt empty"
-                : "prompt"
-            }
-            lang={
-              activeStep.currentSupport === "sin-pistas" || isUnavailableHint
-                ? "es"
-                : "en"
-            }
-            aria-live="polite"
-          >
-            {activeStep.currentSupport === "frase-completa" &&
-              hasEnglishSentence &&
-              activeStep.question.fullSentenceEn}
-            {activeStep.currentSupport === "palabras-clave" &&
-              hasEnglishKeywords &&
-              activeStep.question.keywordsEn.join(" · ")}
-            {activeStep.currentSupport === "sin-pistas" &&
-              (hasEnglishSentence || hasEnglishKeywords
-                ? "Inténtalo de memoria. Puedes volver a ver las pistas."
-                : "Inténtalo de memoria con tus propias palabras.")}
-            {isUnavailableHint && (
-              <div className="stack" style={{ gap: "12px" }}>
-                <p>
-                  El tutor de ejemplo no redacta frases ni pistas en inglés para
-                  hechos propios o editados. Puedes responder sin pistas con tus
-                  propias palabras.
-                </p>
-                <div className="row" style={{ justifyContent: "center" }}>
-                  <Link className="secondary" href="/hechos">
-                    Volver a Hechos
-                  </Link>
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => handleChangeSupport("sin-pistas")}
-                  >
-                    Continuar sin pistas
-                  </button>
+          {showTemplate ? (
+            <div className="prompt hint" aria-live="polite">
+              <p className="hint-label">
+                Plantilla para completar · no es una respuesta redactada
+              </p>
+              <div className="hint-columns">
+                <TemplateLine template={template} />
+                <div className="hint-facts">
+                  <b>Hechos confirmados que puedes usar</b>
+                  <ul>
+                    {usableFacts.map((fact) => (
+                      <li key={fact.id}>
+                        {fact.text}{" "}
+                        <span className="tag">
+                          {fact.attribution === "equipo"
+                            ? "Del equipo"
+                            : "Tuyo"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </div>
-            )}
-          </div>
-
-          {untranslatedFacts.length > 0 && (
-            <div className="note" role="note">
-              <strong>
-                {hasEnglishSentence
-                  ? "Hecho fuera de las pistas de ejemplo"
-                  : "Tutor de ejemplo sin frases en inglés para estos hechos"}
-              </strong>
-              <p className="small">
-                El tutor de ejemplo aún no redacta frases en inglés para:{" "}
-                {untranslatedFacts.map((fact) => `«${fact}»`).join(", ")}.
-                {hasEnglishSentence
-                  ? " Puedes incluirlo con tus propias palabras en tu respuesta."
-                  : " Puedes volver a Hechos o responder sin pistas con tus palabras."}
-              </p>
-              {!hasEnglishSentence &&
-                activeStep.currentSupport === "sin-pistas" && (
-                  <div className="row">
-                    <Link className="link" href="/hechos">
-                      Volver a Hechos
-                    </Link>
-                  </div>
-                )}
             </div>
+          ) : showTemplateKeywords ? (
+            <div className="prompt hint" aria-live="polite">
+              <p className="hint-label">Conectores y verbos de la plantilla</p>
+              <p lang="en">{template.connectorKeywordsEn.join(" · ")}</p>
+              <p className="hint-label">Nombres técnicos de tus hechos</p>
+              {technicalKeywords.length > 0 ? (
+                <p lang="en">{technicalKeywords.join(" · ")}</p>
+              ) : (
+                <p className="hint-empty">
+                  Tus hechos no nombran tecnologías concretas.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div
+              className={
+                activeStep.currentSupport === "sin-pistas" || isUnavailableHint
+                  ? "prompt empty"
+                  : "prompt"
+              }
+              lang={
+                activeStep.currentSupport === "sin-pistas" || isUnavailableHint
+                  ? "es"
+                  : "en"
+              }
+              aria-live="polite"
+            >
+              {activeStep.currentSupport === "frase-completa" &&
+                hasEnglishSentence &&
+                activeStep.question.fullSentenceEn}
+              {activeStep.currentSupport === "palabras-clave" &&
+                hasEnglishKeywords &&
+                activeStep.question.keywordsEn.join(" · ")}
+              {activeStep.currentSupport === "sin-pistas" &&
+                (hasEnglishSentence || hasEnglishKeywords
+                  ? "Inténtalo de memoria. Puedes volver a ver las pistas."
+                  : "Inténtalo de memoria con tus propias palabras.")}
+              {isUnavailableHint && (
+                <p>
+                  No hay pista en inglés para esta pregunta. Puedes responder
+                  sin pistas con tus propias palabras.
+                </p>
+              )}
+            </div>
+          )}
+
+          {template !== undefined ? (
+            <p className="small">
+              El tutor de ejemplo no redacta ni traduce tus hechos: la plantilla
+              es fija y tú completas los huecos.
+            </p>
+          ) : (
+            untranslatedFacts.length > 0 && (
+              <div className="note" role="note">
+                <strong>Hecho fuera de las pistas de ejemplo</strong>
+                <p className="small">
+                  El tutor de ejemplo aún no redacta frases en inglés para:{" "}
+                  {untranslatedFacts.map((fact) => `«${fact}»`).join(", ")}.
+                  Puedes incluirlo con tus propias palabras en tu respuesta.
+                </p>
+              </div>
+            )
           )}
 
           <label className="field-label">
@@ -239,11 +290,13 @@ export function PracticeFlow() {
               maxLength={MAX_DRAFT_LENGTH}
               placeholder="Escribe tu respuesta aquí…"
               value={activeStep.draft}
+              readOnly={sending}
               onChange={(event) => {
                 setSubmitError(null);
-                dispatch({
+                void dispatch({
                   type: "UPDATE_DRAFT",
                   draft: event.target.value,
+                  turnId: activeStep.turnId,
                 });
               }}
             />
@@ -257,8 +310,12 @@ export function PracticeFlow() {
 
           <div className="between">
             <small>Mayor ayuda vista · {maxSupportLabel}</small>
-            <button type="submit" className="primary" disabled={!hasDraft}>
-              Revisar respuesta <ArrowIcon />
+            <button
+              type="submit"
+              className="primary"
+              disabled={!hasDraft || sending}
+            >
+              {sending ? "Enviando…" : "Revisar respuesta"} <ArrowIcon />
             </button>
           </div>
         </form>

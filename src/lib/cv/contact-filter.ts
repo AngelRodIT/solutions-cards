@@ -4,17 +4,80 @@
  * Ante la duda, conserva el texto para que la persona decida en Hechos.
  */
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,10}\b/i;
+// Las repeticiones van acotadas: sin tope, un texto largo se recorre al cuadrado.
+// El dominio admite cualquier longitud, también el superior.
+const EMAIL_RE =
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.(?:xn--[A-Z0-9-]{2,}|[A-Z]{2,})\b/i;
 
 // Correo partido por un salto de línea o espacio dentro del dominio (ej. "omar.velez@exam ple.org")
 const SPLIT_EMAIL_RE =
-  /\b[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\s+[A-Z0-9-]+)+\.[A-Z]{2,10}\b/i;
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9-]{1,63}(?:\s{1,3}[A-Z0-9-]{1,63}){1,4}\.[A-Z]{2,}\b/i;
 
 const URL_RE =
-  /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|portafolio\.|portfolio\.)\S*/i;
+  /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*/i;
 
 const BARE_DOMAIN_PATH_RE =
-  /\b[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/i;
+  /\b[a-z0-9-]{2,63}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/i;
+
+const EMBEDDED_URL_WITH_PREP_RE =
+  /(?:\b(?:en|desde|v[ií]a|a\s{1,3}trav[eé]s\s{1,3}de|in|on|at|from|via)\s{1,5})?\b((?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*|[a-z0-9-]{2,63}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+)/gi;
+
+const PURE_PROFILE_LINK_FILLER_RE =
+  /^(?:visita|ver|consulta|mira|mi|my|visit|see|check(?:\s+out)?|view)?\s*(?:mi\s+|my\s+)?(?:perfil|portafolio|portfolio|repositorio|repo|sitio|web|p[aá]gina|cuenta|blog|linkedin|github|gitlab|contacto|enlace|link)\.?$/i;
+
+// Señales más estrictas para lo que se rescata de una línea con dirección web:
+// ante la duda se omite la frase entera, que la persona puede recuperar.
+const YEAR_RANGE_RE = /\b(?:19|20)\d{2}\s*[-–—a/]\s*(?:19|20)\d{2}\b/g;
+// Una arroba, escrita con el signo o con palabras
+const AT_SIGN_RE = /[@＠﹫]|\barroba\b|[[({<]\s*(?:at|arroba)\s*[\])}>]/i;
+// Usuario con arroba, lo rodee el signo que lo rodee
+const HANDLE_RE = /[@＠﹫]\s*[\p{L}\p{N}_]/u;
+
+const SOCIAL_NETWORKS =
+  "telegram|whats?app|discord|skype|signal|instagram|twitter|facebook|tiktok|snapchat|wechat|viber|mastodon|bluesky|threads|slack|twitch|youtube|reddit|messenger|kakaotalk";
+const ACCOUNT_WORDS = `${SOCIAL_NETWORKS}|usuario|user(?:name)?|alias|handle|nick`;
+// ana_dev, ana.perez, ana#1234, ana2026
+const HANDLE_TOKEN = "\\p{L}+(?:(?:[._#-][\\p{L}\\p{N}]+)+|\\d+)";
+
+const NAMED_HANDLE_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS})\\b(?:\\s+(?:es|is))?[^\\p{L}\\p{N}]*${HANDLE_TOKEN}`,
+  "iu",
+);
+const LABELED_HANDLE_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS})\\b(?:\\s+(?:es|is))?\\s*[:=\\[({<«"“']\\s*${HANDLE_TOKEN}`,
+  "iu",
+);
+
+// Junto a una dirección web, nombrar una red social o de mensajería ya es duda.
+const SOCIAL_MENTION_RE = new RegExp(
+  `\\b(?:${SOCIAL_NETWORKS}|tg|ig)\\b`,
+  "i",
+);
+// En las plataformas de trabajo («GitHub Actions») hace falta además un usuario.
+const PLATFORM_WORDS = `github|gitlab|bitbucket|linkedin|behance|dribbble|medium|slack|${ACCOUNT_WORDS}`;
+const SIGNED_ACCOUNT_RE = new RegExp(
+  `\\b(?:${PLATFORM_WORDS})\\b(?:\\s+id)?(?:\\s+(?:es|is|como|as))?\\s*[:=\\[({<«"“'*/|—–-]\\s*\\p{L}`,
+  "iu",
+);
+const PLATFORM_MENTION_RE = new RegExp(`\\b(?:${PLATFORM_WORDS})\\b`, "i");
+const HANDLE_SHAPE_RE = /[\p{L}\p{N}](?:_[\p{L}\p{N}]|#\d)|\/in\/\p{L}/u;
+
+// Red social, dos puntos e identificador, con los signos que los rodeen.
+const SOCIAL_LABEL_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${SOCIAL_NETWORKS}|whats\\sapp|ig|tg|wa|fb|x|linkedin|github|gitlab)(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}:：﹕]{0,10}(?:(?:id|user|usuario|handle|nick|alias|personal|profesional|contacto|de\\s{1,3}contacto|business)(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}:：﹕]{0,10}){0,2}[:：﹕][^\\p{L}\\p{N}]{0,20}[\\p{L}\\p{N}]`,
+  "iu",
+);
+
+const CONTACT_CUE_RE =
+  /\b(?:ll[aá]m[ae](?:me|nos)|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|s[ií]gue(?:me|nos)|(?:call|contact|reach|text|follow|find|e-?mail|dm)\s+me|(?:mi|my)\s+(?:usuario|user(?:name)?|alias|handle|nick|n[uú]mero|tel[eé]fono|celular|m[oó]vil|correo|number|phone|e-?mail)|(?:usuario|username|alias|handle|nick)\s*:)/i;
+
+const CONTACT_WORD_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS}|github|gitlab|bitbucket|linkedin|behance|dribbble|medium|ig|tg|wa|fb|contacto|contactar|contact|escribe|correo|e-?mail|mail|perfil|profile|tel[eé]fono|tel|cel|celular|m[oó]vil|phone|mobile|dm)\\b`,
+  "i",
+);
+
+// Etiqueta que queda colgando al separar el número: «…, tel.» o «… (cel.»
+const DANGLING_PHONE_LABEL_RE = /[(,;:–—-]\s{0,5}(?:tel|cel)\.\s{0,5}$/i;
 
 const EXPLICIT_CONTACT_LABEL_RE =
   /^\s*(?:correo(?:\s+electr[oó]nico)?|e-?mail|tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|direcci[oó]n|domicilio|address|ubicaci[oó]n|location|residencia|linkedin|github|gitlab|web|sitio\s+web|portfolio|portafolio)\s*[:\-]/i;
@@ -25,7 +88,7 @@ const LEADING_CONTACT_PREFIX_RE =
 
 // Código postal explícito con 4 a 6 dígitos
 const POSTAL_CODE_RE =
-  /\b(?:c\.?\s*p\.?|c[oó]digo\s+postal|zip(?:\s+code)?)\s*[:#]?\s*\d{4,6}\b/i;
+  /\b(?:c\.?\s{0,3}p\.?|c[oó]digo\s{1,3}postal|zip(?:\s{1,3}code)?)\s{0,5}[:#]?\s{0,5}\d{4,6}\b/i;
 
 // Dirección en español: tipo de vía + nombre + número de edificio/inmueble
 const SPANISH_STREET_ADDRESS_RE =
@@ -59,6 +122,82 @@ const STANDALONE_PHONE_RE =
 
 const THOUSANDS_NUMBER_RE = /^\d{1,3}(?:\.\d{3}){2,}$/;
 const DATE_RANGE_RE = /^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/;
+
+// Dígitos unidos por los separadores de un teléfono, también los de Unicode.
+const DIGIT_RUN_RE =
+  /\+?\(?\d(?:[\p{Zs}\t\u200B-\u200D\u2060\uFEFF().\-\u2010-\u2015\u2212]{0,5}\d)*/gu;
+// Lo que tiene forma de otra cosa. Las miradas atrás evitan empezar a medias.
+const DATE_RE =
+  /(?<!\d)(?:(?:19|20)\d{2}([-. ])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-. ])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})(?!\d)/g;
+const YEAR_SPAN_RE =
+  /(?<!\d)(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+(?!\d)/g;
+const IP_RE =
+  /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g;
+const DOTTED_RE = /(?<![\d.])\d+(?:\.\d+){2,}(?![\d.])/g;
+const THOUSANDS_RE = /(?<![\d.])\d{1,3}(?:\.\d{3})+(?!\d|\.\d)/g;
+const VERSION_LEAD_RE = /(?:\bv|\bversi[oó]n|\bversion|\bver\.|\bbuild|\brelease) ?$/i;
+
+function isPhoneRun(run: string, before: string, minDigits: number): boolean {
+  let rest = run
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/[\p{Zs}\t\u200B-\u200D\u2060\uFEFF]+/gu, " ");
+  // Con «+» delante no es fecha, ni versión, ni cantidad.
+  if (!/^\(?\+/.test(rest)) {
+    if (VERSION_LEAD_RE.test(before)) {
+      // Una versión lleva puntos: «v5512345678» sigue siendo un número.
+      rest = rest.replace(/^\d+(?:\.\d+)+/, " ");
+    }
+    rest = rest
+      .replace(DATE_RE, " ")
+      .replace(YEAR_SPAN_RE, " ")
+      .replace(IP_RE, " ")
+      // Con puntos y un grupo de una cifra tras el primero: una versión.
+      .replace(DOTTED_RE, (token) =>
+        token.split(".").slice(1).some((group) => group.length === 1)
+          ? " "
+          : token,
+      )
+      .replace(THOUSANDS_RE, " ");
+  }
+  const digits = rest.replace(/\D/g, "").length;
+  // Más de quince con separadores son varios números seguidos.
+  return digits >= minDigits && (digits <= 15 || /\d\D+\d/.test(rest));
+}
+
+/** Posiciones de lo que parece un teléfono, esté donde esté. */
+function findPhoneRuns(
+  text: string,
+  minDigits = 8,
+): readonly (readonly [number, number])[] {
+  // Las cifras de ancho completo cuentan igual.
+  const normalized = text.normalize("NFKC");
+  const source = normalized.length === text.length ? normalized : text;
+  return [...source.matchAll(DIGIT_RUN_RE)]
+    .filter((match) =>
+      isPhoneRun(
+        match[0],
+        source.slice(Math.max(0, match.index - 12), match.index),
+        minDigits,
+      ),
+    )
+    .map((match) => [match.index, match.index + match[0].length] as const);
+}
+
+/** Un número partido por «. » sigue siendo una sola frase. */
+function splitSentences(text: string): string[] {
+  const phones = findPhoneRuns(text);
+  const sentences: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/(?<=[.!?])\s+/g)) {
+    if (phones.some(([from, to]) => match.index > from && match.index < to)) {
+      continue;
+    }
+    sentences.push(text.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  sentences.push(text.slice(start));
+  return sentences.map((part) => part.trim()).filter((part) => part.length > 0);
+}
 
 export function containsEmail(text: string): boolean {
   return EMAIL_RE.test(text) || SPLIT_EMAIL_RE.test(text);
@@ -120,8 +259,68 @@ export function isContactInfoLine(line: string): boolean {
     containsEmail(trimmed) ||
     containsUrlOrSocialLink(trimmed) ||
     containsPhoneNumber(trimmed) ||
-    containsObviousAddress(trimmed)
+    containsObviousAddress(trimmed) ||
+    SOCIAL_LABEL_RE.test(trimmed)
   );
+}
+
+function hasContactCue(text: string): boolean {
+  return (
+    AT_SIGN_RE.test(text) ||
+    HANDLE_RE.test(text) ||
+    NAMED_HANDLE_RE.test(text) ||
+    CONTACT_CUE_RE.test(text)
+  );
+}
+
+/**
+ * Líneas en las que no se intenta rescatar nada: una arroba que no es un correo
+ * completo junto a una dirección web o una palabra de contacto, o un usuario
+ * anunciado como tal.
+ */
+function isDoubtfulContactLine(line: string): boolean {
+  const hasUrl = containsUrlOrSocialLink(line);
+  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "gi"), " ");
+  if (
+    AT_SIGN_RE.test(withoutEmails) &&
+    (hasUrl ||
+      CONTACT_WORD_RE.test(withoutEmails) ||
+      CONTACT_CUE_RE.test(withoutEmails))
+  ) {
+    return true;
+  }
+  return (
+    !hasUrl &&
+    (CONTACT_CUE_RE.test(line) ? NAMED_HANDLE_RE : LABELED_HANDLE_RE).test(line)
+  );
+}
+
+function hasContactSignal(text: string): boolean {
+  return (
+    containsEmail(text) ||
+    containsPhoneNumber(text) ||
+    hasContactCue(text) ||
+    SOCIAL_MENTION_RE.test(text) ||
+    SIGNED_ACCOUNT_RE.test(text) ||
+    (PLATFORM_MENTION_RE.test(text) && HANDLE_SHAPE_RE.test(text)) ||
+    findPhoneRuns(text.replace(YEAR_RANGE_RE, " "), 7).length > 0
+  );
+}
+
+/** Las cifras de una dirección web van con la dirección, no son un teléfono. */
+function hasPhoneRun(text: string): boolean {
+  const withoutUrls = text
+    .replace(new RegExp(URL_RE.source, "gi"), " ")
+    .replace(new RegExp(BARE_DOMAIN_PATH_RE.source, "gi"), " ");
+  return findPhoneRuns(withoutUrls).length > 0;
+}
+
+/**
+ * Lo que el filtro retira. Es más estricto que `isContactInfoLine`: ante un
+ * número largo prefiere omitir la frase y que la persona la recupere.
+ */
+function mustBeRemoved(text: string): boolean {
+  return isContactInfoLine(text) || hasPhoneRun(text);
 }
 
 export interface ContactStripResult {
@@ -140,7 +339,10 @@ export function stripContactFragments(text: string): ContactStripResult {
   if (trimmed.length === 0) {
     return { keptFragments: [], keptText: "", omittedFragments: [] };
   }
-  if (!isContactInfoLine(trimmed)) {
+  if (isDoubtfulContactLine(trimmed)) {
+    return { keptFragments: [], keptText: "", omittedFragments: [trimmed] };
+  }
+  if (!mustBeRemoved(trimmed)) {
     return {
       keptFragments: [trimmed],
       keptText: trimmed,
@@ -150,34 +352,118 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   const keptFragments: string[] = [];
   const omittedFragments: string[] = [];
+  const hasUrl = containsUrlOrSocialLink(trimmed);
+
+  // Un paréntesis con contacto sale entero y deja intacto lo que lo rodea.
+  const body = trimmed
+    .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string) => {
+      if (!mustBeRemoved(inner) && !hasContactCue(inner)) {
+        return match;
+      }
+      omittedFragments.push(inner.trim());
+      return "";
+    })
+    .trim();
+
+  const keep = (fragment: string) => {
+    if (hasUrl && hasContactSignal(fragment)) {
+      omittedFragments.push(fragment);
+      return;
+    }
+    keptFragments.push(
+      fragment.replace(DANGLING_PHONE_LABEL_RE, "").trimEnd(),
+    );
+  };
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
-  const sentences = trimmed
-    .split(/(?<=[.!?])\s+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const sentences = splitSentences(body);
 
   for (const sentence of sentences) {
-    if (!isContactInfoLine(sentence)) {
-      keptFragments.push(sentence);
+    if (!mustBeRemoved(sentence)) {
+      keep(sentence);
       continue;
     }
 
     // 2. Si la frase tiene separadores de cabecera (|, ·, •), separar por segmento literal
     if (/[|·•]/.test(sentence)) {
       const segments = sentence
-        .split(/\s*[|·•]\s*/)
+        .split(/[|·•]/)
         .map((seg) => seg.trim())
         .filter((seg) => seg.length > 0);
 
       for (const seg of segments) {
-        if (isContactInfoLine(seg)) {
+        if (mustBeRemoved(seg)) {
           omittedFragments.push(seg);
         } else {
-          keptFragments.push(seg);
+          keep(seg);
         }
       }
       continue;
+    }
+
+    // 3. Si la frase contiene una dirección web incrustada dentro de experiencia útil
+    // (sin etiqueta de contacto, correo, teléfono ni dirección física), conserva la parte útil
+    // y registra la dirección web en omitidos para que también pueda revisarse.
+    if (
+      containsUrlOrSocialLink(sentence) &&
+      !EXPLICIT_CONTACT_LABEL_RE.test(sentence) &&
+      !LEADING_CONTACT_PREFIX_RE.test(sentence) &&
+      !containsEmail(sentence) &&
+      !containsPhoneNumber(sentence) &&
+      !containsObviousAddress(sentence)
+    ) {
+      const extractedUrls: string[] = [];
+      let hadTrailingPeriodOnUrl = false;
+      const withoutUrls = sentence.replace(
+        EMBEDDED_URL_WITH_PREP_RE,
+        (_fullMatch: string, urlCapture: string) => {
+          const cleanedUrl = urlCapture.replace(
+            /(?<![.,;:)\]])[.,;:)\]]+$/,
+            "",
+          );
+          if (urlCapture.endsWith(".")) {
+            hadTrailingPeriodOnUrl = true;
+          }
+          if (cleanedUrl.length > 0) {
+            extractedUrls.push(cleanedUrl);
+          }
+          return urlCapture.endsWith(".") ? "." : " ";
+        },
+      );
+
+      const cleanedUseful = withoutUrls
+        .replace(/\(\s*\)/g, "")
+        .replace(/(?<!\s)\s+([.,;:!?])/g, "$1")
+        .replace(/([.,;:!?]){2,}/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      const normalizedUseful =
+        hadTrailingPeriodOnUrl &&
+        cleanedUseful.length > 0 &&
+        !/[.!?]$/.test(cleanedUseful)
+          ? `${cleanedUseful}.`
+          : cleanedUseful;
+
+      const meaningfulWords = normalizedUseful
+        .replace(/[.,;:!?()]/g, "")
+        .split(/\s+/)
+        .filter(Boolean);
+
+      if (
+        extractedUrls.length > 0 &&
+        normalizedUseful.length >= 18 &&
+        meaningfulWords.length >= 3 &&
+        !PURE_PROFILE_LINK_FILLER_RE.test(normalizedUseful) &&
+        !mustBeRemoved(normalizedUseful) &&
+        !hasContactSignal(normalizedUseful)
+      ) {
+        keptFragments.push(normalizedUseful);
+        for (const url of extractedUrls) {
+          omittedFragments.push(url);
+        }
+        continue;
+      }
     }
 
     omittedFragments.push(sentence);

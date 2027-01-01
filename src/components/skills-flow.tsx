@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,17 +9,16 @@ import {
   hasActiveDraft,
   isActiveAttemptStep,
 } from "@/lib/practice";
-import { V1_SKILLS, findSkillBySlug, type SkillSlug } from "@/lib/skills";
+import { V1_SKILLS, findSkillBySlug } from "@/lib/skills";
+import { useStartSkill } from "./cycle-guard";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 import { RouteHeading } from "./route-heading";
 
 export function SkillsFlow() {
   const router = useRouter();
-  const { hydrated, state, dispatch } = useGuestPractice();
-  const [pendingSkillSlug, setPendingSkillSlug] = useState<SkillSlug | null>(
-    null,
-  );
+  const { hydrated, state } = useGuestPractice();
+  const { startSkill, abandonPanel } = useStartSkill();
 
   const factsReady = canProceedFromFacts(state);
   const draftInProgress = hydrated && hasActiveDraft(state);
@@ -34,43 +33,10 @@ export function SkillsFlow() {
     return null;
   }
 
-  function handleStartSkill(slug: SkillSlug) {
-    const result = dispatch({ type: "SELECT_SKILL", skill: slug });
-    if (result.valid) {
-      router.push("/practica");
-      return;
-    }
-    if (result.reason === "active_draft_exists") {
-      setPendingSkillSlug(slug);
-      return;
-    }
-    if (result.reason === "facts_incomplete") {
-      router.push("/hechos");
-    }
-  }
-
-  function handleConfirmDiscardAndStart() {
-    if (pendingSkillSlug === null) {
-      return;
-    }
-    const result = dispatch({
-      type: "SELECT_SKILL",
-      skill: pendingSkillSlug,
-      discardActiveDraft: true,
-    });
-    setPendingSkillSlug(null);
-    if (result.valid) {
-      router.push("/practica");
-    }
-  }
-
   const activeStepSkill =
     isActiveAttemptStep(state.step) || state.step.kind === "revision"
       ? findSkillBySlug(state.step.skill)
       : undefined;
-
-  const pendingSkill =
-    pendingSkillSlug !== null ? findSkillBySlug(pendingSkillSlug) : undefined;
 
   return (
     <div className="layout">
@@ -129,41 +95,7 @@ export function SkillsFlow() {
             </div>
           )}
 
-          {pendingSkill !== undefined && (
-            <div
-              className="confirm-panel"
-              role="region"
-              aria-label="Confirmar reemplazo de borrador"
-            >
-              <div>
-                <strong>Tienes un borrador sin enviar</strong>
-                <p className="small">
-                  Si empiezas «{pendingSkill.title}» ahora, se perderá el
-                  borrador que escribiste en «
-                  {activeStepSkill?.title ?? "tu práctica actual"}».
-                </p>
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={handleConfirmDiscardAndStart}
-                >
-                  Descartar borrador y empezar
-                </button>
-                <Link className="secondary" href="/practica">
-                  Seguir con mi borrador
-                </Link>
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => setPendingSkillSlug(null)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
+          {abandonPanel}
 
           <div>
             {V1_SKILLS.map((skill, index) => (
@@ -184,7 +116,7 @@ export function SkillsFlow() {
                         ? "primary"
                         : "secondary"
                     }
-                    onClick={() => handleStartSkill(skill.slug)}
+                    onClick={() => startSkill(skill.slug)}
                   >
                     {skill.actionLabel}
                     {skill.slug === "explicar-proyecto" && <ArrowIcon />}

@@ -27,6 +27,10 @@ import {
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>();
   return {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => [...store.keys()][index] ?? null,
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => {
       store.set(key, value);
@@ -39,6 +43,12 @@ function createMemoryStorage(): StorageLike {
 
 function createFailingStorage(): StorageLike {
   return {
+    get length(): number {
+      throw new Error("SecurityError: storage blocked");
+    },
+    key: () => {
+      throw new Error("SecurityError: storage blocked");
+    },
     getItem: () => {
       throw new Error("SecurityError: storage blocked");
     },
@@ -309,7 +319,7 @@ test("editar un hecho invalida frases dependientes y nunca presenta español com
     /Queries were slow, so I added indexes in PostgreSQL\./,
   );
 
-  // Si se editan TODOS los hechos usados por Presentarse, no queda frase ni pistas y empieza sin pistas
+  // Si se editan TODOS los hechos usados por Presentarse, no se redacta nada: queda la plantilla fija
   const allEdited = advance(
     afterEdit.state,
     [
@@ -324,19 +334,18 @@ test("editar un hecho invalida frases dependientes y nunca presenta español com
   );
   assert.equal(allEdited.step.kind, "intento");
   assert.equal(allEdited.step.question.fullSentenceEn, "");
-  assert.deepEqual(allEdited.step.question.keywordsEn, []);
   assert.equal(allEdited.step.question.untranslatedFacts.length, 2);
-  assert.equal(allEdited.step.currentSupport, "sin-pistas");
-  assert.equal(allEdited.step.maxSupportSeen, "sin-pistas");
-
-  // Abrir la pestaña de frase completa sin frase disponible no infla maxSupportSeen
-  const switched = advance(
-    allEdited,
-    [{ type: "CHANGE_SUPPORT", level: "frase-completa" }],
-    clock,
-  );
-  assert.equal(switched.step.kind, "intento");
-  assert.equal(switched.step.maxSupportSeen, "sin-pistas");
+  assert.equal(allEdited.step.currentSupport, "frase-completa");
+  assert.equal(allEdited.step.maxSupportSeen, "frase-completa");
+  const template = allEdited.step.question.template;
+  assert.ok(template);
+  const english = [
+    template.textEn,
+    ...allEdited.step.question.keywordsEn,
+  ].join(" ");
+  assert.doesNotMatch(english, /Trabajo|plataformas|facturación|desde|Node\.js/);
+  // «backend service» está en los hechos, pero no es un nombre técnico que se copie
+  assert.doesNotMatch(english, /backend|service/);
 });
 
 test("no inventa ideas comunicadas con una palabra suelta ni ante texto irrelevante", () => {
