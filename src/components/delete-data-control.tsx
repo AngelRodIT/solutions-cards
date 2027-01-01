@@ -36,8 +36,8 @@ export function DeleteDataControl({
         <div>
           <strong>¿Borrar tus datos de este navegador?</strong>
           <p className="small">
-            Se eliminarán tus hechos editados, tu decisión del hecho ambiguo,
-            borradores, intentos y próximos repasos.
+            Se eliminarán el texto extraído de tu CV, la vacante, tus respuestas
+            sin CV, hechos, borradores, intentos y próximos repasos.
           </p>
         </div>
         <div className="row">

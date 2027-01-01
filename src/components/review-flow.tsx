@@ -155,9 +155,9 @@ export function ReviewFlow() {
             <div className="rule">
               <h3>Sin frase de referencia en inglés</h3>
               <p className="small" style={{ marginTop: "8px" }}>
-                El tutor de ejemplo aún no redacta frases en inglés para hechos
-                editados. Conservamos tu respuesta intacta para que puedas
-                seguir practicando o ajustar tus hechos.
+                El tutor de ejemplo no redacta frases en inglés para hechos
+                propios o editados. Conservamos tu respuesta intacta para que
+                puedas seguir practicando o ajustar tus hechos.
               </p>
               <div className="row" style={{ marginTop: "8px" }}>
                 <Link className="link" href="/hechos">
@@ -169,8 +169,8 @@ export function ReviewFlow() {
 
           {review.untranslatedFacts.length > 0 && hasReference && (
             <p className="small">
-              Nota: el tutor de ejemplo no traduce hechos editados; quedó fuera
-              de la referencia:{" "}
+              Nota: el tutor de ejemplo no redacta frases para hechos propios o
+              editados; quedó fuera de la referencia:{" "}
               {review.untranslatedFacts.map((fact) => `«${fact}»`).join(", ")}.
             </p>
           )}

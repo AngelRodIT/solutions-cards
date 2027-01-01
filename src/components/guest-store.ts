@@ -5,7 +5,7 @@ import {
   GUEST_STORAGE_KEY,
   checkStorageAvailability,
   clearGuestState,
-  createInitialGuestState,
+  createEmptyGuestState,
   loadGuestState,
   saveGuestState,
   transitionGuestState,
@@ -26,7 +26,7 @@ export interface GuestStoreSnapshot {
 
 const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
   hydrated: false,
-  state: createInitialGuestState(),
+  state: createEmptyGuestState(),
   recoveryNotice: null,
   deletedNotice: false,
   storageUnavailable: false,
@@ -54,7 +54,7 @@ function readFreshClientSnapshot(deletedNotice = false): GuestStoreSnapshot {
   if (!available) {
     return {
       hydrated: true,
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
       recoveryNotice: null,
       deletedNotice: false,
       storageUnavailable: true,

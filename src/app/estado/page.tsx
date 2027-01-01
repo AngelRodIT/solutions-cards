@@ -61,7 +61,8 @@ export default function StatusPage() {
       name: "Carga de CV en PDF con texto seleccionable (sin OCR)",
       state: runtime.capabilities.pdfCvImport,
       phase: "P2",
-      detail: "Pendiente de implementar en P2.",
+      detail:
+        "Lectura en el navegador con pdfjs-dist (worker propio), revisión editable por página, hechos literales con confirmación explícita, vacante/puesto y recorrido sin CV.",
     },
     {
       name: "Persistencia con RLS, cuenta opcional y control de consumo",

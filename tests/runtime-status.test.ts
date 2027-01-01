@@ -11,11 +11,11 @@ test("arranca en estado ok con recorrido de texto disponible y sin claves cloud"
   const status = getRuntimeStatus({ env: {} });
 
   assert.equal(status.status, "ok");
-  assert.equal(status.phase, "p1-guest-text");
+  assert.equal(status.phase, "p2-cv-pdf");
   assert.equal(status.cloudKeysRequired, false);
   assert.equal(status.capabilities.webBase, "available");
   assert.equal(status.capabilities.guestTextFlow, "available");
-  assert.equal(status.capabilities.pdfCvImport, "pending");
+  assert.equal(status.capabilities.pdfCvImport, "available");
   assert.equal(status.capabilities.rlsPersistenceAndUsage, "pending");
   assert.equal(status.capabilities.bedrockTextTutor, "pending");
   assert.equal(status.capabilities.voicePronunciation, "standby");

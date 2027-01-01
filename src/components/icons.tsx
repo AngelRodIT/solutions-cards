@@ -90,6 +90,42 @@ export function UserIcon() {
   );
 }
 
+export function DocumentIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width={30}
+      height={30}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" />
+    </svg>
+  );
+}
+
+export function WarnIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width={26}
+      height={26}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 4l9 16H3zM12 10v4M12 17v.5" />
+    </svg>
+  );
+}
+
 export function SparkStar() {
   return (
     <svg
