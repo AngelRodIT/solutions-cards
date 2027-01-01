@@ -6,7 +6,7 @@
   "projectId": null,
   "projectRoot": ".",
   "stateSource": "github-issues",
-  "maxConcurrentSpecialists": 2,
+  "maxConcurrentSpecialists": 4,
   "singleEditorPerFile": true,
   "oneCoderPerIssue": true,
   "maxReviewRounds": 2,
@@ -22,6 +22,44 @@
     "codeIsolation": "worktree",
     "createSixSessionsAutomatically": false,
     "createTopLevelThreadsForSpecialists": false
+  },
+  "loop": {
+    "enabled": true,
+    "trigger": "t3-events",
+    "timersOrSchedules": false,
+    "parallelOnlyIfFilesDisjoint": true,
+    "mergeMethod": "squash",
+    "reviewAfterGreenCi": true,
+    "maxOrdinaryReviews": 2,
+    "maxCorrections": 2,
+    "maxExtraordinaryReviews": 1,
+    "onRoundsExhausted": "merge_current_head_with_green_ci_and_open_debt_issue",
+    "neverMergeWith": [
+      "exposed_secrets_or_personal_data",
+      "unbounded_spend"
+    ],
+    "holdUiPullRequests": false,
+    "stopAndAsk": [
+      "cloud_spend_or_login",
+      "deployment",
+      "azure_activation",
+      "author_decision",
+      "irreversible_without_rule",
+      "security_filter_blocks_review",
+      "quota_without_fallback"
+    ],
+    "markReadyBeforeReview": true,
+    "extraordinaryRoundWhen": [
+      "reviewer_recommends",
+      "second_correction_touches_permissions_data_secrets_security_or_spend",
+      "second_correction_touches_unrelated_files"
+    ],
+    "debtIssueRecords": [
+      "last_reviewed_sha",
+      "merged_sha",
+      "unreviewed_diff",
+      "pending_blockers"
+    ]
   },
   "localStateIgnoredByGit": [
     "equipo-t3/sesiones.json",
@@ -43,13 +81,13 @@
       "id": "coordinacion",
       "name": "Coordinación",
       "provider": "claudeAgent",
-      "model": "claude-sonnet-5-5",
+      "model": "claude-sonnet-5-6",
       "options": {
         "effort": "low"
       },
       "editsCode": false,
       "status": "declarative",
-      "note": "Planifica, redacta handoffs y lanza delegados bajo demanda. No programa ni sustituye al coder."
+      "note": "Hilo fijo. Planifica, delega, prueba entregas e integra. No programa ni emite veredictos. El autor puede elegir otro modelo para este hilo."
     },
     {
       "id": "desarrollo",
@@ -82,19 +120,29 @@
           },
           "requiresExplicitEffort": true,
           "catalogVerified": true,
-          "note": "Habilitado como coder por decisión explícita del autor; indicar effort en cada encargo."
+          "note": "Relevo por cuota de Neon o elección del autor. Exige effort válido en cada encargo.",
+          "allowedOptions": {
+            "effort": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
         }
       ],
       "status": "declarative",
-      "note": "Un coder por issue. Cambio de coder solo tras detener al anterior y dejar handoff. Sin sustitución automática."
+      "note": "Un coder por issue. Relevo solo por falta de cuota o decisión del autor; se vuelve a Neon al reiniciarse."
     },
     {
       "id": "revision",
       "name": "Revisión",
-      "provider": "claudeAgent",
-      "model": "claude-sonnet-5-5",
+      "provider": "codex",
+      "model": "gpt-6.2-sol",
       "options": {
-        "effort": "high"
+        "reasoningEffort": "medium",
+        "serviceTier": "default"
       },
       "readOnly": true,
       "independentOf": [
@@ -103,8 +151,24 @@
       ],
       "verdictFormat": "SOL APROBADO <sha> | SOL CAMBIOS <sha>",
       "maxRounds": 2,
-      "status": "not_activated",
-      "adaptation": "Prioridad de la skill local agente-sol vigente (Sonnet 5.5 con effort high) frente al perfil codex/gpt-6.2-sol de la plantilla base."
+      "status": "declarative",
+      "adaptation": "Sustituye a Claude Sonnet 5.5, usado hasta el PR #28, por el handoff del autor del 31 de diciembre de 2026.",
+      "highEffortWhen": [
+        "permissions",
+        "personal_data",
+        "secrets",
+        "security"
+      ],
+      "fallback": {
+        "provider": "claudeAgent",
+        "model": "claude-sonnet-5-6",
+        "options": {
+          "effort": "high"
+        },
+        "onlyWhen": "codex_usage_limit",
+        "verdictFormat": "CLAUDE APROBADO <sha> | CLAUDE CAMBIOS <sha>"
+      },
+      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen."
     },
     {
       "id": "investigacion",
@@ -139,8 +203,10 @@
     }
   ],
   "mergeRequirements": {
-    "independentApproval": "SOL APROBADO <current-head-sha>",
+    "independentApproval": "SOL APROBADO <current-head-sha>, o CLAUDE APROBADO <current-head-sha> en relevo declarado",
     "requiredCheck": "CI gate",
-    "bypassBranchProtection": false
-  }
+    "bypassBranchProtection": false,
+    "exception": "loop.onRoundsExhausted, salvo loop.neverMergeWith"
+  },
+  "maxConcurrentCodeIssues": 3
 }
