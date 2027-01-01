@@ -20,7 +20,11 @@ import type {
   CvExtractionError,
   CvExtractionProgress,
 } from "@/lib/cv/types";
-import { hasWorkToLoseOnReplaceCv } from "@/lib/practice";
+import {
+  evaluateCvReplacementAuthorization,
+  getGuestStateReplaceToken,
+  getObjectiveVacancyInputValue,
+} from "@/lib/practice";
 import { getLatestGuestState, useGuestPractice } from "./guest-store";
 import {
   ArrowIcon,
@@ -40,7 +44,12 @@ type UploadUiState =
   | { readonly kind: "error"; readonly error: CvExtractionError };
 
 type PendingConfirmation =
-  | { readonly kind: "replace-pdf"; readonly file: File }
+  | {
+      readonly kind: "replace-pdf";
+      readonly file: File;
+      readonly authorizedToken: string;
+      readonly changedSinceConfirmation?: boolean;
+    }
   | { readonly kind: "switch-sample" }
   | { readonly kind: "repropose-facts" };
 
@@ -179,7 +188,10 @@ export function ObjectiveFlow() {
     setStatusMessage("Lectura cancelada. Puedes elegir otro archivo.");
   }
 
-  async function startReadingFile(file: File, confirmReplaceWork: boolean) {
+  async function startReadingFile(
+    file: File,
+    authorizedToken: string | null,
+  ) {
     // Cancel any previous in-flight reading so results can never mix
     abortControllerRef.current?.abort();
     const runId = runIdRef.current + 1;
@@ -237,12 +249,19 @@ export function ObjectiveFlow() {
       type: "LOAD_CV_PREPARATION",
       fileName: result.fileName,
       pages: result.pages,
-      confirmReplaceWork,
+      confirmReplaceWork: authorizedToken !== null,
+      expectedStateToken: authorizedToken ?? undefined,
     });
 
     if (!loadResult.valid && loadResult.reason === "active_work_exists") {
+      const latestState = getLatestGuestState();
       setUiState({ kind: "idle" });
-      setPendingConfirm({ kind: "replace-pdf", file });
+      setPendingConfirm({
+        kind: "replace-pdf",
+        file,
+        authorizedToken: getGuestStateReplaceToken(latestState),
+        changedSinceConfirmation: authorizedToken !== null,
+      });
       return;
     }
 
@@ -267,13 +286,20 @@ export function ObjectiveFlow() {
 
     // Comprueba el estado guardado más reciente (incluyendo cambios desde otra pestaña) antes de reemplazar
     const latestState = getLatestGuestState();
-    if (hasWorkToLoseOnReplaceCv(latestState)) {
+    if (
+      evaluateCvReplacementAuthorization(latestState, null) ===
+      "needs_confirmation"
+    ) {
       setUiState({ kind: "idle" });
-      setPendingConfirm({ kind: "replace-pdf", file });
+      setPendingConfirm({
+        kind: "replace-pdf",
+        file,
+        authorizedToken: getGuestStateReplaceToken(latestState),
+      });
       return;
     }
 
-    void startReadingFile(file, false);
+    void startReadingFile(file, null);
   }
 
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -323,7 +349,22 @@ export function ObjectiveFlow() {
     setPendingConfirm(null);
 
     if (action.kind === "replace-pdf") {
-      void startReadingFile(action.file, true);
+      const latestState = getLatestGuestState();
+      if (
+        evaluateCvReplacementAuthorization(
+          latestState,
+          action.authorizedToken,
+        ) === "needs_confirmation"
+      ) {
+        setPendingConfirm({
+          kind: "replace-pdf",
+          file: action.file,
+          authorizedToken: getGuestStateReplaceToken(latestState),
+          changedSinceConfirmation: true,
+        });
+        return;
+      }
+      void startReadingFile(action.file, action.authorizedToken);
       return;
     }
 
@@ -483,6 +524,8 @@ export function ObjectiveFlow() {
     );
   }
 
+  const displayedVacancy = getObjectiveVacancyInputValue(state);
+
   return (
     <div className="layout">
       {hiddenFileInput}
@@ -535,14 +578,18 @@ export function ObjectiveFlow() {
                     ? "¿Cambiar al CV de ejemplo?"
                     : pendingConfirm.kind === "repropose-facts"
                       ? "¿Volver a proponer hechos desde el texto editado?"
-                      : "¿Reemplazar tu preparación actual?"}
+                      : pendingConfirm.changedSinceConfirmation
+                        ? "Tu preparación guardada cambió"
+                        : "¿Reemplazar tu preparación actual?"}
                 </strong>
                 <p className="small">
                   {pendingConfirm.kind === "switch-sample"
                     ? "Se reemplazará tu preparación actual en este navegador por el caso ficticio de Daniela Ríos."
                     : pendingConfirm.kind === "repropose-facts"
                       ? "Los hechos propuestos se regenerarán como pendientes a partir del texto editado y perderás confirmaciones o borradores actuales."
-                      : `Si cargas «${pendingConfirm.file.name}», se reemplazarán tu CV anterior, los hechos y el avance guardado en este navegador.`}
+                      : pendingConfirm.changedSinceConfirmation
+                        ? `Tu preparación guardada cambió en otra pestaña mientras leíamos «${pendingConfirm.file.name}». Confirma de nuevo si quieres reemplazar el estado actual.`
+                        : `Si cargas «${pendingConfirm.file.name}», se reemplazarán tu CV anterior, los hechos y el avance guardado en este navegador.`}
                 </p>
               </div>
               <div className="row">
@@ -670,22 +717,14 @@ export function ObjectiveFlow() {
               <span className="field-meta">
                 <b>La vacante o el puesto</b>
                 <small>
-                  {(state.caseId === "daniela-rios" && !state.vacancyEditedByUser
-                    ? ""
-                    : state.vacancyText
-                  ).length}{" "}
-                  / {MAX_VACANCY_LENGTH}
+                  {displayedVacancy.length} / {MAX_VACANCY_LENGTH}
                 </small>
               </span>
               <textarea
                 rows={5}
                 maxLength={MAX_VACANCY_LENGTH}
                 placeholder="Pega la oferta o escribe solo el puesto (ej. Backend Engineer, remoto)"
-                value={
-                  state.caseId === "daniela-rios" && !state.vacancyEditedByUser
-                    ? ""
-                    : state.vacancyText
-                }
+                value={displayedVacancy}
                 onChange={(event) =>
                   dispatch({
                     type: "UPDATE_VACANCY",

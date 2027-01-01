@@ -9,6 +9,7 @@ import {
   MAX_FACT_LENGTH,
   canProceedFromFacts,
   getConfirmedFacts,
+  getFactsScreenPolicy,
   getRouteForStep,
   isActiveAttemptStep,
   type PracticeFact,
@@ -91,6 +92,29 @@ export function FactsFlow() {
   const activeFactsCount = state.facts.length - discardedFacts.length;
 
   const canContinue = canProceedFromFacts(state);
+  const policy = getFactsScreenPolicy(state);
+  const omittedItems = [
+    ...state.omittedContacts.map((item) => ({
+      ...item,
+      reason: item.reason ?? ("contact" as const),
+    })),
+    ...state.omittedShortFragments.map((item) => ({
+      ...item,
+      reason: item.reason ?? ("too_short" as const),
+    })),
+  ];
+  const omittedContactCount = state.omittedContacts.length;
+  const omittedShortCount = state.omittedShortFragments.length;
+  const omittedSummaryLabel =
+    omittedContactCount > 0 && omittedShortCount > 0
+      ? `Se omitieron ${omittedItems.length} fragmentos (${omittedContactCount} de contacto y ${omittedShortCount} ${omittedShortCount === 1 ? "corto" : "cortos"})`
+      : omittedShortCount > 0
+        ? omittedShortCount === 1
+          ? "Se omitió 1 fragmento corto"
+          : `Se omitieron ${omittedShortCount} fragmentos cortos`
+        : omittedContactCount === 1
+          ? "Se omitió 1 fragmento por parecer dato de contacto"
+          : `Se omitieron ${omittedContactCount} fragmentos por parecer datos de contacto`;
   const hasPracticeInProgress =
     hydrated &&
     (isActiveAttemptStep(state.step) || state.step.kind === "revision");
@@ -464,18 +488,19 @@ export function FactsFlow() {
             </div>
           )}
 
-          {hydrated && !isSampleCase && state.cvTextChangedSinceProposal && (
+          {hydrated && !isSampleCase && policy.proposalStale && (
             <div className="note yellow" role="status">
               <strong>Editaste el texto leído del CV</strong>
               <p className="small">
-                Los hechos mostrados abajo salen de la versión anterior del
-                texto. Actualiza las propuestas para incluir tus cambios antes
-                de confirmar.
+                Los hechos propuestos abajo salen de la versión anterior del
+                texto. Confirmar, atribuir o añadir excedentes queda bloqueado
+                hasta actualizar las propuestas. Tus hechos ya confirmados se
+                conservan visibles hasta que decidas actualizar.
               </p>
               <div className="row">
                 <button
                   type="button"
-                  className="secondary"
+                  className="primary"
                   onClick={handleReproposeFromCv}
                 >
                   Actualizar hechos desde el texto editado
@@ -666,6 +691,7 @@ export function FactsFlow() {
                               key={option.value}
                               type="button"
                               className="choice-btn"
+                              disabled={!policy.canDecideProposalAttribution}
                               aria-pressed={fact.attribution === option.value}
                               onClick={() =>
                                 handleDecideAttribution(fact.id, option.value)
@@ -715,6 +741,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="choice-btn"
+                              disabled={!policy.canConfirmPendingProposal}
                               onClick={() => handleConfirmFact(fact.id)}
                             >
                               Confirmar
@@ -777,6 +804,7 @@ export function FactsFlow() {
                                 <button
                                   type="button"
                                   className="choice-btn"
+                                  disabled={!policy.canDecideProposalAttribution}
                                   aria-pressed={fact.attribution === "yo"}
                                   onClick={() =>
                                     handleDecideAttribution(fact.id, "yo")
@@ -787,6 +815,7 @@ export function FactsFlow() {
                                 <button
                                   type="button"
                                   className="choice-btn"
+                                  disabled={!policy.canDecideProposalAttribution}
                                   aria-pressed={fact.attribution === "equipo"}
                                   onClick={() =>
                                     handleDecideAttribution(fact.id, "equipo")
@@ -865,6 +894,7 @@ export function FactsFlow() {
                       <button
                         type="button"
                         className="secondary"
+                        disabled={!policy.canPromoteOverflow}
                         onClick={() =>
                           dispatch({ type: "PROMOTE_ALL_OVERFLOW_FACTS" })
                         }
@@ -882,6 +912,7 @@ export function FactsFlow() {
                           <button
                             type="button"
                             className="edit"
+                            disabled={!policy.canPromoteOverflow}
                             onClick={() =>
                               dispatch({
                                 type: "PROMOTE_OVERFLOW_FACT",
@@ -897,47 +928,65 @@ export function FactsFlow() {
                   </div>
                 </details>
               )}
-
-              {state.omittedContacts.length > 0 && (
-                <details>
-                  <summary>
-                    {state.omittedContacts.length === 1
-                      ? "Se omitió 1 fragmento por parecer dato de contacto"
-                      : `Se omitieron ${state.omittedContacts.length} fragmentos por parecer datos de contacto`}
-                  </summary>
-                  <div className="stack" style={{ gap: "8px", marginTop: "8px" }}>
-                    <p className="small">
-                      No proponemos datos de contacto como hechos. Si alguno
-                      corresponde a tu experiencia, puedes añadirlo para
-                      revisarlo o editar el texto leído.
-                    </p>
-                    <div>
-                      {state.omittedContacts.map((item, idx) => (
-                        <div className="item" key={`${item.sourceRef}-${idx}`}>
-                          <div>
-                            <span className="small">{item.text}</span>
-                            <p className="small">{item.sourceRef}</p>
-                          </div>
-                          <button
-                            type="button"
-                            className="edit"
-                            onClick={() =>
-                              dispatch({
-                                type: "ADD_CUSTOM_FACT",
-                                text: item.text,
-                                confirmImmediately: false,
-                              })
-                            }
-                          >
-                            Añadir como hecho
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </details>
-              )}
             </>
+          )}
+
+          {!isSampleCase && omittedItems.length > 0 && (
+            <details>
+              <summary>{omittedSummaryLabel}</summary>
+              <div className="stack" style={{ gap: "8px", marginTop: "8px" }}>
+                <p className="small">
+                  Omitimos datos de contacto y fragmentos cortos para mantener
+                  la lista clara. Si alguno corresponde a tu experiencia, puedes
+                  añadirlo para revisarlo.
+                </p>
+                <div>
+                  {omittedItems.map((item, idx) => {
+                    const alreadyAdded = state.facts.some(
+                      (fact) =>
+                        fact.text === item.text && fact.status !== "descartado",
+                    );
+                    const reasonLabel =
+                      item.reason === "too_short"
+                        ? "Fragmento corto"
+                        : "Dato de contacto";
+                    return (
+                      <div
+                        className="item"
+                        key={`${item.reason}-${item.sourceRef}-${idx}`}
+                      >
+                        <div>
+                          <span className="small">{item.text}</span>
+                          <div
+                            className="row"
+                            style={{ marginTop: "4px", gap: "8px" }}
+                          >
+                            <span className="small">{item.sourceRef}</span>
+                            <span className="tag">{reasonLabel}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="edit"
+                          disabled={alreadyAdded || !policy.canPromoteOverflow}
+                          onClick={() =>
+                            dispatch({
+                              type: "ADD_CUSTOM_FACT",
+                              text: item.text,
+                              confirmImmediately: false,
+                              sourceRef: item.sourceRef,
+                              sourcePage: item.sourcePage,
+                            })
+                          }
+                        >
+                          {alreadyAdded ? "Ya en tu lista" : "Añadir como hecho"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </details>
           )}
 
           {!isSampleCase && (
@@ -1013,7 +1062,11 @@ export function FactsFlow() {
               {hasPracticeInProgress ? (
                 <div className="actions actions-flush">
                   <Link
-                    className="primary"
+                    className={
+                      policy.primaryAction === "continue"
+                        ? "primary"
+                        : "secondary"
+                    }
                     href={getRouteForStep(state.step)}
                   >
                     Continuar práctica <ArrowIcon />
@@ -1026,7 +1079,11 @@ export function FactsFlow() {
                 <div className="actions actions-flush">
                   <button
                     type="button"
-                    className="primary"
+                    className={
+                      policy.primaryAction === "continue"
+                        ? "primary"
+                        : "secondary"
+                    }
                     onClick={handleContinueFromFacts}
                   >
                     {preferredSkill !== undefined
@@ -1051,7 +1108,14 @@ export function FactsFlow() {
                 </div>
               ) : (
                 <div className="actions actions-flush">
-                  <Link className="primary" href="/habilidad">
+                  <Link
+                    className={
+                      policy.primaryAction === "continue"
+                        ? "primary"
+                        : "secondary"
+                    }
+                    href="/habilidad"
+                  >
                     Elegir qué practicar <ArrowIcon />
                   </Link>
                 </div>

@@ -1,5 +1,5 @@
 import { isSkillSlug } from "../skills.ts";
-import { createEmptyGuestState } from "./sample-case.ts";
+import { DANIELA_CASE, createEmptyGuestState } from "./sample-case.ts";
 import { isValidIsoCalendarDate } from "./schedule.ts";
 import { isSupportLevelId } from "./support.ts";
 import type {
@@ -109,7 +109,10 @@ function isOmittedContactItem(value: unknown): value is OmittedContactItem {
     (value.sourcePage === undefined ||
       (typeof value.sourcePage === "number" &&
         Number.isInteger(value.sourcePage) &&
-        value.sourcePage >= 1))
+        value.sourcePage >= 1)) &&
+    (value.reason === undefined ||
+      value.reason === "contact" ||
+      value.reason === "too_short")
   );
 }
 
@@ -407,12 +410,13 @@ function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
     personRole: v1.personRole,
     targetRole: v1.targetRole,
     vacancyText: v1.targetRole,
-    vacancyEditedByUser: false,
+    vacancyEditedByUser: v1.targetRole.trim() !== DANIELA_CASE.targetRole,
     cvFileName: v1.cvFileName,
     cvExcerpt: v1.cvExcerpt,
     cvPages: v1.cvExcerpt.length > 0 ? [{ pageNumber: 1, text: v1.cvExcerpt }] : [],
     cvTextChangedSinceProposal: false,
     omittedContacts: [],
+    omittedShortFragments: [],
     overflowFacts: [],
     guidedAnswers: ["", "", ""],
     facts: migratedFacts,
@@ -450,6 +454,9 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
     (value.omittedContacts !== undefined &&
       (!Array.isArray(value.omittedContacts) ||
         !value.omittedContacts.every(isOmittedContactItem))) ||
+    (value.omittedShortFragments !== undefined &&
+      (!Array.isArray(value.omittedShortFragments) ||
+        !value.omittedShortFragments.every(isOmittedContactItem))) ||
     (value.overflowFacts !== undefined &&
       (!Array.isArray(value.overflowFacts) ||
         !value.overflowFacts.every(isV2PracticeFact))) ||
@@ -571,14 +578,21 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     };
   }
 
+  const inferredVacancyEdited =
+    parsed.state.vacancyEditedByUser ??
+    (parsed.state.caseId === "custom"
+      ? parsed.state.vacancyText.trim().length > 0
+      : parsed.state.vacancyText.trim() !== DANIELA_CASE.targetRole);
+
   return {
     status: "ok",
     state: {
       ...parsed.state,
-      vacancyEditedByUser: parsed.state.vacancyEditedByUser ?? false,
+      vacancyEditedByUser: inferredVacancyEdited,
       cvTextChangedSinceProposal:
         parsed.state.cvTextChangedSinceProposal ?? false,
       omittedContacts: parsed.state.omittedContacts ?? [],
+      omittedShortFragments: parsed.state.omittedShortFragments ?? [],
       overflowFacts: parsed.state.overflowFacts ?? [],
     },
   };

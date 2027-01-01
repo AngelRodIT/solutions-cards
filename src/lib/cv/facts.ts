@@ -192,7 +192,7 @@ function splitLongFragmentLiterally(fragment: string): string[] {
 }
 
 const ACTION_START_RE =
-  /^(?:disen[eé]|automatice|automatic[eé]|migre|migr[eé]|cree|cre[eé]|construi|constru[ií]|implemente|implement[eé]|desarrolle|desarroll[eé]|lidere|lider[eé]|coordine|coordin[eé]|reduje|optimice|optimic[eé]|orqueste|orquest[eé]|documente|document[eé]|integre|integr[eé]|procese|proces[eé]|participe|particip[eé]|colabore|colabor[eé]|apoye|apoy[eé]|contribui|contribu[ií]|trabajo|trabaj[eé]|built|designed|automated|migrated|created|implemented|developed|led|reduced|optimized|managed|worked|contributed|helped)\b/i;
+  /^(?:disen[eé]|automatice|automatic[eé]|migre|migr[eé]|cree|cre[eé]|construi|constru[ií]|implemente|implement[eé]|desarrolle|desarroll[eé]|lidere|lider[eé]|coordine|coordin[eé]|reduje|optimice|optimic[eé]|orqueste|orquest[eé]|documente|document[eé]|integre|integr[eé]|procese|proces[eé]|gestione|gestion[eé]|mantuve|dirigi|dirig[ií]|supervise|supervis[eé]|probe|prob[eé]|administre|administr[eé]|configure|configur[eé]|desplegue|desplegu[eé]|participe|particip[eé]|colabore|colabor[eé]|apoye|apoy[eé]|contribui|contribu[ií]|trabajo|trabaj[eé]|built|designed|automated|migrated|created|implemented|developed|led|reduced|optimized|managed|worked|contributed|helped|tested|maintained|deployed|configured)\b/i;
 
 function looksLikeHeaderOnlyNameOrRole(
   line: string,
@@ -217,36 +217,38 @@ function looksLikeHeaderOnlyNameOrRole(
   return false;
 }
 
-function isCandidateFactFragment(
+type CvFragmentClassification = "candidate" | "too_short" | "ignore";
+
+function classifyCvFragment(
   fragment: string,
   pageNumber: number,
   lineIndexOnPage: number,
-): boolean {
-  if (fragment.length < 18) {
-    return false;
-  }
-  const wordCount = fragment.split(/\s+/).filter(Boolean).length;
-  if (wordCount < 3) {
-    return false;
+): CvFragmentClassification {
+  if (!/[\p{L}\p{N}]/u.test(fragment)) {
+    return "ignore";
   }
   if (SECTION_HEADING_SET.has(normalizeHeadingCandidate(fragment))) {
-    return false;
+    return "ignore";
   }
   if (DATE_ONLY_LINE_RE.test(fragment) || PAGE_MARKER_RE.test(fragment)) {
-    return false;
+    return "ignore";
   }
   if (
     pageNumber === 1 &&
     looksLikeHeaderOnlyNameOrRole(fragment, lineIndexOnPage)
   ) {
-    return false;
+    return "ignore";
   }
-  return true;
+  const wordCount = fragment.split(/\s+/).filter(Boolean).length;
+  if (fragment.length < 18 || wordCount < 3) {
+    return "too_short";
+  }
+  return "candidate";
 }
 
 /**
  * Propone hechos estrictamente desde fragmentos literales de cada página del CV
- * y reporta qué fragmentos se omitieron por parecer datos de contacto.
+ * y reporta qué fragmentos se omitieron por parecer datos de contacto o por ser cortos.
  * No resume, no traduce, no inventa y no confirma ninguno automáticamente.
  */
 export function proposeFactsFromCvPagesWithMeta(
@@ -256,9 +258,28 @@ export function proposeFactsFromCvPagesWithMeta(
   const safeFile = sanitizeDisplayFileName(fileName);
   const seenFacts = new Set<string>();
   const seenContacts = new Set<string>();
+  const seenShort = new Set<string>();
   const proposed: ProposedCvFact[] = [];
   const overflowFacts: ProposedCvFact[] = [];
   const omittedContacts: OmittedContactFragment[] = [];
+  const omittedShortFragments: OmittedContactFragment[] = [];
+
+  const recordOmittedShort = (
+    text: string,
+    pageNumber: number,
+    sourceRef: string,
+  ) => {
+    const shortKey = `${pageNumber}:${stripAccents(text).toLowerCase()}`;
+    if (!seenShort.has(shortKey)) {
+      seenShort.add(shortKey);
+      omittedShortFragments.push({
+        text,
+        sourceRef,
+        sourcePage: pageNumber,
+        reason: "too_short",
+      });
+    }
+  };
 
   for (const page of pages) {
     const sourceRef = `${safeFile} · pág. ${page.pageNumber}`;
@@ -285,18 +306,29 @@ export function proposeFactsFromCvPagesWithMeta(
             text: omitted,
             sourceRef,
             sourcePage: page.pageNumber,
+            reason: "contact",
           });
         }
       }
 
       for (const keptFragment of stripped.keptFragments) {
-        if (!isCandidateFactFragment(keptFragment, page.pageNumber, lineIdx)) {
+        const classification = classifyCvFragment(
+          keptFragment,
+          page.pageNumber,
+          lineIdx,
+        );
+        if (classification === "ignore") {
+          continue;
+        }
+        if (classification === "too_short") {
+          recordOmittedShort(keptFragment, page.pageNumber, sourceRef);
           continue;
         }
 
         const literalChunks = splitLongFragmentLiterally(keptFragment);
         for (const chunk of literalChunks) {
           if (chunk.length < 18) {
+            recordOmittedShort(chunk, page.pageNumber, sourceRef);
             continue;
           }
           const dedupeKey = stripAccents(chunk).toLowerCase();
@@ -327,7 +359,7 @@ export function proposeFactsFromCvPagesWithMeta(
     }
   }
 
-  return { facts: proposed, overflowFacts, omittedContacts };
+  return { facts: proposed, overflowFacts, omittedContacts, omittedShortFragments };
 }
 
 export function proposeFactsFromCvPages(
@@ -371,6 +403,7 @@ export function proposeFactsFromGuidedAnswersWithMeta(
           omittedContacts.push({
             text: omitted,
             sourceRef,
+            reason: "contact",
           });
         }
       }
@@ -405,7 +438,12 @@ export function proposeFactsFromGuidedAnswersWithMeta(
     }
   }
 
-  return { facts: proposed, overflowFacts, omittedContacts };
+  return {
+    facts: proposed,
+    overflowFacts,
+    omittedContacts,
+    omittedShortFragments: [],
+  };
 }
 
 export function proposeFactsFromGuidedAnswers(

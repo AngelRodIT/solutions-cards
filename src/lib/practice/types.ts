@@ -36,10 +36,13 @@ export interface CvPageText {
   readonly text: string;
 }
 
+export type OmittedItemReason = "contact" | "too_short";
+
 export interface OmittedContactItem {
   readonly text: string;
   readonly sourceRef: string;
   readonly sourcePage?: number;
+  readonly reason?: OmittedItemReason;
 }
 
 export interface PracticeFact {
@@ -211,6 +214,7 @@ export interface GuestPracticeState {
   readonly cvPages: readonly CvPageText[];
   readonly cvTextChangedSinceProposal: boolean;
   readonly omittedContacts: readonly OmittedContactItem[];
+  readonly omittedShortFragments: readonly OmittedContactItem[];
   readonly overflowFacts: readonly PracticeFact[];
   readonly guidedAnswers: readonly [string, string, string];
   readonly facts: readonly PracticeFact[];
@@ -240,6 +244,7 @@ export type GuestAction =
       readonly fileName: string;
       readonly pages: readonly CvPageText[];
       readonly confirmReplaceWork?: boolean;
+      readonly expectedStateToken?: string;
     }
   | {
       readonly type: "UPDATE_CV_PAGE_TEXT";
@@ -288,6 +293,8 @@ export type GuestAction =
       readonly type: "ADD_CUSTOM_FACT";
       readonly text: string;
       readonly confirmImmediately?: boolean;
+      readonly sourceRef?: string;
+      readonly sourcePage?: number;
     }
   | { readonly type: "PROMOTE_OVERFLOW_FACT"; readonly factId: string }
   | { readonly type: "PROMOTE_ALL_OVERFLOW_FACTS" }
@@ -320,6 +327,7 @@ export type InvalidTransitionReason =
   | "unchanged_fact"
   | "active_draft_exists"
   | "active_work_exists"
+  | "cv_text_changed"
   | "no_cv_text"
   | "empty_guided_answers"
   | "invalid_step"

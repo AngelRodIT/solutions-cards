@@ -28,7 +28,11 @@ import {
   createEmptyGuestState,
   createInitialGuestState,
   deserializeGuestState,
+  evaluateCvReplacementAuthorization,
   getConfirmedFacts,
+  getFactsScreenPolicy,
+  getGuestStateReplaceToken,
+  getObjectiveVacancyInputValue,
   loadGuestState,
   saveGuestState,
   transitionGuestState,
@@ -1339,4 +1343,436 @@ test("sol-11: puesto de dos líneas en LibreOffice con paréntesis abierto o gui
     ),
     `El puesto de dos líneas no debe cortarse en «(2021 –». Recibido:\n${proposal.facts.map((f) => f.text).join("\n")}`,
   );
+});
+
+// =========================================================================
+// Pruebas de regresión para la revisión 2 de Sol (c1f7795)
+// =========================================================================
+
+test("sol2-1: plazo monotónico evita arrancar getDocument con hilo ocupado y detiene entre páginas", async () => {
+  const validHeader = new Uint8Array([
+    0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a,
+  ]);
+
+  // Parte A: el hilo se bloquea síncronamente dentro de loadPdfJs más allá del plazo
+  // antes de que el temporizador setTimeout tenga oportunidad de ejecutarse.
+  let getDocumentCalled = false;
+  const blockedThreadResult = await extractCvFromBytes(
+    validHeader,
+    "bloqueado.pdf",
+    {
+      timeoutMs: 10,
+      loadPdfJs: async () => {
+        const start = performance.now();
+        while (performance.now() - start < 35) {
+          // Simula hilo principal ocupado durante la carga del módulo
+        }
+        return {
+          getDocument() {
+            getDocumentCalled = true;
+            return {
+              promise: new Promise(() => {}),
+              async destroy() {},
+            };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(blockedThreadResult.ok, false);
+  if (!blockedThreadResult.ok) {
+    assert.equal(blockedThreadResult.error.code, "timeout");
+  }
+  assert.equal(
+    getDocumentCalled,
+    false,
+    "getDocument no debe arrancar cuando el reloj monotónico ya superó el plazo",
+  );
+
+  // Parte B: el reloj monotónico vence entre página 1 y página 2 sin esperar a setTimeout.
+  let fakeClock = 1000;
+  const pagesRead: number[] = [];
+  let destroyed = 0;
+  const betweenPagesResult = await extractCvFromBytes(
+    validHeader,
+    "multipagina.pdf",
+    {
+      timeoutMs: 50,
+      nowMs: () => fakeClock,
+      loadPdfJs: async () => ({
+        getDocument() {
+          return {
+            promise: Promise.resolve({
+              numPages: 3,
+              async getPage(pageNumber: number) {
+                pagesRead.push(pageNumber);
+                return {
+                  getViewport() {
+                    return { width: 600, height: 800 };
+                  },
+                  async getTextContent() {
+                    // Avanza el reloj monotónico al terminar la página 1 más allá del límite
+                    fakeClock += 80;
+                    return {
+                      items: [
+                        {
+                          str: `Experiencia relevante en página ${pageNumber} con PostgreSQL.`,
+                          transform: [1, 0, 0, 11, 50, 700],
+                          width: 240,
+                          height: 11,
+                          hasEOL: true,
+                        },
+                      ],
+                    };
+                  },
+                  cleanup() {},
+                };
+              },
+            }),
+            async destroy() {
+              destroyed += 1;
+            },
+          };
+        },
+      }),
+    },
+  );
+
+  assert.equal(betweenPagesResult.ok, false);
+  if (!betweenPagesResult.ok) {
+    assert.equal(betweenPagesResult.error.code, "timeout");
+  }
+  assert.deepEqual(pagesRead, [1]);
+  assert.ok(destroyed >= 1);
+});
+
+test("sol2-2: texto editado bloquea confirmar, atribuir y excedentes en la política de pantalla y en la máquina", () => {
+  const lines = [
+    "Lideré la migración del servicio de pagos a Node.js durante 2023.",
+    "Participé en la optimización de consultas críticas en PostgreSQL.",
+    ...Array.from(
+      { length: 26 },
+      (_, idx) =>
+        `Implementé módulo técnico número ${idx + 1} con pruebas automáticas.`,
+    ),
+  ];
+
+  const loaded = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv-edicion.pdf",
+    pages: [{ pageNumber: 1, text: lines.join("\n") }],
+  });
+  assert.equal(loaded.valid, true);
+  assert.ok(loaded.state.overflowFacts.length > 0);
+
+  // Confirmar un hecho antes de editar el texto del CV
+  const firstRegular = loaded.state.facts.find((f) => !f.ambiguous);
+  const secondRegular = loaded.state.facts.find(
+    (f) => !f.ambiguous && f.id !== firstRegular?.id,
+  );
+  const ambiguousFact = loaded.state.facts.find((f) => f.ambiguous);
+  const overflowFact = loaded.state.overflowFacts[0];
+  assert.ok(firstRegular && secondRegular && ambiguousFact && overflowFact);
+
+  const withOneConfirmed = transitionGuestState(loaded.state, {
+    type: "CONFIRM_FACT",
+    factId: firstRegular.id,
+  }).state;
+  assert.equal(getConfirmedFacts(withOneConfirmed.facts).length, 1);
+
+  // Editar el texto del CV sin volver a proponer
+  const edited = transitionGuestState(withOneConfirmed, {
+    type: "UPDATE_CV_PAGE_TEXT",
+    pageNumber: 1,
+    text: `${lines.join("\n")}\nDiseñé alertas de latencia en Grafana.`,
+  }).state;
+
+  // 1) Política pura usada por /hechos
+  const stalePolicy = getFactsScreenPolicy(edited);
+  assert.equal(stalePolicy.proposalStale, true);
+  assert.equal(stalePolicy.canConfirmPendingProposal, false);
+  assert.equal(stalePolicy.canDecideProposalAttribution, false);
+  assert.equal(stalePolicy.canPromoteOverflow, false);
+  assert.equal(stalePolicy.primaryAction, "update_from_cv");
+
+  // Los hechos ya confirmados siguen visibles hasta que la persona decida actualizar
+  assert.equal(getConfirmedFacts(edited.facts).length, 1);
+  assert.equal(getConfirmedFacts(edited.facts)[0]?.id, firstRegular.id);
+
+  // 2) Máquina de estados bloquea confirmar, atribuir y añadir excedentes
+  const confirmBlocked = transitionGuestState(edited, {
+    type: "CONFIRM_FACT",
+    factId: secondRegular.id,
+  });
+  assert.equal(confirmBlocked.valid, false);
+  assert.equal(confirmBlocked.reason, "cv_text_changed");
+
+  const attrBlocked = transitionGuestState(edited, {
+    type: "DECIDE_FACT_ATTRIBUTION",
+    factId: ambiguousFact.id,
+    decision: "yo",
+  });
+  assert.equal(attrBlocked.valid, false);
+  assert.equal(attrBlocked.reason, "cv_text_changed");
+
+  const promoteOneBlocked = transitionGuestState(edited, {
+    type: "PROMOTE_OVERFLOW_FACT",
+    factId: overflowFact.id,
+  });
+  assert.equal(promoteOneBlocked.valid, false);
+  assert.equal(promoteOneBlocked.reason, "cv_text_changed");
+
+  const promoteAllBlocked = transitionGuestState(edited, {
+    type: "PROMOTE_ALL_OVERFLOW_FACTS",
+  });
+  assert.equal(promoteAllBlocked.valid, false);
+  assert.equal(promoteAllBlocked.reason, "cv_text_changed");
+
+  // Tras actualizar propuestas desde el texto editado, la política desbloquea la confirmación
+  const updated = transitionGuestState(edited, {
+    type: "PROPOSE_FACTS_FROM_CV",
+    confirmReplaceWork: true,
+  });
+  assert.equal(updated.valid, true);
+  const freshPolicy = getFactsScreenPolicy(updated.state);
+  assert.equal(freshPolicy.proposalStale, false);
+  assert.equal(freshPolicy.canConfirmPendingProposal, true);
+  assert.equal(freshPolicy.canDecideProposalAttribution, true);
+  assert.equal(freshPolicy.canPromoteOverflow, true);
+});
+
+test("sol2-3: fragmentos cortos como «Lideré QA» y líneas cortas aparecen en omitidos sin incluir encabezados, nombre ni fechas", () => {
+  const cvText = [
+    "Ana Pérez",
+    "Experiencia profesional",
+    "2021 - 2024",
+    "Lideré QA | contacto@example.org | Automaticé pruebas de calidad en Python",
+    "Migré microservicios",
+    "Pág. 1 de 1",
+  ].join("\n");
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    [{ pageNumber: 1, text: cvText }],
+    "ana.pdf",
+  );
+
+  assert.deepEqual(
+    proposal.facts.map((f) => f.text),
+    ["Automaticé pruebas de calidad en Python"],
+  );
+  assert.ok(
+    proposal.omittedContacts.some(
+      (item) =>
+        item.text === "contacto@example.org" && item.reason === "contact",
+    ),
+  );
+  assert.ok(
+    proposal.omittedShortFragments.some(
+      (item) =>
+        item.text === "Lideré QA" &&
+        item.reason === "too_short" &&
+        item.sourcePage === 1,
+    ),
+    "«Lideré QA» no debe desaparecer en silencio",
+  );
+  assert.ok(
+    proposal.omittedShortFragments.some(
+      (item) =>
+        item.text === "Migré microservicios" && item.reason === "too_short",
+    ),
+    "Una línea corta del CV también debe aparecer en omitidos",
+  );
+
+  // Encabezados, nombre de cabecera, fechas sueltas y marcador de página NO deben aparecer como omitidos cortos
+  const shortTexts = proposal.omittedShortFragments.map((item) => item.text);
+  assert.equal(shortTexts.includes("Ana Pérez"), false);
+  assert.equal(shortTexts.includes("Experiencia profesional"), false);
+  assert.equal(shortTexts.includes("2021 - 2024"), false);
+  assert.equal(shortTexts.includes("Pág. 1 de 1"), false);
+
+  // Al cargar en la máquina, se persiste omittedShortFragments, se puede añadir como hecho pendiente y se borra al limpiar
+  const loaded = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "ana.pdf",
+    pages: [{ pageNumber: 1, text: cvText }],
+  }).state;
+  assert.equal(loaded.omittedShortFragments.length, 2);
+
+  const shortItem = loaded.omittedShortFragments.find(
+    (item) => item.text === "Lideré QA",
+  );
+  assert.ok(shortItem);
+  const added = transitionGuestState(loaded, {
+    type: "ADD_CUSTOM_FACT",
+    text: shortItem.text,
+    confirmImmediately: false,
+    sourceRef: shortItem.sourceRef,
+    sourcePage: shortItem.sourcePage,
+  });
+  assert.equal(added.valid, true);
+  const addedFact = added.state.facts.find((f) => f.text === "Lideré QA");
+  assert.ok(addedFact);
+  assert.equal(addedFact.status, "pendiente");
+  assert.equal(addedFact.sourceRef, "ana.pdf · pág. 1");
+
+  const cleared = transitionGuestState(added.state, {
+    type: "CLEAR_ALL_DATA",
+  }).state;
+  assert.deepEqual(cleared.omittedShortFragments, []);
+});
+
+test("sol2-4: editar una colaboración ya atribuida a «yo» vuelve a pedir aclaración si conserva señal de colaboración", () => {
+  const loaded = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "colab.pdf",
+    pages: [
+      {
+        pageNumber: 1,
+        text: "Participé en la migración del servicio de pagos a Node.js.",
+      },
+    ],
+  }).state;
+
+  const colabFact = loaded.facts[0];
+  assert.ok(colabFact && colabFact.ambiguous);
+
+  const attributed = transitionGuestState(loaded, {
+    type: "DECIDE_FACT_ATTRIBUTION",
+    factId: colabFact.id,
+    decision: "yo",
+  }).state;
+  assert.equal(attributed.facts[0]?.status, "confirmado");
+  assert.equal(attributed.facts[0]?.attribution, "yo");
+
+  // Editar el texto para describir otra colaboración debe invalidar la atribución y confirmación previas
+  const edited = transitionGuestState(attributed, {
+    type: "EDIT_FACT",
+    factId: colabFact.id,
+    text: "Colaboré en el rediseño de alertas de observabilidad en Grafana.",
+  });
+  assert.equal(edited.valid, true);
+  assert.equal(edited.state.facts[0]?.ambiguous, true);
+  assert.equal(edited.state.facts[0]?.status, "pendiente");
+  assert.equal(edited.state.facts[0]?.attribution, "pendiente");
+
+  // Confirmar directamente sin volver a aclarar debe rechazarse
+  const confirmWithoutAttribution = transitionGuestState(edited.state, {
+    type: "CONFIRM_FACT",
+    factId: colabFact.id,
+  });
+  assert.equal(confirmWithoutAttribution.valid, false);
+  assert.equal(confirmWithoutAttribution.reason, "fact_requires_attribution");
+});
+
+test("sol2-5: autorización de reemplazo entre dos pestañas solo vale para el estado exacto visto al confirmar", () => {
+  const stateA = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv-a.pdf",
+    pages: [
+      {
+        pageNumber: 1,
+        text: "Diseñé servicios backend en Go para facturación electrónica.",
+      },
+    ],
+  }).state;
+
+  // Pestaña 1 autoriza reemplazar stateA
+  const tokenForStateA = getGuestStateReplaceToken(stateA);
+  assert.equal(
+    evaluateCvReplacementAuthorization(stateA, tokenForStateA),
+    "allow",
+  );
+
+  // Antes de terminar la lectura, pestaña 2 guarda un cambio (p. ej. confirma un hecho o carga otro CV)
+  const stateB = transitionGuestState(stateA, {
+    type: "CONFIRM_FACT",
+    factId: stateA.facts[0]!.id,
+  }).state;
+
+  // La regla de pantalla y la máquina rechazan sobrescribir stateB con la autorización de stateA
+  assert.equal(
+    evaluateCvReplacementAuthorization(stateB, tokenForStateA),
+    "needs_confirmation",
+  );
+  const blocked = transitionGuestState(stateB, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv-b.pdf",
+    pages: [
+      {
+        pageNumber: 1,
+        text: "Construí pipelines de datos en Python con Airflow.",
+      },
+    ],
+    confirmReplaceWork: true,
+    expectedStateToken: tokenForStateA,
+  });
+  assert.equal(blocked.valid, false);
+  assert.equal(blocked.reason, "active_work_exists");
+  assert.equal(blocked.state.cvFileName, "cv-a.pdf");
+  assert.equal(getConfirmedFacts(blocked.state.facts).length, 1);
+
+  // Confirmar de nuevo con la huella exacta de stateB sí permite reemplazar
+  const tokenForStateB = getGuestStateReplaceToken(stateB);
+  assert.equal(
+    evaluateCvReplacementAuthorization(stateB, tokenForStateB),
+    "allow",
+  );
+  const allowed = transitionGuestState(stateB, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv-b.pdf",
+    pages: [
+      {
+        pageNumber: 1,
+        text: "Construí pipelines de datos en Python con Airflow.",
+      },
+    ],
+    confirmReplaceWork: true,
+    expectedStateToken: tokenForStateB,
+  });
+  assert.equal(allowed.valid, true);
+  assert.equal(allowed.state.cvFileName, "cv-b.pdf");
+});
+
+test("sol2-6: vacante guardada por versión anterior sin vacancyEditedByUser sigue visible tras recargar", () => {
+  // Snapshot v2 guardado antes de introducir la marca vacancyEditedByUser
+  const legacyDanielaState = {
+    ...createInitialGuestState(),
+    targetRole: "Staff Platform Engineer (Remoto)",
+    vacancyText: "Staff Platform Engineer (Remoto)",
+  };
+  const { vacancyEditedByUser: _omitted, ...legacyWithoutFlag } =
+    legacyDanielaState;
+  void _omitted;
+
+  const rawLegacy = JSON.stringify({
+    schemaVersion: GUEST_SCHEMA_VERSION,
+    state: legacyWithoutFlag,
+  });
+
+  const deserialized = deserializeGuestState(rawLegacy);
+  assert.equal(deserialized.status, "ok");
+  assert.equal(deserialized.state.vacancyEditedByUser, true);
+  assert.equal(
+    deserialized.state.vacancyText,
+    "Staff Platform Engineer (Remoto)",
+  );
+  assert.equal(
+    getObjectiveVacancyInputValue(deserialized.state),
+    "Staff Platform Engineer (Remoto)",
+  );
+
+  // En cambio, el puesto por defecto de Daniela sin editar sigue sin mostrarse como vacante propia
+  const untouchedDaniela = createInitialGuestState();
+  const { vacancyEditedByUser: _omitted2, ...legacyUntouched } =
+    untouchedDaniela;
+  void _omitted2;
+  const untouchedLoaded = deserializeGuestState(
+    JSON.stringify({
+      schemaVersion: GUEST_SCHEMA_VERSION,
+      state: legacyUntouched,
+    }),
+  );
+  assert.equal(untouchedLoaded.status, "ok");
+  assert.equal(untouchedLoaded.state.vacancyEditedByUser, false);
+  assert.equal(getObjectiveVacancyInputValue(untouchedLoaded.state), "");
 });

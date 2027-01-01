@@ -134,6 +134,110 @@ export function hasWorkToLoseOnReplaceCv(state: GuestPracticeState): boolean {
   );
 }
 
+/**
+ * Indica si el texto del CV fue editado después de la última propuesta de hechos,
+ * por lo que las propuestas pendientes/excedentes pertenecen a una versión anterior.
+ */
+export function isCvProposalStale(state: GuestPracticeState): boolean {
+  return state.caseId === "custom" && state.cvTextChangedSinceProposal;
+}
+
+export interface FactsScreenPolicy {
+  readonly proposalStale: boolean;
+  readonly canConfirmPendingProposal: boolean;
+  readonly canDecideProposalAttribution: boolean;
+  readonly canPromoteOverflow: boolean;
+  readonly primaryAction: "update_from_cv" | "continue" | "none";
+}
+
+/**
+ * Regla compartida por la máquina y /hechos para decidir qué acciones están
+ * habilitadas cuando el texto del CV cambió respecto a la última propuesta.
+ */
+export function getFactsScreenPolicy(
+  state: GuestPracticeState,
+): FactsScreenPolicy {
+  const proposalStale = isCvProposalStale(state);
+  const canContinue = canProceedFromFacts(state);
+  return {
+    proposalStale,
+    canConfirmPendingProposal: !proposalStale,
+    canDecideProposalAttribution: !proposalStale,
+    canPromoteOverflow: !proposalStale,
+    primaryAction: proposalStale
+      ? "update_from_cv"
+      : canContinue
+        ? "continue"
+        : "none",
+  };
+}
+
+/**
+ * Devuelve el valor visible en el campo de vacante de /objetivo.
+ * Oculta únicamente el puesto por defecto de Daniela cuando no fue editado,
+ * conservando cualquier vacante guardada (incluidos snapshots sin vacancyEditedByUser).
+ */
+export function getObjectiveVacancyInputValue(
+  state: GuestPracticeState,
+): string {
+  if (
+    state.caseId === "daniela-rios" &&
+    !state.vacancyEditedByUser &&
+    state.vacancyText.trim() === DANIELA_CASE.targetRole
+  ) {
+    return "";
+  }
+  return state.vacancyText;
+}
+
+function canonicalStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalStringify(item)).join(",")}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const entries: string[] = [];
+  for (const key of keys) {
+    const val = record[key];
+    if (val !== undefined) {
+      entries.push(`${JSON.stringify(key)}:${canonicalStringify(val)}`);
+    }
+  }
+  return `{${entries.join(",")}}`;
+}
+
+/**
+ * Huella exacta del estado guardado para ligar una autorización de reemplazo
+ * únicamente al snapshot que la persona vio al confirmar.
+ */
+export function getGuestStateReplaceToken(state: GuestPracticeState): string {
+  return canonicalStringify(state);
+}
+
+/**
+ * Decide si el reemplazo del CV puede aplicarse con la autorización dada.
+ * Si hay trabajo que perder y el estado actual no coincide con el snapshot autorizado,
+ * exige confirmar de nuevo.
+ */
+export function evaluateCvReplacementAuthorization(
+  currentState: GuestPracticeState,
+  authorizedToken: string | null,
+): "allow" | "needs_confirmation" {
+  if (!hasWorkToLoseOnReplaceCv(currentState)) {
+    return "allow";
+  }
+  if (
+    authorizedToken !== null &&
+    authorizedToken === getGuestStateReplaceToken(currentState)
+  ) {
+    return "allow";
+  }
+  return "needs_confirmation";
+}
+
 function resolvePreservedVacancyForCustom(state: GuestPracticeState): {
   readonly vacancyText: string;
   readonly targetRole: string;
@@ -402,9 +506,15 @@ export function transitionGuestState(
         return invalid(state, "no_cv_text");
       }
 
+      const authToken =
+        action.expectedStateToken !== undefined
+          ? action.expectedStateToken
+          : action.confirmReplaceWork === true
+            ? getGuestStateReplaceToken(state)
+            : null;
       if (
-        hasWorkToLoseOnReplaceCv(state) &&
-        action.confirmReplaceWork !== true
+        evaluateCvReplacementAuthorization(state, authToken) ===
+        "needs_confirmation"
       ) {
         return invalid(state, "active_work_exists");
       }
@@ -432,6 +542,7 @@ export function transitionGuestState(
         cvPages: cleanedPages,
         cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        omittedShortFragments: proposal.omittedShortFragments,
         overflowFacts: nextOverflow,
         facts: nextFacts,
         factsVersion: 1,
@@ -498,6 +609,7 @@ export function transitionGuestState(
         cvExcerpt: fullExcerpt,
         cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        omittedShortFragments: proposal.omittedShortFragments,
         overflowFacts: nextOverflow,
         facts: nextFacts,
         factsVersion: state.factsVersion + 1,
@@ -563,6 +675,7 @@ export function transitionGuestState(
         cvPages: [],
         cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        omittedShortFragments: proposal.omittedShortFragments,
         overflowFacts: nextOverflow,
         guidedAnswers: state.guidedAnswers,
         facts: nextFacts,
@@ -619,6 +732,10 @@ export function transitionGuestState(
     }
 
     case "DECIDE_FACT_ATTRIBUTION": {
+      if (isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
+
       if (
         state.caseId === "daniela-rios" &&
         action.factId === FACT_IDS.responseTime
@@ -684,6 +801,10 @@ export function transitionGuestState(
     }
 
     case "CONFIRM_FACT": {
+      if (isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
+
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined) {
         return invalid(state, "fact_not_found");
@@ -816,7 +937,8 @@ export function transitionGuestState(
         id: newFactId,
         text: trimmed,
         defaultText: trimmed,
-        sourceRef: "Añadido manualmente",
+        sourceRef: action.sourceRef ?? "Añadido manualmente",
+        sourcePage: action.sourcePage,
         sourceExcerpt: trimmed,
         status: shouldConfirm ? "confirmado" : "pendiente",
         editable: true,
@@ -833,6 +955,9 @@ export function transitionGuestState(
     }
 
     case "PROMOTE_OVERFLOW_FACT": {
+      if (isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
       const target = state.overflowFacts.find(
         (fact) => fact.id === action.factId,
       );
@@ -850,6 +975,9 @@ export function transitionGuestState(
     }
 
     case "PROMOTE_ALL_OVERFLOW_FACTS": {
+      if (isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
       if (state.overflowFacts.length === 0) {
         return valid(state);
       }
@@ -904,7 +1032,7 @@ export function transitionGuestState(
           };
         }
         const nowAmbiguous = detectCollaborationCue(trimmed) !== undefined;
-        if (nowAmbiguous && !fact.ambiguous) {
+        if (nowAmbiguous) {
           return {
             ...fact,
             text: trimmed,
@@ -914,7 +1042,7 @@ export function transitionGuestState(
             version: fact.version + 1,
           };
         }
-        if (!nowAmbiguous && fact.ambiguous) {
+        if (fact.ambiguous) {
           return {
             ...fact,
             text: trimmed,
@@ -930,13 +1058,22 @@ export function transitionGuestState(
         };
       });
 
+      const nextStateForProceedCheck: GuestPracticeState = {
+        ...state,
+        facts: nextFacts,
+      };
+      const mustReturnToFacts =
+        invalidated ||
+        (state.step.kind !== "hechos" &&
+          !canProceedFromFacts(nextStateForProceedCheck));
+
       return valid({
         ...state,
         facts: nextFacts,
         factsVersion: nextFactsVersion,
         phrasesInvalidatedNotice:
           invalidated || state.phrasesInvalidatedNotice,
-        step: invalidated ? { kind: "hechos" } : state.step,
+        step: mustReturnToFacts ? { kind: "hechos" } : state.step,
       });
     }
 

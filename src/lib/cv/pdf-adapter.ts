@@ -44,6 +44,8 @@ export interface PdfJsModuleLike {
 export interface ExtractCvInternalOptions extends ExtractCvOptions {
   /** Hook opcional para pruebas deterministas de timeout, cancelación y fallos de worker. */
   readonly loadPdfJs?: () => Promise<PdfJsModuleLike>;
+  /** Reloj monotónico opcional en milisegundos para pruebas deterministas de plazo. */
+  readonly nowMs?: () => number;
 }
 
 function makeError(
@@ -162,15 +164,15 @@ export async function extractCvFromBytes(
 
   const timeoutMs = options.timeoutMs ?? MAX_CV_EXTRACTION_TIMEOUT_MS;
   const loader = options.loadPdfJs ?? defaultLoadPdfJs;
+  const nowMs = options.nowMs ?? (() => performance.now());
+  const startedAtMs = nowMs();
+  const deadlineMs = startedAtMs + timeoutMs;
 
   let timedOut = false;
   let cancelled = false;
   let settled = false;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let activeTask: PdfJsLoadingTaskLike | null = null;
-
-  const isStopped = () =>
-    settled || timedOut || cancelled || Boolean(options.signal?.aborted);
 
   const destroyTaskSafely = (taskToDestroy?: PdfJsLoadingTaskLike | null) => {
     const target = taskToDestroy ?? activeTask;
@@ -181,6 +183,24 @@ export async function extractCvFromBytes(
       void target.destroy().catch(() => {});
     }
   };
+
+  const hasDeadlineExpired = (): boolean => {
+    if (timedOut) {
+      return true;
+    }
+    if (nowMs() >= deadlineMs) {
+      timedOut = true;
+      destroyTaskSafely();
+      return true;
+    }
+    return false;
+  };
+
+  const isStopped = () =>
+    settled ||
+    cancelled ||
+    Boolean(options.signal?.aborted) ||
+    hasDeadlineExpired();
 
   const onAbort = () => {
     cancelled = true;
@@ -335,6 +355,16 @@ export async function extractCvFromBytes(
 
           const viewport = page.getViewport({ scale: 1 });
           const content = await page.getTextContent();
+          if (isStopped()) {
+            return makeError(
+              timedOut ? "timeout" : "cancelled",
+              fileName,
+              timedOut
+                ? "La lectura del PDF tardó demasiado y se detuvo."
+                : "Lectura cancelada.",
+              { fileSizeBytes, pageCount },
+            );
+          }
           const textItems: PdfTextItem[] = [];
 
           for (const rawItem of content.items) {
@@ -445,13 +475,13 @@ export async function extractCvFromBytes(
     if (
       cancelled ||
       options.signal?.aborted ||
-      isAbortError(error) ||
       (error instanceof Error && error.message === "CV_EXTRACTION_CANCELLED")
     ) {
       return makeError("cancelled", fileName, "Lectura cancelada.");
     }
     if (
       timedOut ||
+      hasDeadlineExpired() ||
       (error instanceof Error && error.message === "CV_EXTRACTION_TIMEOUT")
     ) {
       return makeError(
@@ -460,6 +490,9 @@ export async function extractCvFromBytes(
         "La lectura del PDF tardó demasiado y se detuvo.",
         { fileSizeBytes },
       );
+    }
+    if (isAbortError(error)) {
+      return makeError("cancelled", fileName, "Lectura cancelada.");
     }
     if (isPasswordError(error)) {
       return makeError(

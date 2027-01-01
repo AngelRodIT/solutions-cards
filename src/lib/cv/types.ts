@@ -69,16 +69,20 @@ export interface ProposedCvFact {
   readonly collaborationCue?: string;
 }
 
+export type OmittedFragmentReason = "contact" | "too_short";
+
 export interface OmittedContactFragment {
   readonly text: string;
   readonly sourceRef: string;
   readonly sourcePage?: number;
+  readonly reason?: OmittedFragmentReason;
 }
 
 export interface FactProposalResult {
   readonly facts: readonly ProposedCvFact[];
   readonly overflowFacts: readonly ProposedCvFact[];
   readonly omittedContacts: readonly OmittedContactFragment[];
+  readonly omittedShortFragments: readonly OmittedContactFragment[];
 }
 
 export interface GuidedQuestion {
