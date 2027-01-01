@@ -26,7 +26,7 @@ const status = cli("status").data;
 const endpoint: string = status.endpoint;
 assert.match(endpoint, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/, "solo contra el backend local");
 
-// `service_role` no lee ni escribe tablas: el administrador usa el psql del contenedor (la CLI tarda segundos).
+// El administrador usa el psql del contenedor (la CLI tarda segundos).
 const container = `amplify_${status.project}`;
 const psql = (sql: string) =>
   execFileSync(
@@ -173,7 +173,7 @@ describe("1. tablas y funciones solo del servidor", () => {
     ["usage_register_guest_session", { p_sid: "a".repeat(22), p_expires_at: "2027-01-10T00:00:00Z" }],
   ];
 
-  async function assertNoTableAccess(client: ReturnType<typeof createClient>, httpStatus: 401 | 403) {
+  async function assertNoTableAccess(client: ReturnType<typeof createClient>, httpStatus: 401 | 403, reads = true) {
     for (const table of TABLES) {
       const [column, value] = {
         usage_limits: ["singleton", "true"],
@@ -182,7 +182,7 @@ describe("1. tablas y funciones solo del servidor", () => {
         usage_guest_sessions: ["sid", "x"],
       }[table] as [string, string];
       for (const attempt of [
-        client.from(table).select("*"),
+        ...(reads ? [client.from(table).select("*")] : []),
         client.from(table).insert({ [column]: value } as never),
         client.from(table).update({ [column]: value }).eq(column, value),
         client.from(table).delete().eq(column, value),
@@ -223,8 +223,9 @@ describe("1. tablas y funciones solo del servidor", () => {
     }
   });
 
-  test("service_role no lee ni escribe ninguna tabla", async () => {
-    await assertNoTableAccess(server, 403);
+  // La lectura de service_role no se exige ni se prohíbe: la plataforma se la devuelve al reiniciar.
+  test("service_role no escribe en ninguna tabla", async () => {
+    await assertNoTableAccess(server, 403, false);
   });
 
   test("service_role no puede reescribir un costo, bajar una reserva ni insertar filas", async () => {
@@ -251,16 +252,27 @@ describe("1. tablas y funciones solo del servidor", () => {
     assert.deepEqual(await select("usage_guest_sessions"), []);
   });
 
-  test("catálogo de permisos: ningún rol toca tablas y solo service_role ejecuta las funciones públicas", () => {
+  test("catálogo de permisos: ningún rol escribe tablas y solo service_role ejecuta las funciones públicas", () => {
     const tables = query(
       `select r.role, c.relname, p.privilege from pg_class c
        cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
        cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(privilege)
        where c.relnamespace = 'public'::regnamespace and c.relname like 'usage%' and c.relkind = 'r'
          and (has_table_privilege(r.role, c.oid, p.privilege)
-           or (p.privilege in ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') and has_any_column_privilege(r.role, c.oid, p.privilege)))`,
+           or (p.privilege in ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') and has_any_column_privilege(r.role, c.oid, p.privilege)))
+         and not (r.role = 'service_role' and p.privilege = 'SELECT')`,
     );
     assert.deepEqual(tables, []);
+
+    const sequences = query(
+      `select r.role, c.relname, p.privilege from pg_class c
+       cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
+       cross join (values ('USAGE'), ('SELECT'), ('UPDATE')) p(privilege)
+       where c.relnamespace = 'public'::regnamespace and c.relname like 'usage%' and c.relkind = 'S'
+         and has_sequence_privilege(r.role, c.oid, p.privilege)
+         and not (r.role = 'service_role' and p.privilege = 'SELECT')`,
+    );
+    assert.deepEqual(sequences, []);
 
     const functions = query(
       `select n.nspname || '.' || p.proname as name, p.prosecdef as definer, array_to_string(p.proconfig, ',') as config,

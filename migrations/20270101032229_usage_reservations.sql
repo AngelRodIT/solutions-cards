@@ -77,7 +77,9 @@ alter table public.usage_tariffs enable row level security;
 alter table public.usage_reservations enable row level security;
 alter table public.usage_guest_sessions enable row level security;
 
--- Ningún rol de la API lee ni escribe estas tablas: el servidor (service_role) solo ejecuta las funciones públicas.
+-- Ningún rol de la API escribe en estas tablas: el servidor (service_role) las cambia solo con las funciones
+-- públicas. anon y authenticated no tienen ningún permiso. La plataforma devuelve SELECT a service_role al
+-- reiniciar el stack local, así que no se cuenta con que no pueda leer.
 revoke all on public.usage_limits, public.usage_tariffs, public.usage_reservations, public.usage_guest_sessions
   from public, anon, authenticated, service_role;
 revoke all on sequence public.usage_tariffs_id_seq from public, anon, authenticated, service_role;
