@@ -268,7 +268,7 @@ test("la pregunta nueva cambia de intención y se puede responder incluso con un
   const { question } = activeStep(state);
   assert.equal(
     question.promptEn,
-    "What was your own contribution to that project?",
+    "Which part of your experience would you bring to a new project?",
   );
   assert.equal(question.sourceFactVersions.length, 1);
 });

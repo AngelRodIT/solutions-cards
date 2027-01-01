@@ -40,6 +40,7 @@ export function PracticeFlow() {
   const { hydrated, state, dispatch } = useGuestPractice();
   const submittingTurnRef = useRef<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   const accessibleRoute = resolveAccessibleRoute("/practica", state);
 
@@ -111,12 +112,24 @@ export function PracticeFlow() {
       return;
     }
     submittingTurnRef.current = activeStep.turnId;
+    setSending(true);
+    setSubmitError(null);
 
-    const result = await dispatch({
-      type: "SUBMIT_ATTEMPT",
-      submissionId: activeStep.turnId,
-      turnId: activeStep.turnId,
-    });
+    let result;
+    try {
+      result = await dispatch({
+        type: "SUBMIT_ATTEMPT",
+        submissionId: activeStep.turnId,
+        turnId: activeStep.turnId,
+        draft: activeStep.draft,
+      });
+    } catch {
+      submittingTurnRef.current = null;
+      setSubmitError("No pudimos enviar tu respuesta. Sigue aquí: inténtalo otra vez.");
+      return;
+    } finally {
+      setSending(false);
+    }
 
     if (result.valid) {
       router.push("/revision");
@@ -173,6 +186,7 @@ export function PracticeFlow() {
                 key={level.id}
                 type="button"
                 aria-pressed={activeStep.currentSupport === level.id}
+                disabled={sending}
                 onClick={() => handleChangeSupport(level.id)}
               >
                 {level.label}
@@ -276,6 +290,7 @@ export function PracticeFlow() {
               maxLength={MAX_DRAFT_LENGTH}
               placeholder="Escribe tu respuesta aquí…"
               value={activeStep.draft}
+              readOnly={sending}
               onChange={(event) => {
                 setSubmitError(null);
                 void dispatch({
@@ -295,8 +310,12 @@ export function PracticeFlow() {
 
           <div className="between">
             <small>Mayor ayuda vista · {maxSupportLabel}</small>
-            <button type="submit" className="primary" disabled={!hasDraft}>
-              Revisar respuesta <ArrowIcon />
+            <button
+              type="submit"
+              className="primary"
+              disabled={!hasDraft || sending}
+            >
+              {sending ? "Enviando…" : "Revisar respuesta"} <ArrowIcon />
             </button>
           </div>
         </form>

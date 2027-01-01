@@ -3,11 +3,15 @@
 import { useSyncExternalStore } from "react";
 import {
   GUEST_STORAGE_KEY,
+  applyTypedAction,
   checkStorageAvailability,
   createEmptyGuestState,
   executeAtomicGuestTransition,
+  isTypedAction,
+  isTypedTextKey,
   readGuestStoreMemory,
-  transitionGuestState,
+  replaceStoredGuestState,
+  type AtomicTransitionOutcome,
   type GuestAction,
   type GuestPracticeState,
   type GuestStoreMemory,
@@ -33,19 +37,9 @@ const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
   storageUnavailable: false,
 });
 
-/** Lo que se teclea o se abre se ve al momento, antes de que termine de guardarse. */
-const IMMEDIATE_ACTIONS: ReadonlySet<GuestAction["type"]> = new Set([
-  "UPDATE_DRAFT",
-  "UPDATE_CV_PAGE_TEXT",
-  "UPDATE_GUIDED_ANSWER",
-  "UPDATE_VACANCY",
-  "CHANGE_SUPPORT",
-]);
-
 const listeners = new Set<() => void>();
 let memory: GuestStoreMemory | null = null;
 let clientSnapshot: GuestStoreSnapshot | null = null;
-const pendingImmediate: GuestAction[] = [];
 let deletedNotice = false;
 let storageUnavailable = false;
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -63,24 +57,21 @@ function getBrowserStorage(): Storage | null {
 }
 
 function buildSnapshot(current: GuestStoreMemory): GuestStoreSnapshot {
-  const state = pendingImmediate.reduce((acc, action) => {
-    const result = transitionGuestState(acc, action);
-    return result.valid ? result.state : acc;
-  }, current.state);
   return {
     hydrated: true,
-    state,
+    state: current.state,
     recoveryNotice: current.recoveryNotice,
     deletedNotice,
-    storageUnavailable,
+    storageUnavailable: storageUnavailable || current.unsaved,
   };
 }
 
 function ensureMemory(): GuestStoreMemory {
   if (memory === null) {
     const storage = getBrowserStorage();
+    // Sin cuota no se puede escribir, pero lo guardado se sigue leyendo.
     storageUnavailable = !checkStorageAvailability(storage);
-    memory = readGuestStoreMemory(storageUnavailable ? null : storage);
+    memory = readGuestStoreMemory(storage);
   }
   return memory;
 }
@@ -92,27 +83,55 @@ function emitChange(): void {
   }
 }
 
+function adopt(outcome: AtomicTransitionOutcome, cleared = false): void {
+  memory = {
+    state: outcome.state,
+    raw: outcome.raw,
+    recoveryNotice: outcome.recoveryNotice,
+    unsaved: outcome.unsaved,
+  };
+  storageUnavailable = outcome.storageUnavailable;
+  if (outcome.result.valid) {
+    deletedNotice = cleared;
+  }
+}
+
+/** Relee si otra pestaña guardó o tecleó algo. */
 function syncWithStorage(): void {
   const current = ensureMemory();
   const storage = getBrowserStorage();
-  if (storageUnavailable || storage === null) {
+  if (storage === null) {
     return;
   }
   const next = readGuestStoreMemory(storage);
-  if (next.raw !== current.raw) {
+  if (next.raw === undefined) {
+    return;
+  }
+  const savedElsewhere = next.raw !== current.raw;
+  if (
+    savedElsewhere ||
+    (!current.unsaved &&
+      JSON.stringify(next.state) !== JSON.stringify(current.state))
+  ) {
     memory = next;
-    deletedNotice = false;
+    if (savedElsewhere) {
+      deletedNotice = false;
+    }
     emitChange();
   }
 }
 
 export function getLatestGuestState(): GuestPracticeState {
   syncWithStorage();
-  return getClientSnapshot().state;
+  return ensureMemory().state;
 }
 
 function handleStorageEvent(event: StorageEvent): void {
-  if (event.key === null || event.key === GUEST_STORAGE_KEY) {
+  if (
+    event.key === null ||
+    event.key === GUEST_STORAGE_KEY ||
+    isTypedTextKey(event.key)
+  ) {
     syncWithStorage();
   }
 }
@@ -147,44 +166,54 @@ function getServerSnapshot(): GuestStoreSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-export function dispatchGuestAction(
-  action: GuestAction,
+/** Serializa las escrituras de esta pestaña. */
+function enqueue(
+  write: () => Promise<AtomicTransitionOutcome>,
+  cleared = false,
 ): Promise<TransitionResult> {
-  const immediate = IMMEDIATE_ACTIONS.has(action.type);
-  if (immediate) {
-    pendingImmediate.push(action);
-    emitChange();
-  }
-
   const run = writeQueue.then(async () => {
-    try {
-      const outcome = await executeAtomicGuestTransition(
-        getBrowserStorage(),
-        ensureMemory(),
-        action,
-      );
-      memory = {
-        state: outcome.state,
-        raw: outcome.raw,
-        recoveryNotice: outcome.recoveryNotice,
-      };
-      storageUnavailable = outcome.storageUnavailable;
-      if (outcome.result.valid) {
-        deletedNotice = action.type === "CLEAR_ALL_DATA";
-      }
-      return outcome.result;
-    } finally {
-      if (immediate) {
-        pendingImmediate.shift();
-        emitChange();
-      } else {
-        // Después de que quien llamó navegue: si no, la pantalla anterior redirige antes.
-        setTimeout(emitChange, 0);
-      }
-    }
+    const outcome = await write();
+    adopt(outcome, cleared);
+    // Después de que quien llamó navegue: si no, la pantalla anterior redirige antes.
+    setTimeout(emitChange, 0);
+    return outcome.result;
   });
   writeQueue = run.catch(() => undefined);
   return run;
+}
+
+export function dispatchGuestAction(
+  action: GuestAction,
+): Promise<TransitionResult> {
+  if (isTypedAction(action)) {
+    // Sin cola ni turno: lo que se ve escrito ya está guardado.
+    const outcome = applyTypedAction(
+      getBrowserStorage(),
+      ensureMemory(),
+      action,
+    );
+    adopt(outcome);
+    emitChange();
+    return Promise.resolve(outcome.result);
+  }
+  return enqueue(
+    () =>
+      executeAtomicGuestTransition(getBrowserStorage(), ensureMemory(), action),
+    action.type === "CLEAR_ALL_DATA",
+  );
+}
+
+/**
+ * Sustituye toda la preparación de este navegador de forma atómica. Con
+ * `expectedStateToken` solo si nada cambió desde que la persona confirmó.
+ */
+export function replaceGuestState(
+  next: GuestPracticeState,
+  options: { readonly expectedStateToken?: string } = {},
+): Promise<TransitionResult> {
+  return enqueue(() =>
+    replaceStoredGuestState(getBrowserStorage(), next, options),
+  );
 }
 
 export function clearAllGuestData(): Promise<TransitionResult> {

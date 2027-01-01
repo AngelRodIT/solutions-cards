@@ -167,52 +167,56 @@ export function buildPracticeTemplate(
 
   // explicar-proyecto
   if (isTransfer) {
+    // No da por hecho un proyecto ni una acción: sirve también con solo el rol.
     switch (attributionMode) {
       case "individual":
         return makeTemplate(
           "individual",
           [
-            t("In that project, I was responsible for "),
-            slot("own-part", "de qué parte te encargaste"),
-            t(". To do it, I "),
-            slot("own-action", "qué hiciste tú"),
-            t(". The result was "),
-            slot("result", "qué cambió o qué resultado hubo"),
+            t("For a new project, I would bring my experience with "),
+            slot("experience", "qué área, herramienta o trabajo"),
+            t(". For example, I "),
+            slot("own-example", "qué hiciste o a qué te dedicas"),
             t("."),
           ],
-          ["In that project, I was responsible for", "To do it, I", "The result was"],
+          [
+            "For a new project, I would bring my experience with",
+            "For example, I",
+          ],
         );
       case "team":
         return makeTemplate(
           "team",
           [
-            t("In that project, my team was responsible for "),
-            slot("team-part", "de qué se encargó el equipo"),
-            t(". To do it, my team "),
-            slot("team-action", "qué hizo el equipo"),
-            t(". The result for my team was "),
-            slot("team-result", "qué resultado logró el equipo"),
+            t("For a new project, my team's experience with "),
+            slot("experience", "qué área, herramienta o trabajo"),
+            t(" would help. For example, my team "),
+            slot("team-example", "qué hizo el equipo"),
             t("."),
           ],
           [
-            "In that project, my team was responsible for",
-            "To do it, my team",
-            "The result for my team was",
+            "For a new project, my team's experience with",
+            "would help",
+            "For example, my team",
           ],
         );
       case "mixed":
         return makeTemplate(
           "mixed",
           [
-            t("In that project, I "),
-            slot("own-action", "qué hiciste tú"),
+            t("For a new project, I would bring my experience with "),
+            slot("experience", "qué área, herramienta o trabajo"),
+            t(". For example, I "),
+            slot("own-example", "qué hiciste tú"),
             t(", and my team "),
-            slot("team-action", "qué hizo el equipo"),
-            t(". The result was "),
-            slot("result", "qué cambió o qué resultado hubo"),
+            slot("team-example", "qué hizo el equipo"),
             t("."),
           ],
-          ["In that project, I", "and my team", "The result was"],
+          [
+            "For a new project, I would bring my experience with",
+            "For example, I",
+            "and my team",
+          ],
         );
       default: {
         const _exhaustive: never = attributionMode;

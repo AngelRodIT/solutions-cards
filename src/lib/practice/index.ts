@@ -7,3 +7,4 @@ export * from "./machine.ts";
 export * from "./storage.ts";
 export * from "./storage-lock.ts";
 export * from "./templates.ts";
+export * from "./typed-text.ts";

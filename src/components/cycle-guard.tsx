@@ -26,8 +26,20 @@ export function ConfirmPanel({
   extra,
 }: ConfirmPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<Element | null>(null);
+
+  function cancel() {
+    const opener = openerRef.current;
+    onCancel();
+    if (opener instanceof HTMLElement && opener.isConnected) {
+      opener.focus();
+    }
+  }
 
   useEffect(() => {
+    if (!panelRef.current?.contains(document.activeElement)) {
+      openerRef.current = document.activeElement;
+    }
     panelRef.current?.focus({ preventScroll: true });
     panelRef.current?.scrollIntoView({ block: "nearest" });
   }, [title]);
@@ -41,7 +53,7 @@ export function ConfirmPanel({
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
-          onCancel();
+          cancel();
         }
       }}
     >
@@ -54,7 +66,7 @@ export function ConfirmPanel({
           {confirmLabel}
         </button>
         {extra}
-        <button type="button" className="secondary" onClick={onCancel}>
+        <button type="button" className="secondary" onClick={cancel}>
           Cancelar
         </button>
       </div>

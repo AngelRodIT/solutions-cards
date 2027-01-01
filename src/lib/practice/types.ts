@@ -326,6 +326,9 @@ export type GuestAction =
       readonly type: "EDIT_FACT";
       readonly factId: string;
       readonly text: string;
+      /** El hecho tal como estaba al abrir el editor. */
+      readonly expectedVersion?: number;
+      readonly expectedText?: string;
       readonly discardActiveDraft?: boolean;
       readonly abandonUnfinishedCycle?: boolean;
     }
@@ -350,6 +353,8 @@ export type GuestAction =
       readonly type: "SUBMIT_ATTEMPT";
       readonly submissionId: string;
       readonly turnId?: string;
+      /** La respuesta tal como se ve al enviar. */
+      readonly draft?: string;
     }
   | { readonly type: "START_RETRY" }
   | { readonly type: "START_TRANSFER" }
@@ -373,7 +378,11 @@ export type InvalidTransitionReason =
   | "empty_attempt"
   | "duplicate_submission"
   | "stale_question"
-  | "storage_busy";
+  | "storage_busy"
+  | "fact_changed_elsewhere"
+  | "clear_failed"
+  | "save_failed"
+  | "invalid_state";
 
 export interface TransitionResult {
   readonly state: GuestPracticeState;

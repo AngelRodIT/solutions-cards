@@ -69,6 +69,29 @@ function negated(verbs: string): RegExp {
   );
 }
 
+// El sujeto va pegado al verbo: ante otro sujeto o duda, la idea no cuenta.
+function selfDid(verbs: string): RegExp {
+  return new RegExp(
+    `\\bI(?:['’]ve)?(?:\\s+(?:have|had|also|then|was|successfully|personally|finally))*(?:\\s+\\w+ed\\s+and)?\\s+(?:${verbs})\\b`,
+    "i",
+  );
+}
+
+function teamDid(verbs: string): RegExp {
+  return new RegExp(
+    `\\b(?:we|(?:my|our|the)\\s+team)(?:['’]ve)?(?:\\s+(?:have|has|had|also|then|successfully|finally))*\\s+(?:${verbs})\\b`,
+    "i",
+  );
+}
+
+/** Con un hecho propio, nombrar a otra persona deja la autoría en duda. */
+const SOMEONE_ELSE: readonly RegExp[] = [
+  /\b(?:colleagues?|co-?workers?|teammates?|team|we|he|she|they|manager|boss|friends?|someone|somebody)\b/i,
+  /\b(?!I\b)[A-Z][a-z]+\s+and\s+I\b/,
+];
+
+const REDUCED = "reduced|reducing|cut|lowered|improved|decreased";
+
 const SAMPLE_FACT_ID_SET = new Set<string>(Object.values(FACT_IDS));
 
 function isSampleCaseInput(
@@ -97,11 +120,10 @@ function buildCuratedFactSegment(
       keywordsEn: ["backend developer", "since 2021"],
       evidenceRule: {
         requiredPatterns: [
-          /\bback-?end\b/i,
-          /\b(developer|engineer|dev)\b/i,
+          /\bI(?:['’]m|\s+am|\s+was|\s+work(?:ed)?\s+as|(?:['’]ve|\s+have)\s+(?:been(?:\s+working\s+as)?|worked\s+as))\s+(?:an?\s+)?(?:(?:senior|junior)\s+)?back-?end\s+(?:developer|engineer|dev)\b/i,
           /\b2021\b/,
         ],
-        forbiddenPatterns: [negated("work\\w*|been")],
+        forbiddenPatterns: [negated("work\\w*|been"), ...SOMEONE_ELSE],
         requireSameSentence: true,
       },
     };
@@ -115,13 +137,13 @@ function buildCuratedFactSegment(
       keywordsEn: ["migrated", "payments", "Node.js API"],
       evidenceRule: {
         requiredPatterns: [
-          /\b(migrat(?:ed|e|ing)|moved|transitioned|rebuilt)\b/i,
+          selfDid("migrat(?:ed|e|ing)|moved|transitioned|rebuilt"),
           /\bpayments?\b/i,
           /\b(node(?:\.js)?|api|monolith)\b/i,
         ],
         forbiddenPatterns: [
           negated("migrat\\w*|mov\\w+|transition\\w*|rebuil\\w+"),
-          /\b(?:the\s+|my\s+)?team\b[^.!?\n]*\b(?:migrated|moved|transitioned|rebuilt)\b/i,
+          ...SOMEONE_ELSE,
         ],
         requireSameSentence: true,
       },
@@ -136,13 +158,14 @@ function buildCuratedFactSegment(
       evidenceRule: {
         requiredPatterns: [
           /\b(?:slow\s+quer(?:y|ies)|quer(?:y|ies)\s+(?:were|was|became)\s+slow)\b/i,
-          /\bI\b[^.!?\n]*\b(?:added|created|built|implemented|introduced)\b[^.!?\n]*\bindex(?:es)?\b/i,
+          selfDid("added|created|built|implemented|introduced"),
+          /\bindex(?:es)?\b/i,
           /\bpostgres(?:ql)?\b/i,
         ],
         forbiddenPatterns: [
           negated("add\\w*|creat\\w*|buil\\w+|implement\\w*|introduc\\w*"),
           /\b(?:no|without)\s+(?:\w+\s+)?index/i,
-          /\bteam\b[^.!?\n]*\b(?:added|created|built|implemented|introduced)\b/i,
+          ...SOMEONE_ELSE,
         ],
         requireSameSentence: true,
       },
@@ -157,14 +180,10 @@ function buildCuratedFactSegment(
         keywordsEn: ["I reduced", "response time"],
         evidenceRule: {
           requiredPatterns: [
-            /\bI\b/,
-            /\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
+            selfDid(REDUCED),
             /\b(response\s+times?|latency)\b/i,
           ],
-          forbiddenPatterns: [
-            /\b(the\s+|my\s+)?team\b[^.!?\n]*\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
-            negated(REDUCE_VERBS),
-          ],
+          forbiddenPatterns: [negated(REDUCE_VERBS), ...SOMEONE_ELSE],
           requireSameSentence: true,
         },
       };
@@ -176,11 +195,13 @@ function buildCuratedFactSegment(
         keywordsEn: ["the team", "response time"],
         evidenceRule: {
           requiredPatterns: [
-            /\b(team|we)\b/i,
-            /\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
+            teamDid(REDUCED),
             /\b(response\s+times?|latency)\b/i,
           ],
-          forbiddenPatterns: [negated(REDUCE_VERBS)],
+          forbiddenPatterns: [
+            negated(REDUCE_VERBS),
+            /\b(?:another|other|their|his|her)\s+team\b/i,
+          ],
           requireSameSentence: true,
         },
       };
@@ -262,7 +283,6 @@ function buildQuestionMetadata(
   seenQuestionIds: readonly string[],
   isSampleCase: boolean,
   chosenFacts: readonly PracticeFact[],
-  attributionMode: TemplateAttributionMode,
   useTemplate: boolean,
 ): {
   readonly id: string;
@@ -324,35 +344,13 @@ function buildQuestionMetadata(
         };
       }
 
-      const id = unseen("proyecto-transfer-custom");
-      switch (attributionMode) {
-        case "individual":
-          return {
-            id,
-            intent: "explicar-contribucion-propia",
-            promptEn: "What was your own contribution to that project?",
-            promptEs: "¿Cuál fue tu propia contribución en ese proyecto?",
-          };
-        case "team":
-          return {
-            id,
-            intent: "explicar-trabajo-del-equipo",
-            promptEn: "What did your team do in that project?",
-            promptEs: "¿Qué hizo tu equipo en ese proyecto?",
-          };
-        case "mixed":
-          return {
-            id,
-            intent: "separar-contribuciones",
-            promptEn:
-              "In that project, what did you do and what did your team do?",
-            promptEs: "En ese proyecto, ¿qué hiciste tú y qué hizo tu equipo?",
-          };
-        default: {
-          const _exhaustive: never = attributionMode;
-          return _exhaustive;
-        }
-      }
+      return {
+        id: unseen("proyecto-transfer-custom"),
+        intent: "aportar-experiencia-a-proyecto-nuevo",
+        promptEn:
+          "Which part of your experience would you bring to a new project?",
+        promptEs: "¿Qué parte de tu experiencia aportarías a un proyecto nuevo?",
+      };
     }
     default: {
       const _exhaustive: never = skill;
@@ -519,7 +517,7 @@ function buildNextTurnTip(
       return "Separa lo que hiciste tú («I») de lo que logró el equipo («my team») usando tus hechos confirmados.";
     }
     if (question.turnKind === "transferencia") {
-      return "Conecta el reto que elegiste con tu acción concreta usando frases cortas basadas en tus hechos confirmados.";
+      return "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa.";
     }
     return question.skill === "presentarse"
       ? "Empieza por tu rol actual y conecta uno de tus hechos confirmados en frases breves."
@@ -531,7 +529,9 @@ function buildNextTurnTip(
   );
 
   if (question.turnKind === "transferencia") {
-    return "Conecta tu acción principal con el problema que resolviste usando frases cortas.";
+    return question.intent === "explicar-solucion-tecnica"
+      ? "Conecta tu acción principal con el problema que resolviste usando frases cortas."
+      : "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa.";
   }
 
   switch (question.skill) {
@@ -584,7 +584,6 @@ export const simulatedTextTutor: TextTutor = {
       input.seenQuestionIds,
       sampleCase,
       chosenFacts,
-      attributionMode,
       useTemplate,
     );
 

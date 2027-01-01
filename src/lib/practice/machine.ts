@@ -1182,6 +1182,14 @@ export function transitionGuestState(
 
     case "EDIT_FACT": {
       const target = state.facts.find((fact) => fact.id === action.factId);
+      if (
+        action.expectedVersion !== undefined &&
+        (target?.version !== action.expectedVersion ||
+          (action.expectedText !== undefined &&
+            target.text !== action.expectedText))
+      ) {
+        return invalid(state, "fact_changed_elsewhere");
+      }
       if (target === undefined || !target.editable) {
         return invalid(state, "fact_not_editable");
       }
@@ -1379,7 +1387,9 @@ export function transitionGuestState(
         return invalid(state, "stale_question");
       }
 
-      const trimmedDraft = state.step.draft.trim();
+      const trimmedDraft = (action.draft ?? state.step.draft)
+        .slice(0, MAX_DRAFT_LENGTH)
+        .trim();
       if (trimmedDraft.length === 0) {
         return invalid(state, "empty_attempt");
       }

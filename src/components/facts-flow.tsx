@@ -20,7 +20,7 @@ import {
 } from "@/lib/practice";
 import { findSkillBySlug } from "@/lib/skills";
 import { ConfirmPanel } from "./cycle-guard";
-import { useGuestPractice } from "./guest-store";
+import { getLatestGuestState, useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt, TickIcon } from "./icons";
 import { RouteHeading } from "./route-heading";
 
@@ -33,6 +33,13 @@ const AMBIGUOUS_OPTIONS: readonly {
   { value: "descartar", label: "Descartar" },
 ];
 
+/** El hecho tal como estaba al abrir su editor. */
+interface OpenedFact {
+  readonly version: number;
+  readonly text: string;
+  readonly ambiguous: boolean;
+}
+
 type PendingFactChange =
   | {
       readonly kind: "ambiguous";
@@ -43,6 +50,7 @@ type PendingFactChange =
       readonly kind: "edit";
       readonly factId: string;
       readonly text: string;
+      readonly opened: OpenedFact;
     }
   | {
       readonly kind: "discard";
@@ -73,6 +81,7 @@ export function FactsFlow() {
   const { hydrated, state, recoveryNotice, dispatch } = useGuestPractice();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [openedFact, setOpenedFact] = useState<OpenedFact | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [newFactText, setNewFactText] = useState("");
   const [newFactError, setNewFactError] = useState<string | null>(null);
@@ -169,11 +178,63 @@ export function FactsFlow() {
     void dispatch({ type: "RESTORE_FACT", factId });
   }
 
-  function startEditing(factId: string, currentText: string) {
-    setEditingId(factId);
-    setEditDraft(currentText);
+  function startEditing(fact: PracticeFact) {
+    setEditingId(fact.id);
+    setEditDraft(fact.text);
+    setOpenedFact(fact);
     setEditError(null);
     setPendingChange(null);
+  }
+
+  function closeEditor() {
+    setEditingId(null);
+    setEditDraft("");
+    setEditError(null);
+    setPendingChange(null);
+  }
+
+  async function saveEdit(
+    factId: string,
+    text: string,
+    opened: OpenedFact,
+    abandonConfirmed: boolean,
+  ) {
+    const result = await dispatch({
+      type: "EDIT_FACT",
+      factId,
+      text,
+      expectedVersion: opened.version,
+      expectedText: opened.text,
+      discardActiveDraft: abandonConfirmed,
+      abandonUnfinishedCycle: abandonConfirmed,
+    });
+    if (needsAbandonConfirm(result)) {
+      setPendingChange({ kind: "edit", factId, text, opened });
+      return;
+    }
+    if (!result.valid && result.reason === "fact_changed_elsewhere") {
+      const current = getLatestGuestState().facts.find(
+        (fact) => fact.id === factId,
+      );
+      setPendingChange(null);
+      if (current === undefined) {
+        setEditError(
+          "Este hecho ya no existe: tu preparación cambió en otra pestaña. Tu texto sigue aquí para que puedas copiarlo.",
+        );
+        return;
+      }
+      // Guardar otra vez reemplaza a sabiendas el texto que se muestra.
+      setOpenedFact(current);
+      setEditError(
+        `Este hecho cambió en otra pestaña y no guardamos tu cambio. Ahora dice: «${current.text}»${current.status === "descartado" ? " (descartado)" : ""}. Tu texto sigue aquí; guarda otra vez para reemplazarlo.`,
+      );
+      return;
+    }
+    if (!result.valid && result.reason !== "unchanged_fact") {
+      setEditError("No pudimos guardar el cambio en este hecho.");
+      return;
+    }
+    closeEditor();
   }
 
   async function handleSaveEdit(factId: string) {
@@ -182,23 +243,9 @@ export function FactsFlow() {
       setEditError("Escribe un hecho con texto antes de guardar.");
       return;
     }
-    const result = await dispatch({
-      type: "EDIT_FACT",
-      factId,
-      text: trimmed,
-    });
-    if (needsAbandonConfirm(result)) {
-      setPendingChange({ kind: "edit", factId, text: trimmed });
-      return;
+    if (openedFact !== null) {
+      await saveEdit(factId, trimmed, openedFact, false);
     }
-    if (!result.valid && result.reason !== "unchanged_fact") {
-      setEditError("No pudimos guardar el cambio en este hecho.");
-      return;
-    }
-    setPendingChange(null);
-    setEditingId(null);
-    setEditDraft("");
-    setEditError(null);
   }
 
   async function handleAddFactSubmit(event: FormEvent<HTMLFormElement>) {
@@ -294,15 +341,7 @@ export function FactsFlow() {
       return;
     }
 
-    await dispatch({
-      type: "EDIT_FACT",
-      factId: current.factId,
-      text: current.text,
-      ...confirmed,
-    });
-    setEditingId(null);
-    setEditDraft("");
-    setEditError(null);
+    await saveEdit(current.factId, current.text, current.opened, true);
   }
 
   async function handleContinueFromFacts() {
@@ -344,7 +383,17 @@ export function FactsFlow() {
     (fact) => fact.ambiguous && fact.status === "confirmado",
   );
 
-  function renderFactEditor(fact: PracticeFact) {
+  // Si otra pestaña descartó o reemplazó el hecho, lo escrito sigue a la vista.
+  const editorLostItsPlace =
+    editingId !== null &&
+    !state.facts.some(
+      (fact) => fact.id === editingId && fact.status !== "descartado",
+    );
+
+  function renderFactEditor(fact: {
+    readonly id: string;
+    readonly ambiguous: boolean;
+  }) {
     return (
       <div className="fact-block" key={fact.id}>
         <div className="stack" style={{ gap: "10px" }}>
@@ -376,11 +425,7 @@ export function FactsFlow() {
             <button
               type="button"
               className="link"
-              onClick={() => {
-                setEditingId(null);
-                setEditError(null);
-                setPendingChange(null);
-              }}
+              onClick={closeEditor}
             >
               Cancelar
             </button>
@@ -571,6 +616,12 @@ export function FactsFlow() {
             </ConfirmPanel>
           )}
 
+          {editorLostItsPlace &&
+            renderFactEditor({
+              id: editingId,
+              ambiguous: openedFact?.ambiguous ?? false,
+            })}
+
           {!isSampleCase && state.facts.length === 0 ? (
             <>
               <h2>Aún no tienes hechos</h2>
@@ -648,7 +699,7 @@ export function FactsFlow() {
                       <button
                         type="button"
                         className="edit"
-                        onClick={() => startEditing(fact.id, fact.text)}
+                        onClick={() => startEditing(fact)}
                         aria-label={`Editar: ${fact.text}`}
                       >
                         Editar
@@ -710,7 +761,7 @@ export function FactsFlow() {
                           <button
                             type="button"
                             className="edit"
-                            onClick={() => startEditing(fact.id, fact.text)}
+                            onClick={() => startEditing(fact)}
                           >
                             Editar
                           </button>
@@ -756,7 +807,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="edit"
-                              onClick={() => startEditing(fact.id, fact.text)}
+                              onClick={() => startEditing(fact)}
                               aria-label={`Editar: ${fact.text}`}
                             >
                               Editar
@@ -835,7 +886,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="edit"
-                              onClick={() => startEditing(fact.id, fact.text)}
+                              onClick={() => startEditing(fact)}
                               aria-label={`Editar: ${fact.text}`}
                             >
                               Editar

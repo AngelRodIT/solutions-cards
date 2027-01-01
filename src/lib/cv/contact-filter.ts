@@ -22,6 +22,18 @@ const EMBEDDED_URL_WITH_PREP_RE =
 const PURE_PROFILE_LINK_FILLER_RE =
   /^(?:visita|ver|consulta|mira|mi|my|visit|see|check(?:\s+out)?|view)?\s*(?:mi\s+|my\s+)?(?:perfil|portafolio|portfolio|repositorio|repo|sitio|web|p[aá]gina|cuenta|blog|linkedin|github|gitlab|contacto|enlace|link)\.?$/i;
 
+// Señales más estrictas para lo que se rescata de una línea con dirección web:
+// ante la duda se omite la frase entera, que la persona puede recuperar.
+const YEAR_RANGE_RE = /\b(?:19|20)\d{2}\s*[-–—a/]\s*(?:19|20)\d{2}\b/g;
+const LOOSE_PHONE_RE = /(?:\d[\s().\-]{0,2}){7,}/;
+const OBFUSCATED_EMAIL_RE = /\barroba\b|[[(]\s*at\s*[\])]/i;
+const HANDLE_RE = /(?:^|[\s(:])@[a-z0-9_.-]{2,}/i;
+const CONTACT_CUE_RE =
+  /\b(?:ll[aá]m[ae](?:me|nos)|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|(?:call|contact|reach|text|e-?mail|dm)\s+me|(?:mi|my)\s+(?:usuario|user(?:name)?|alias|handle|nick|n[uú]mero|tel[eé]fono|celular|m[oó]vil|correo|number|phone|e-?mail)|(?:usuario|username|alias|handle|nick)\s*:)/i;
+
+// Etiqueta que queda colgando al separar el número: «…, tel.» o «… (cel.»
+const DANGLING_PHONE_LABEL_RE = /\s*[(,;:–—-]\s*(?:tel|cel)\.\s*$/i;
+
 const EXPLICIT_CONTACT_LABEL_RE =
   /^\s*(?:correo(?:\s+electr[oó]nico)?|e-?mail|tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|direcci[oó]n|domicilio|address|ubicaci[oó]n|location|residencia|linkedin|github|gitlab|web|sitio\s+web|portfolio|portafolio)\s*[:\-]/i;
 
@@ -130,6 +142,23 @@ export function isContactInfoLine(line: string): boolean {
   );
 }
 
+function hasContactCue(text: string): boolean {
+  return (
+    OBFUSCATED_EMAIL_RE.test(text) ||
+    HANDLE_RE.test(text) ||
+    CONTACT_CUE_RE.test(text)
+  );
+}
+
+function hasContactSignal(text: string): boolean {
+  return (
+    containsEmail(text) ||
+    containsPhoneNumber(text) ||
+    hasContactCue(text) ||
+    LOOSE_PHONE_RE.test(text.replace(YEAR_RANGE_RE, " "))
+  );
+}
+
 export interface ContactStripResult {
   readonly keptFragments: readonly string[];
   readonly keptText: string;
@@ -156,16 +185,36 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   const keptFragments: string[] = [];
   const omittedFragments: string[] = [];
+  const hasUrl = containsUrlOrSocialLink(trimmed);
+
+  // Un paréntesis con contacto sale entero y deja intacto lo que lo rodea.
+  const body = trimmed
+    .replace(/\s*\(([^()]*)\)/g, (match, inner: string) => {
+      if (!isContactInfoLine(inner) && !hasContactCue(inner)) {
+        return match;
+      }
+      omittedFragments.push(inner.trim());
+      return "";
+    })
+    .trim();
+
+  const keep = (fragment: string) => {
+    if (hasUrl && hasContactSignal(fragment)) {
+      omittedFragments.push(fragment);
+      return;
+    }
+    keptFragments.push(fragment.replace(DANGLING_PHONE_LABEL_RE, ""));
+  };
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
-  const sentences = trimmed
+  const sentences = body
     .split(/(?<=[.!?])\s+/)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
 
   for (const sentence of sentences) {
     if (!isContactInfoLine(sentence)) {
-      keptFragments.push(sentence);
+      keep(sentence);
       continue;
     }
 
@@ -180,7 +229,7 @@ export function stripContactFragments(text: string): ContactStripResult {
         if (isContactInfoLine(seg)) {
           omittedFragments.push(seg);
         } else {
-          keptFragments.push(seg);
+          keep(seg);
         }
       }
       continue;
@@ -237,7 +286,8 @@ export function stripContactFragments(text: string): ContactStripResult {
         normalizedUseful.length >= 18 &&
         meaningfulWords.length >= 3 &&
         !PURE_PROFILE_LINK_FILLER_RE.test(normalizedUseful) &&
-        !isContactInfoLine(normalizedUseful)
+        !isContactInfoLine(normalizedUseful) &&
+        !hasContactSignal(normalizedUseful)
       ) {
         keptFragments.push(normalizedUseful);
         for (const url of extractedUrls) {

@@ -523,12 +523,28 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
   return true;
 }
 
+/** Compara datos guardados sin depender del orden de las claves. */
+function isSameData(a: unknown, b: unknown): boolean {
+  if (!isRecord(a) || !isRecord(b)) {
+    return Array.isArray(a) && Array.isArray(b)
+      ? a.length === b.length && a.every((item, i) => isSameData(item, b[i]))
+      : a === b;
+  }
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => isSameData(a[key], b[key]))
+  );
+}
+
 /**
  * La forma puede ser válida y aun así contradecirse: paso, pregunta y habilidad
  * que no cuadran, o referencias a hechos e intentos que no existen.
  */
 function findStateIncoherence(state: GuestPracticeState): string | null {
-  const factIds = new Set(state.facts.map((fact) => fact.id));
+  const factVersions = new Map(
+    state.facts.map((fact) => [fact.id, fact.version]),
+  );
   const attempts = new Map(
     state.attempts.map((attempt) => [attempt.id, attempt]),
   );
@@ -566,7 +582,9 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
         return "question_does_not_match_step";
       }
       if (
-        question.sourceFactVersions.some((ref) => !factIds.has(ref.factId))
+        question.sourceFactVersions.some(
+          (ref) => factVersions.get(ref.factId) !== ref.version,
+        )
       ) {
         return "missing_fact";
       }
@@ -586,7 +604,7 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
       return step.attempt.skill === step.skill &&
         step.attempt.turnKind === step.fromTurn &&
         step.cycleAttemptIds.includes(step.attempt.id) &&
-        attempts.get(step.attempt.id)?.turnKind === step.fromTurn &&
+        isSameData(attempts.get(step.attempt.id), step.attempt) &&
         cycleMatches(step.cycleAttemptIds, step.skill, [])
         ? null
         : "incoherent_review";

@@ -1,15 +1,29 @@
 import {
   GUEST_STORAGE_KEY,
-  checkStorageAvailability,
-  clearGuestState,
+  deserializeGuestState,
   loadGuestState,
   saveGuestState,
+  serializeGuestState,
   type StorageLike,
 } from "./storage.ts";
-import { transitionGuestState, type TransitionDeps } from "./machine.ts";
+import {
+  getGuestStateReplaceToken,
+  transitionGuestState,
+  type TransitionDeps,
+} from "./machine.ts";
+import {
+  TYPED_TEXT_KEYS,
+  applyTypedText,
+  clearTypedText,
+  isTypedAction,
+  pruneTypedText,
+  writeTypedText,
+  type TypedAction,
+} from "./typed-text.ts";
 import type {
   GuestAction,
   GuestPracticeState,
+  InvalidTransitionReason,
   TransitionResult,
 } from "./types.ts";
 
@@ -42,9 +56,12 @@ export type RecoveryNotice = "corrupt" | "incompatible_version" | null;
 
 /** Lo que una pestaña sabe del almacenamiento tras su última lectura o escritura. */
 export interface GuestStoreMemory {
+  /** La preparación guardada con lo tecleado encima. */
   readonly state: GuestPracticeState;
   readonly raw: string | null | undefined;
   readonly recoveryNotice: RecoveryNotice;
+  /** Hay cambios que no se pudieron escribir y solo viven en memoria. */
+  readonly unsaved: boolean;
 }
 
 export interface AtomicTransitionOutcome extends GuestStoreMemory {
@@ -74,13 +91,18 @@ export function readGuestStoreMemory(
   storage: StorageLike | null,
 ): GuestStoreMemory {
   const loaded = loadGuestState(storage);
+  const raw = storage === null ? undefined : readRaw(storage);
   return {
-    state: loaded.state,
-    raw: storage === null ? undefined : readRaw(storage),
+    state:
+      storage === null ? loaded.state : applyTypedText(storage, loaded.state),
+    raw,
+    // Si no se puede ni leer, no hay datos que dar por corruptos.
     recoveryNotice:
-      loaded.status === "corrupt" || loaded.status === "incompatible_version"
+      raw !== undefined &&
+      (loaded.status === "corrupt" || loaded.status === "incompatible_version")
         ? loaded.status
         : null,
+    unsaved: false,
   };
 }
 
@@ -95,7 +117,87 @@ function applyInMemory(
     state: result.state,
     raw: memory.raw,
     recoveryNotice: memory.recoveryNotice,
+    unsaved: memory.unsaved,
     storageUnavailable: true,
+  };
+}
+
+/** Guarda al momento lo tecleado: no pide turno ni espera a otra pestaña. */
+export function applyTypedAction(
+  storage: StorageLike | null,
+  memory: GuestStoreMemory,
+  action: TypedAction,
+): AtomicTransitionOutcome {
+  if (storage === null) {
+    return applyInMemory(memory, action, undefined);
+  }
+  const raw = readRaw(storage);
+  const current =
+    raw === undefined || raw === memory.raw
+      ? memory
+      : readGuestStoreMemory(storage);
+  const result = transitionGuestState(current.state, action);
+  if (!result.valid || result.state === current.state) {
+    return { ...current, result, storageUnavailable: current.unsaved };
+  }
+  const written = writeTypedText(storage, action, result.state);
+  const unsaved = current.unsaved || !written;
+  return {
+    ...current,
+    result,
+    state: result.state,
+    unsaved,
+    storageUnavailable: unsaved,
+  };
+}
+
+function refused(
+  memory: GuestStoreMemory,
+  reason: InvalidTransitionReason,
+): AtomicTransitionOutcome {
+  return {
+    ...memory,
+    result: {
+      state: memory.state,
+      valid: false,
+      reason,
+      lastValidStep: memory.state.step,
+    },
+    storageUnavailable: memory.unsaved,
+  };
+}
+
+/** Borrar no necesita escribir; solo dice que terminó si ya no queda nada. */
+function removeGuestData(
+  storage: StorageLike,
+  action: GuestAction,
+): AtomicTransitionOutcome {
+  const keys = [GUEST_STORAGE_KEY, ...TYPED_TEXT_KEYS];
+  for (const key of keys) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // La comprobación siguiente dirá si quedó guardado.
+    }
+  }
+  const gone = keys.every((key) => {
+    try {
+      return storage.getItem(key) === null;
+    } catch {
+      return false;
+    }
+  });
+  if (!gone) {
+    return refused(readGuestStoreMemory(storage), "clear_failed");
+  }
+  const result = transitionGuestState(readGuestStoreMemory(null).state, action);
+  return {
+    result,
+    state: result.state,
+    raw: null,
+    recoveryNotice: null,
+    unsaved: false,
+    storageUnavailable: false,
   };
 }
 
@@ -113,14 +215,24 @@ function stampOf(raw: string | null): string {
 
 let indexedDbFence: WriteFence | null = null;
 
+/** Con el almacenamiento restringido, el propio acceso lanza SecurityError. */
+function indexedDbFactory(): IDBFactory | null {
+  try {
+    return globalThis.indexedDB ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function browserFence(): WriteFence | null {
-  if (typeof indexedDB === "undefined") {
+  const factory = indexedDbFactory();
+  if (factory === null) {
     return null;
   }
   let database: Promise<IDBDatabase> | null = null;
   const open = () =>
     new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(FENCE_DATABASE, 1);
+      const request = factory.open(FENCE_DATABASE, 1);
       request.onupgradeneeded = () => request.result.createObjectStore("fence");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -184,14 +296,19 @@ function readApplyWrite(
   action: GuestAction,
   options: AtomicTransitionOptions,
 ): AtomicTransitionOutcome | null {
-  const raw = readRaw(storage);
-  // Si nadie escribió desde la última vez, la memoria es tan nueva o más que el disco.
-  const current = raw === memory.raw ? memory : readGuestStoreMemory(storage);
-  const result = transitionGuestState(current.state, action, options.deps);
-  const clearing = action.type === "CLEAR_ALL_DATA";
+  if (action.type === "CLEAR_ALL_DATA") {
+    return removeGuestData(storage, action);
+  }
 
-  if (!clearing && (!result.valid || result.state === current.state)) {
-    return { ...current, result, storageUnavailable: false };
+  const raw = readRaw(storage);
+  const current =
+    raw === undefined || (memory.unsaved && raw === memory.raw)
+      ? memory
+      : readGuestStoreMemory(storage);
+  const result = transitionGuestState(current.state, action, options.deps);
+
+  if (!result.valid || result.state === current.state) {
+    return { ...current, result, storageUnavailable: current.unsaved };
   }
 
   options.beforeWrite?.();
@@ -199,28 +316,17 @@ function readApplyWrite(
     return null;
   }
 
-  const written = clearing
-    ? clearGuestState(storage)
-    : saveGuestState(storage, result.state);
+  const written = saveGuestState(storage, result.state);
+  if (written) {
+    pruneTypedText(storage, current.state, result.state);
+  }
   return {
     result,
     state: result.state,
     raw: written ? readRaw(storage) : raw,
-    recoveryNotice: written || clearing ? null : current.recoveryNotice,
+    recoveryNotice: written ? null : current.recoveryNotice,
+    unsaved: !written,
     storageUnavailable: !written,
-  };
-}
-
-function busy(memory: GuestStoreMemory): AtomicTransitionOutcome {
-  return {
-    ...memory,
-    result: {
-      state: memory.state,
-      valid: false,
-      reason: "storage_busy",
-      lastValidStep: memory.state.step,
-    },
-    storageUnavailable: false,
   };
 }
 
@@ -273,7 +379,11 @@ async function withLease(
             return outcome;
           }
         } finally {
-          storage.removeItem(GUEST_STORAGE_LEASE_KEY);
+          try {
+            storage.removeItem(GUEST_STORAGE_LEASE_KEY);
+          } catch {
+            // El turno caduca solo.
+          }
         }
       }
     }
@@ -288,51 +398,34 @@ function browserLocks(): WebLocksLike | null {
     : null;
 }
 
-/**
- * Lee, aplica la acción sobre lo último guardado y escribe sin que otra pestaña
- * pueda intercalarse.
- */
-export async function executeAtomicGuestTransition(
-  storage: StorageLike | null,
-  memory: GuestStoreMemory,
-  action: GuestAction,
-  options: AtomicTransitionOptions = {},
-): Promise<AtomicTransitionOutcome> {
-  if (storage === null || !checkStorageAvailability(storage)) {
-    return applyInMemory(memory, action, options.deps);
-  }
-
+/** Ejecuta el trabajo con el turno de escritura; null si no llegó a tenerlo. */
+async function withTurn(
+  storage: StorageLike,
+  options: AtomicTransitionOptions,
+  work: () => AtomicTransitionOutcome | null,
+): Promise<AtomicTransitionOutcome | null> {
   const fence = options.fence !== undefined ? options.fence : browserFence();
   const critical = async () => {
     if (fence !== null) {
       await catchUp(storage, fence);
     }
     const before = readRaw(storage);
-    const outcome = readApplyWrite(storage, memory, action, options);
-    if (
-      fence !== null &&
-      outcome !== null &&
-      outcome.raw !== undefined &&
-      readRaw(storage) !== before
-    ) {
-      await fence.write(stampOf(outcome.raw));
+    const outcome = work();
+    const after = readRaw(storage);
+    if (fence !== null && after !== undefined && after !== before) {
+      await fence.write(stampOf(after));
     }
     return outcome;
   };
-  const locks =
-    options.locks !== undefined ? options.locks : browserLocks();
+  const locks = options.locks !== undefined ? options.locks : browserLocks();
 
   if (locks !== null) {
     let entered = false;
     try {
-      const outcome = await locks.request(
-        GUEST_STORAGE_LOCK_NAME,
-        async () => {
-          entered = true;
-          return (await critical()) ?? (await critical());
-        },
-      );
-      return outcome ?? busy(memory);
+      return await locks.request(GUEST_STORAGE_LOCK_NAME, async () => {
+        entered = true;
+        return (await critical()) ?? (await critical());
+      });
     } catch (error) {
       if (entered) {
         throw error;
@@ -342,5 +435,71 @@ export async function executeAtomicGuestTransition(
 
   const ownerId =
     options.ownerId ?? `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  return (await withLease(storage, ownerId, critical)) ?? busy(memory);
+  return withLease(storage, ownerId, critical);
+}
+
+/**
+ * Lee, aplica la acción sobre lo último guardado y escribe sin que otra pestaña
+ * pueda intercalarse. Lo tecleado se guarda antes de devolver la promesa.
+ */
+export async function executeAtomicGuestTransition(
+  storage: StorageLike | null,
+  memory: GuestStoreMemory,
+  action: GuestAction,
+  options: AtomicTransitionOptions = {},
+): Promise<AtomicTransitionOutcome> {
+  if (isTypedAction(action)) {
+    return applyTypedAction(storage, memory, action);
+  }
+  if (storage === null) {
+    return applyInMemory(memory, action, options.deps);
+  }
+  const outcome = await withTurn(storage, options, () =>
+    readApplyWrite(storage, memory, action, options),
+  );
+  return outcome ?? refused(memory, "storage_busy");
+}
+
+/**
+ * Sustituye la preparación completa, por ejemplo al recuperar un historial.
+ * Con `expectedStateToken` solo reemplaza lo que la persona vio al confirmar.
+ */
+export async function replaceStoredGuestState(
+  storage: StorageLike | null,
+  next: GuestPracticeState,
+  options: AtomicTransitionOptions & {
+    readonly expectedStateToken?: string;
+  } = {},
+): Promise<AtomicTransitionOutcome> {
+  const parsed = deserializeGuestState(serializeGuestState(next));
+  const memory = readGuestStoreMemory(storage);
+  if (parsed.status !== "ok") {
+    return refused(memory, "invalid_state");
+  }
+  if (storage === null) {
+    return refused(memory, "save_failed");
+  }
+  const outcome = await withTurn(storage, options, () => {
+    const current = readGuestStoreMemory(storage);
+    if (
+      options.expectedStateToken !== undefined &&
+      options.expectedStateToken !== getGuestStateReplaceToken(current.state)
+    ) {
+      return refused(current, "active_work_exists");
+    }
+    if (!saveGuestState(storage, parsed.state)) {
+      return refused(current, "save_failed");
+    }
+    clearTypedText(storage);
+    return {
+      ...readGuestStoreMemory(storage),
+      result: {
+        state: parsed.state,
+        valid: true,
+        lastValidStep: parsed.state.step,
+      },
+      storageUnavailable: false,
+    };
+  });
+  return outcome ?? refused(memory, "storage_busy");
 }
