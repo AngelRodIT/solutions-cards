@@ -159,7 +159,7 @@ describe("1. tablas y funciones solo del servidor", () => {
       }[table] as [string, string];
       for (const attempt of [
         client.from(table).select("*"),
-        client.from(table).insert({ [column]: value }),
+        client.from(table).insert({ [column]: value } as never),
         client.from(table).update({ [column]: value }).eq(column, value),
         client.from(table).delete().eq(column, value),
       ]) {
@@ -191,7 +191,7 @@ describe("1. tablas y funciones solo del servidor", () => {
       assert.equal((await reservations()).length, 0);
     } finally {
       const users = createServerAdmin({ baseUrl: `${endpoint}/auth` });
-      await users.deleteUser({ userId: signedUp.data!.user.id });
+      await users.deleteUser({ userId: signedUp.data!.user!.id });
     }
   });
 

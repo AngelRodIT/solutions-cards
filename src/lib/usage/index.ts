@@ -14,8 +14,11 @@ export {
 } from "./service.ts";
 export type { Units } from "./store.ts";
 
+let instance: ReturnType<typeof createUsageService> | undefined;
+
 // Sin URL o sin secreto las operaciones de pago se deniegan; la app sigue en pie.
 function service() {
+  if (instance) return instance;
   let store: UsageStore | undefined;
   try {
     const url = process.env.AMPLIFY_BACKEND_URL?.trim();
@@ -23,7 +26,8 @@ function service() {
   } catch {
     store = undefined;
   }
-  return createUsageService({ store, secret: process.env.USAGE_SESSION_SECRET });
+  instance = createUsageService({ store, secret: process.env.USAGE_SESSION_SECRET });
+  return instance;
 }
 
 export function withReservation<T>(request: ReservationRequest, call: ProviderCall<T>) {
