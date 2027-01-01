@@ -24,11 +24,13 @@ import {
 import { computeNextReviewDate, defaultClock } from "./schedule.ts";
 import { maxSupportLevel, nextReducedSupport } from "./support.ts";
 import { simulatedTextTutor, type TextTutor } from "./tutor.ts";
+import type { SkillSlug, SupportLevelId } from "../skills.ts";
 import type {
   ActiveAttemptStep,
   AppRoute,
   Clock,
   CvPageText,
+  FactOrigin,
   GuestAction,
   GuestPracticeState,
   InvalidTransitionReason,
@@ -75,6 +77,178 @@ export function isActiveAttemptStep(
 
 export function hasActiveDraft(state: GuestPracticeState): boolean {
   return isActiveAttemptStep(state.step) && state.step.draft.trim().length > 0;
+}
+
+export interface UnfinishedCycleInfo {
+  readonly kind: "draft" | "revision" | "reintento" | "transferencia";
+  readonly skill: SkillSlug;
+  readonly hasDraft: boolean;
+  readonly pendingSummaryEs: string;
+}
+
+/**
+ * Detecta si existe un ciclo de práctica a medias: un borrador escrito sin enviar,
+ * una revisión con pasos pendientes (reintento, pregunta nueva o cierre de resultado),
+ * o un turno de reintento / pregunta nueva aún sin completar.
+ */
+export function getUnfinishedCycleInfo(
+  state: GuestPracticeState,
+): UnfinishedCycleInfo | null {
+  const draft = hasActiveDraft(state);
+
+  switch (state.step.kind) {
+    case "hechos":
+    case "pregunta":
+    case "proximo-repaso":
+      return null;
+    case "intento":
+      if (!draft) {
+        return null;
+      }
+      return {
+        kind: "draft",
+        skill: state.step.skill,
+        hasDraft: true,
+        pendingSummaryEs:
+          "Tienes un borrador sin enviar en el primer intento.",
+      };
+    case "revision":
+      return {
+        kind: "revision",
+        skill: state.step.skill,
+        hasDraft: false,
+        pendingSummaryEs:
+          state.step.fromTurn === "intento"
+            ? "Te faltan el reintento y la pregunta nueva de este ciclo (el intento enviado se conserva)."
+            : state.step.fromTurn === "reintento"
+              ? "Te falta la pregunta nueva de este ciclo (los intentos enviados se conservan)."
+              : "Te falta ver el resultado para cerrar este ciclo y programar el próximo repaso (los intentos enviados se conservan).",
+      };
+    case "reintento":
+      return {
+        kind: "reintento",
+        skill: state.step.skill,
+        hasDraft: draft,
+        pendingSummaryEs: draft
+          ? "Tienes un borrador sin enviar en el reintento y aún falta la pregunta nueva (el intento anterior se conserva)."
+          : "Tienes pendiente el reintento y la pregunta nueva de este ciclo (el intento anterior se conserva).",
+      };
+    case "transferencia":
+      return {
+        kind: "transferencia",
+        skill: state.step.skill,
+        hasDraft: draft,
+        pendingSummaryEs: draft
+          ? "Tienes un borrador sin enviar en la pregunta nueva de este ciclo (los intentos anteriores se conservan)."
+          : "Tienes pendiente la pregunta nueva para cerrar este ciclo (los intentos anteriores se conservan).",
+      };
+    default: {
+      const _exhaustive: never = state.step;
+      return _exhaustive;
+    }
+  }
+}
+
+export function hasUnfinishedCycle(state: GuestPracticeState): boolean {
+  return getUnfinishedCycleInfo(state) !== null;
+}
+
+export function hasHintForSupport(
+  question: PreparedQuestion,
+  level: SupportLevelId,
+): boolean {
+  switch (level) {
+    case "frase-completa":
+      return question.fullSentenceEn.length > 0 || question.template !== undefined;
+    case "palabras-clave":
+      return question.keywordsEn.length > 0;
+    case "sin-pistas":
+      return true;
+    default: {
+      const _exhaustive: never = level;
+      return _exhaustive;
+    }
+  }
+}
+
+export interface AttemptVersionSummary {
+  readonly hasMultipleVersions: boolean;
+  readonly hasOutdatedAttempts: boolean;
+  readonly distinctVersions: readonly number[];
+  readonly currentFactsVersion: number;
+}
+
+export interface AttemptVersionGroup {
+  readonly factsVersion: number;
+  readonly isCurrentVersion: boolean;
+  readonly attempts: readonly PracticeAttempt[];
+}
+
+export function areAttemptsComparable(
+  a: PracticeAttempt,
+  b: PracticeAttempt,
+): boolean {
+  return a.factsVersion === b.factsVersion;
+}
+
+export function summarizeAttemptFactVersions(
+  attempts: readonly PracticeAttempt[],
+  currentFactsVersion: number,
+): AttemptVersionSummary {
+  const versionSet = new Set<number>();
+  let hasOutdatedAttempts = false;
+
+  for (const attempt of attempts) {
+    versionSet.add(attempt.factsVersion);
+    if (attempt.factsVersion !== currentFactsVersion) {
+      hasOutdatedAttempts = true;
+    }
+  }
+
+  const distinctVersions = [...versionSet].sort((a, b) => b - a);
+  return {
+    hasMultipleVersions: distinctVersions.length > 1,
+    hasOutdatedAttempts,
+    distinctVersions,
+    currentFactsVersion,
+  };
+}
+
+export function groupAttemptsByFactVersion(
+  attempts: readonly PracticeAttempt[],
+  currentFactsVersion: number,
+): readonly AttemptVersionGroup[] {
+  const byVersion = new Map<number, PracticeAttempt[]>();
+  for (const attempt of attempts) {
+    const bucket = byVersion.get(attempt.factsVersion);
+    if (bucket !== undefined) {
+      bucket.push(attempt);
+    } else {
+      byVersion.set(attempt.factsVersion, [attempt]);
+    }
+  }
+
+  return [...byVersion.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([factsVersion, groupedAttempts]) => ({
+      factsVersion,
+      isCurrentVersion: factsVersion === currentFactsVersion,
+      attempts: groupedAttempts,
+    }));
+}
+
+export function isCvProposedFact(fact: PracticeFact): boolean {
+  if (fact.origin !== undefined) {
+    return fact.origin === "cv";
+  }
+  return fact.id.startsWith("cv-");
+}
+
+export function isFactBlockedByStaleCv(
+  state: GuestPracticeState,
+  fact: PracticeFact,
+): boolean {
+  return isCvProposalStale(state) && isCvProposedFact(fact);
 }
 
 /**
@@ -406,6 +580,7 @@ function shouldInvalidateStepForFactChange(
 
 function buildPendingPracticeFactsFromProposed(
   proposed: ReturnType<typeof proposeFactsFromCvPagesWithMeta>["facts"],
+  origin: Extract<FactOrigin, "cv" | "guided">,
 ): readonly PracticeFact[] {
   return proposed.map((item) => ({
     id: item.id,
@@ -414,12 +589,25 @@ function buildPendingPracticeFactsFromProposed(
     sourceRef: item.sourceRef,
     sourcePage: item.sourcePage,
     sourceExcerpt: item.sourceExcerpt,
+    origin,
     status: "pendiente" as const,
     editable: true,
     ambiguous: item.ambiguous,
     attribution: item.ambiguous ? ("pendiente" as const) : undefined,
     version: 1,
   }));
+}
+
+function createUniqueManualFactId(
+  existingFacts: readonly PracticeFact[],
+  factsVersion: number,
+): string {
+  const existingIds = new Set(existingFacts.map((fact) => fact.id));
+  let counter = existingFacts.length + 1;
+  while (existingIds.has(`manual-${factsVersion}-${counter}`)) {
+    counter += 1;
+  }
+  return `manual-${factsVersion}-${counter}`;
 }
 
 function joinCvPagesExcerpt(pages: readonly CvPageText[]): string {
@@ -525,9 +713,13 @@ export function transitionGuestState(
         cleanedPages,
         safeFileName,
       );
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextFacts = buildPendingPracticeFactsFromProposed(
+        proposal.facts,
+        "cv",
+      );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
+        "cv",
       );
 
       return valid({
@@ -597,9 +789,13 @@ export function transitionGuestState(
         state.cvPages,
         state.cvFileName,
       );
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextFacts = buildPendingPracticeFactsFromProposed(
+        proposal.facts,
+        "cv",
+      );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
+        "cv",
       );
       const hadActivePractice =
         isActiveAttemptStep(state.step) || state.step.kind === "revision";
@@ -654,9 +850,13 @@ export function transitionGuestState(
       }
 
       const preserved = resolvePreservedVacancyForCustom(state);
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextFacts = buildPendingPracticeFactsFromProposed(
+        proposal.facts,
+        "cv",
+      );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
+        "cv",
       );
       const excerpt = state.guidedAnswers
         .map((ans) => ans.trim())

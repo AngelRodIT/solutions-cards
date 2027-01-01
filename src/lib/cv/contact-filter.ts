@@ -16,6 +16,12 @@ const URL_RE =
 const BARE_DOMAIN_PATH_RE =
   /\b[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/i;
 
+const EMBEDDED_URL_WITH_PREP_RE =
+  /(?:\b(?:en|desde|v[ií]a|in|on|at|from|via)\s+)?\b((?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|portafolio\.|portfolio\.)\S*|[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+)/gi;
+
+const PURE_PROFILE_LINK_FILLER_RE =
+  /^(?:visita|ver|consulta|mira|mi|my|visit|see|check(?:\s+out)?|view)?\s*(?:mi\s+|my\s+)?(?:perfil|portafolio|portfolio|repositorio|repo|sitio|web|p[aá]gina|cuenta|blog|linkedin|github|gitlab|contacto|enlace|link)\.?$/i;
+
 const EXPLICIT_CONTACT_LABEL_RE =
   /^\s*(?:correo(?:\s+electr[oó]nico)?|e-?mail|tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|direcci[oó]n|domicilio|address|ubicaci[oó]n|location|residencia|linkedin|github|gitlab|web|sitio\s+web|portfolio|portafolio)\s*[:\-]/i;
 
@@ -178,6 +184,67 @@ export function stripContactFragments(text: string): ContactStripResult {
         }
       }
       continue;
+    }
+
+    // 3. Si la frase contiene una dirección web incrustada dentro de experiencia útil
+    // (sin etiqueta de contacto, correo, teléfono ni dirección física), conserva la parte útil
+    // y registra la dirección web en omitidos para que también pueda revisarse.
+    if (
+      containsUrlOrSocialLink(sentence) &&
+      !EXPLICIT_CONTACT_LABEL_RE.test(sentence) &&
+      !LEADING_CONTACT_PREFIX_RE.test(sentence) &&
+      !containsEmail(sentence) &&
+      !containsPhoneNumber(sentence) &&
+      !containsObviousAddress(sentence)
+    ) {
+      const extractedUrls: string[] = [];
+      let hadTrailingPeriodOnUrl = false;
+      const withoutUrls = sentence.replace(
+        EMBEDDED_URL_WITH_PREP_RE,
+        (_fullMatch: string, urlCapture: string) => {
+          const cleanedUrl = urlCapture.replace(/[.,;:)\]]+$/g, "");
+          if (urlCapture.endsWith(".")) {
+            hadTrailingPeriodOnUrl = true;
+          }
+          if (cleanedUrl.length > 0) {
+            extractedUrls.push(cleanedUrl);
+          }
+          return urlCapture.endsWith(".") ? "." : " ";
+        },
+      );
+
+      const cleanedUseful = withoutUrls
+        .replace(/\(\s*\)/g, "")
+        .replace(/\s+([.,;:!?])/g, "$1")
+        .replace(/([.,;:!?]){2,}/g, "$1")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      const normalizedUseful =
+        hadTrailingPeriodOnUrl &&
+        cleanedUseful.length > 0 &&
+        !/[.!?]$/.test(cleanedUseful)
+          ? `${cleanedUseful}.`
+          : cleanedUseful;
+
+      const meaningfulWords = normalizedUseful
+        .replace(/[.,;:!?()]/g, "")
+        .split(/\s+/)
+        .filter(Boolean);
+
+      if (
+        extractedUrls.length > 0 &&
+        normalizedUseful.length >= 18 &&
+        meaningfulWords.length >= 3 &&
+        !PURE_PROFILE_LINK_FILLER_RE.test(normalizedUseful) &&
+        !isContactInfoLine(normalizedUseful)
+      ) {
+        keptFragments.push(normalizedUseful);
+        for (const url of extractedUrls) {
+          omittedFragments.push(url);
+        }
+        continue;
+      }
     }
 
     omittedFragments.push(sentence);

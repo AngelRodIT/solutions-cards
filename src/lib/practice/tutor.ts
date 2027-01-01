@@ -1,5 +1,10 @@
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
 import { FACT_IDS } from "./sample-case.ts";
+import {
+  buildPracticeTemplate,
+  extractLiteralTechnicalTerms,
+  resolveTemplateAttributionMode,
+} from "./templates.ts";
 import type {
   AttemptCorrection,
   AttemptReview,
@@ -8,6 +13,7 @@ import type {
   FactVersionRef,
   PracticeFact,
   PreparedQuestion,
+  TemplateAttributionMode,
   TurnKind,
 } from "./types.ts";
 
@@ -85,6 +91,9 @@ function buildCuratedFactSegment(
           /\b(developer|engineer|dev)\b/i,
           /\b2021\b/,
         ],
+        forbiddenPatterns: [
+          /\b(?:not|never|haven'?t|have\s+not|don'?t|do\s+not)\s+(?:worked|work|been)\b/i,
+        ],
         requireSameSentence: true,
       },
     };
@@ -102,6 +111,10 @@ function buildCuratedFactSegment(
           /\bpayments?\b/i,
           /\b(node(?:\.js)?|api|monolith)\b/i,
         ],
+        forbiddenPatterns: [
+          /\b(?:didn'?t|did\s+not|never|not)\s+(?:migrate|move|transition|rebuild)\b/i,
+          /\b(?:the\s+|my\s+)?team\b[^.!?\n]*\b(?:migrated|moved|transitioned|rebuilt)\b/i,
+        ],
         requireSameSentence: true,
       },
     };
@@ -114,10 +127,14 @@ function buildCuratedFactSegment(
       keywordsEn: ["slow queries", "added indexes", "PostgreSQL"],
       evidenceRule: {
         requiredPatterns: [
-          /\b(quer(?:y|ies)|postgres(?:ql)?|database|sql)\b/i,
-          /\b(add(?:ed|ing)?|creat(?:ed|ing)?|built|put|used)\b[^.!?\n]*\bindex(?:es)?\b|\bindex(?:es|ing)?\b[^.!?\n]*\b(postgres(?:ql)?|quer(?:y|ies))\b/i,
+          /\b(?:slow\s+quer(?:y|ies)|quer(?:y|ies)\s+(?:were|was|became)\s+slow)\b/i,
+          /\bI\b[^.!?\n]*\b(?:added|created|built|implemented|introduced)\b[^.!?\n]*\bindex(?:es)?\b/i,
+          /\bpostgres(?:ql)?\b/i,
         ],
-        requireSameSentence: false,
+        forbiddenPatterns: [
+          /\b(?:didn'?t|did\s+not|never|not)\s+(?:add|create|build|implement|introduce)\b/i,
+        ],
+        requireSameSentence: true,
       },
     };
   }
@@ -135,7 +152,8 @@ function buildCuratedFactSegment(
             /\b(response\s+times?|latency)\b/i,
           ],
           forbiddenPatterns: [
-            /\b(the\s+)?team\b[^.!?\n]*\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
+            /\b(the\s+|my\s+)?team\b[^.!?\n]*\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
+            /\b(?:didn'?t|did\s+not|never|not)\s+(?:reduce|cut|lower|improve|decrease)\b/i,
           ],
           requireSameSentence: true,
         },
@@ -151,6 +169,9 @@ function buildCuratedFactSegment(
             /\b(team|we)\b/i,
             /\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
             /\b(response\s+times?|latency)\b/i,
+          ],
+          forbiddenPatterns: [
+            /\b(?:didn'?t|did\s+not|never|not)\s+(?:reduce|cut|lower|improve|decrease)\b/i,
           ],
           requireSameSentence: true,
         },
@@ -232,6 +253,8 @@ function buildQuestionMetadata(
   turnKind: TurnKind,
   seenQuestionIds: readonly string[],
   isSampleCase: boolean,
+  chosenFacts: readonly PracticeFact[],
+  attributionMode: TemplateAttributionMode,
 ): {
   readonly id: string;
   readonly intent: string;
@@ -239,6 +262,7 @@ function buildQuestionMetadata(
   readonly promptEs: string;
 } {
   const isTransfer = turnKind === "transferencia";
+  const singleFact = chosenFacts.length <= 1;
 
   switch (skill) {
     case "presentarse": {
@@ -246,6 +270,14 @@ function buildQuestionMetadata(
         const candidateId = seenQuestionIds.includes("presentarse-transfer")
           ? "presentarse-transfer-2"
           : "presentarse-transfer";
+        if (!isSampleCase && attributionMode === "team") {
+          return {
+            id: candidateId,
+            intent: "resumir-trabajo-de-equipo",
+            promptEn: "What has your team worked on recently?",
+            promptEs: "¿En qué ha trabajado tu equipo recientemente?",
+          };
+        }
         return {
           id: candidateId,
           intent: "resumir-experiencia-clave",
@@ -262,25 +294,55 @@ function buildQuestionMetadata(
     }
     case "explicar-proyecto": {
       if (isTransfer) {
-        if (!isSampleCase) {
-          const candidateId = seenQuestionIds.includes("proyecto-transfer-custom")
-            ? "proyecto-transfer-custom-2"
-            : "proyecto-transfer-custom";
+        const hasUneditedPostgresFact =
+          isSampleCase &&
+          chosenFacts.some(
+            (fact) =>
+              fact.id === FACT_IDS.postgresIndexes &&
+              fact.text.trim() === fact.defaultText.trim(),
+          );
+        if (hasUneditedPostgresFact) {
+          const candidateId = seenQuestionIds.includes("proyecto-transfer")
+            ? "proyecto-transfer-2"
+            : "proyecto-transfer";
           return {
             id: candidateId,
-            intent: "explicar-reto-tecnico",
-            promptEn: "What technical challenge did you face in that project?",
-            promptEs: "¿Qué reto técnico enfrentaste en ese proyecto?",
+            intent: "explicar-solucion-tecnica",
+            promptEn: "How did you deal with slow queries?",
+            promptEs: "¿Cómo abordaste las consultas lentas?",
           };
         }
-        const candidateId = seenQuestionIds.includes("proyecto-transfer")
-          ? "proyecto-transfer-2"
-          : "proyecto-transfer";
+
+        const candidateId = seenQuestionIds.includes("proyecto-transfer-custom")
+          ? "proyecto-transfer-custom-2"
+          : "proyecto-transfer-custom";
+
+        if (attributionMode === "team") {
+          return {
+            id: candidateId,
+            intent: "explicar-reto-de-equipo",
+            promptEn:
+              "What challenge did your team face, and how did your team handle it?",
+            promptEs: "¿Qué reto enfrentó tu equipo y cómo lo abordó?",
+          };
+        }
+
+        if (singleFact) {
+          return {
+            id: candidateId,
+            intent: "explicar-enfoque-tecnico",
+            promptEn: "Why was that work needed, and how did you approach it?",
+            promptEs: "¿Por qué hacía falta ese trabajo y cómo lo abordaste?",
+          };
+        }
+
         return {
           id: candidateId,
-          intent: "explicar-solucion-tecnica",
-          promptEn: "How did you deal with slow queries?",
-          promptEs: "¿Cómo abordaste las consultas lentas?",
+          intent: "explicar-reto-tecnico",
+          promptEn:
+            "What technical challenge did you face in that project, and how did you handle it?",
+          promptEs:
+            "¿Qué reto técnico enfrentaste en ese proyecto y cómo lo abordaste?",
         };
       }
       return {
@@ -334,51 +396,62 @@ function findEvidenceFragment(
   return undefined;
 }
 
+function matchCaseFirstChar(source: string, replacement: string): string {
+  const first = source[0];
+  if (first !== undefined && first === first.toUpperCase() && first !== first.toLowerCase()) {
+    return replacement.charAt(0).toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
 function detectKnownCorrections(
   text: string,
   confirmed: readonly PracticeFact[],
   isSampleCase: boolean,
+  attributionMode: TemplateAttributionMode,
 ): readonly AttemptCorrection[] {
   const corrections: AttemptCorrection[] = [];
 
-  if (/\bI migrate\b/i.test(text)) {
+  const migrateMatch = text.match(/\bI migrate\b/i);
+  if (migrateMatch !== null) {
     corrections.push({
-      before: "I migrate",
+      before: migrateMatch[0],
       after: "I migrated",
       reason: "Usa el pasado para una acción que ya terminaste.",
     });
   }
 
-  if (/\bqueries was\b/i.test(text)) {
+  const queriesWasMatch = text.match(/\bqueries was\b/i);
+  if (queriesWasMatch !== null) {
     corrections.push({
-      before: "Queries was",
-      after: "Queries were",
+      before: queriesWasMatch[0],
+      after: matchCaseFirstChar(queriesWasMatch[0], "queries were"),
       reason: "«Queries» es plural. Usa «were».",
     });
   }
 
-  if (/\bI work\b[^.!?\n]*\bsince\s+\d{4}\b/i.test(text)) {
-    const match = text.match(/\bI work\b[^.!?\n]*\bsince\s+\d{4}\b/i);
-    if (match) {
-      corrections.push({
-        before: match[0],
-        after: match[0].replace(/\bI work\b/i, "I have worked"),
-        reason: "Empezaste en esa fecha y sigues ahí. Usa «have worked».",
-      });
-    }
+  const workSinceMatch = text.match(/\bI work\b[^.!?\n]*\bsince\s+\d{4}\b/i);
+  if (workSinceMatch !== null) {
+    corrections.push({
+      before: workSinceMatch[0],
+      after: workSinceMatch[0].replace(/\bI work\b/i, "I have worked"),
+      reason: "Empezaste en esa fecha y sigues ahí. Usa «have worked».",
+    });
   }
 
-  if (/\bdepends of\b/i.test(text)) {
+  const dependsOfMatch = text.match(/\bdepends of\b/i);
+  if (dependsOfMatch !== null) {
     corrections.push({
-      before: "depends of",
-      after: "depends on",
+      before: dependsOfMatch[0],
+      after: matchCaseFirstChar(dependsOfMatch[0], "depends on"),
       reason: "Después de «depends» se usa «on».",
     });
   }
 
-  if (/\bI put indexes\b/i.test(text)) {
+  const putIndexesMatch = text.match(/\bI put indexes\b/i);
+  if (putIndexesMatch !== null) {
     corrections.push({
-      before: "I put indexes",
+      before: putIndexesMatch[0],
       after: "I added indexes",
       reason: "«Add indexes» expresa con más precisión la acción técnica.",
     });
@@ -389,39 +462,60 @@ function detectKnownCorrections(
       (fact) => fact.id === FACT_IDS.responseTime,
     );
     if (responseFact !== undefined) {
-      if (
-        responseFact.text.trim() === "El equipo redujo el tiempo de respuesta." &&
-        /\bI reduced response time\b/i.test(text)
-      ) {
-        corrections.push({
-          before: "I reduced response time",
-          after: "The team reduced response time",
-          reason:
-            "Confirmaste que el logro fue del equipo. Ajusta el sujeto para respetar tus hechos.",
-        });
-      } else if (
-        responseFact.text.trim() === "Reduje el tiempo de respuesta." &&
-        /\bthe team reduced response time\b/i.test(text)
-      ) {
-        corrections.push({
-          before: "The team reduced response time",
-          after: "I reduced response time",
-          reason:
-            "Confirmaste que el resultado fue tuyo. Usa «I» para atribuirte ese logro.",
-        });
+      if (responseFact.text.trim() === "El equipo redujo el tiempo de respuesta.") {
+        const selfReducedMatch = text.match(/\bI reduced response time\b/i);
+        if (selfReducedMatch !== null) {
+          corrections.push({
+            before: selfReducedMatch[0],
+            after: "The team reduced response time",
+            reason:
+              "Confirmaste que el logro fue del equipo. Ajusta el sujeto para respetar tus hechos.",
+          });
+        }
+      } else if (responseFact.text.trim() === "Reduje el tiempo de respuesta.") {
+        const teamReducedMatch = text.match(/\bthe team reduced response time\b/i);
+        if (teamReducedMatch !== null) {
+          corrections.push({
+            before: teamReducedMatch[0],
+            after: "I reduced response time",
+            reason:
+              "Confirmaste que el resultado fue tuyo. Usa «I» para atribuirte ese logro.",
+          });
+        }
       }
+    }
+  } else if (attributionMode === "team" && !/\b(?:team|we)\b/i.test(text)) {
+    const soloClaimMatch = text.match(
+      /\bI\s+(built|migrated|reduced|created|developed|implemented|improved|designed|launched|automated|led)\b/i,
+    );
+    if (soloClaimMatch !== null) {
+      const verb = soloClaimMatch[1] ?? "worked on";
+      corrections.push({
+        before: soloClaimMatch[0],
+        after: `my team ${verb.toLowerCase()}`,
+        reason:
+          "Confirmaste que los hechos de esta pregunta fueron del equipo. Usa «my team» para no atribuírtelos solo a ti.",
+      });
     }
   }
 
-  return corrections;
+  // Garantiza invariante: toda corrección señala un fragmento exacto presente en la respuesta original
+  return corrections.filter((item) => item.before.length > 0 && text.includes(item.before));
 }
 
 function buildNextTurnTip(
   question: PreparedQuestion,
   confirmed: readonly PracticeFact[],
   isSampleCase: boolean,
+  attributionMode: TemplateAttributionMode,
 ): string {
-  if (!isSampleCase) {
+  if (!isSampleCase || question.template !== undefined) {
+    if (attributionMode === "team") {
+      return "Recuerda usar «my team» para los logros del equipo y mantener frases cortas basadas en tus hechos confirmados.";
+    }
+    if (attributionMode === "mixed") {
+      return "Separa lo que hiciste tú («I») de lo que logró el equipo («my team») usando tus hechos confirmados.";
+    }
     if (question.turnKind === "transferencia") {
       return "Conecta el reto que elegiste con tu acción concreta usando frases cortas basadas en tus hechos confirmados.";
     }
@@ -480,11 +574,14 @@ export const simulatedTextTutor: TextTutor = {
       }
     }
 
+    const attributionMode = resolveTemplateAttributionMode(chosenFacts);
     const meta = buildQuestionMetadata(
       input.skill,
       input.turnKind,
       input.seenQuestionIds,
       sampleCase,
+      chosenFacts,
+      attributionMode,
     );
 
     const sourceFactVersions: readonly FactVersionRef[] = chosenFacts.map(
@@ -493,6 +590,19 @@ export const simulatedTextTutor: TextTutor = {
         version: fact.version,
       }),
     );
+
+    const useTemplate = curatedSegments.length === 0 && chosenFacts.length > 0;
+    const template = useTemplate
+      ? buildPracticeTemplate(input.skill, input.turnKind, attributionMode)
+      : undefined;
+
+    const technicalKeywords = useTemplate
+      ? extractLiteralTechnicalTerms(chosenFacts)
+      : [];
+
+    const keywordsEn = useTemplate && template !== undefined
+      ? [...template.connectorKeywordsEn, ...technicalKeywords]
+      : curatedSegments.flatMap((segment) => segment.keywordsEn);
 
     return {
       id: meta.id,
@@ -505,7 +615,9 @@ export const simulatedTextTutor: TextTutor = {
       fullSentenceEn: curatedSegments
         .map((segment) => segment.sentenceEn)
         .join(" "),
-      keywordsEn: curatedSegments.flatMap((segment) => segment.keywordsEn),
+      template,
+      keywordsEn,
+      technicalKeywords,
       untranslatedFacts,
       factsVersion: input.factsVersion,
       sourceFactVersions,
@@ -516,16 +628,20 @@ export const simulatedTextTutor: TextTutor = {
     const confirmed = onlyConfirmedFacts(input.confirmedFacts);
     const sampleCase = isSampleCaseInput(input.caseId, confirmed);
     const originalText = input.text.trim();
-    const corrections = detectKnownCorrections(
-      originalText,
-      confirmed,
-      sampleCase,
-    );
 
     const usedFactIds = new Set(
       input.question.sourceFactVersions.map((ref) => ref.factId),
     );
     const relevantFacts = confirmed.filter((fact) => usedFactIds.has(fact.id));
+    const attributionMode = resolveTemplateAttributionMode(relevantFacts);
+
+    const corrections = detectKnownCorrections(
+      originalText,
+      confirmed,
+      sampleCase,
+      attributionMode,
+    );
+
     const communicatedIdeas: CommunicatedIdea[] = [];
 
     if (sampleCase) {
@@ -556,8 +672,14 @@ export const simulatedTextTutor: TextTutor = {
       communicatedIdeas,
       corrections,
       referenceSentenceEn: sampleCase ? input.question.fullSentenceEn : "",
+      template: input.question.template,
       untranslatedFacts: input.question.untranslatedFacts,
-      nextTurnTip: buildNextTurnTip(input.question, confirmed, sampleCase),
+      nextTurnTip: buildNextTurnTip(
+        input.question,
+        confirmed,
+        sampleCase,
+        attributionMode,
+      ),
     };
   },
 };
