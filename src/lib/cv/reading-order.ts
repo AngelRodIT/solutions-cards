@@ -239,6 +239,33 @@ function isStandaloneHeadingOrRole(
   return isShortHeader;
 }
 
+function hasUnclosedLineEnding(text: string): boolean {
+  const trimmed = text.trimEnd();
+  if (trimmed.length === 0) {
+    return false;
+  }
+
+  // Paréntesis o corchetes sin cerrar (ej. "Ingeniera de plataforma (2021 –")
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (const ch of trimmed) {
+    if (ch === "(") parenDepth += 1;
+    else if (ch === ")" && parenDepth > 0) parenDepth -= 1;
+    else if (ch === "[") bracketDepth += 1;
+    else if (ch === "]" && bracketDepth > 0) bracketDepth -= 1;
+  }
+  if (parenDepth > 0 || bracketDepth > 0) {
+    return true;
+  }
+
+  // Guion o semirraya final que indica rango o frase abierta (ej. "2021 –" o "2021 -")
+  return /(?:\s[-–—]|[\p{L}\d][–—])$/u.test(trimmed);
+}
+
+function isKnownSectionHeading(text: string): boolean {
+  return HEADING_KEYWORD_SET.has(normalizeHeadingKey(text));
+}
+
 function isBrokenEmailContinuation(currentText: string, nextText: string): boolean {
   const lastToken = currentText.split(/\s+/).at(-1) ?? "";
   return (
@@ -367,36 +394,40 @@ function mergeWrappedLines(lines: readonly VisualLine[]): string[] {
     if (
       isCloseVertically &&
       !line.startsWithBullet &&
-      !nextIsHeading &&
       !prevIsContact &&
       !nextIsContact
     ) {
-      if (inBullet) {
-        const alignedWithBullet =
-          Math.abs(line.x0 - bulletTextX) <= 18 ||
-          Math.abs(line.x0 - bulletBaseX) <= 18;
+      if (hasUnclosedLineEnding(currentText) && !isKnownSectionHeading(line.text)) {
+        // La línea anterior quedó sintácticamente abierta (paréntesis sin cerrar o guion/rango final)
+        shouldJoin = true;
+      } else if (!nextIsHeading) {
+        if (inBullet) {
+          const alignedWithBullet =
+            Math.abs(line.x0 - bulletTextX) <= 18 ||
+            Math.abs(line.x0 - bulletBaseX) <= 18;
 
-        if (!prevEndsTerminal) {
+          if (!prevEndsTerminal) {
+            shouldJoin =
+              alignedWithBullet ||
+              prevReachedMargin ||
+              nextStartsLower ||
+              prevEndsConnector ||
+              prevEndsHyphen;
+          } else if (
+            prevReachedMargin &&
+            Math.abs(line.x0 - bulletTextX) <= 12
+          ) {
+            // Segunda oración dentro de la misma viñeta con sangría francesa consistente
+            shouldJoin = true;
+          }
+        } else if (!prevIsHeading && !prevEndsTerminal) {
+          const alignedWithParagraph = Math.abs(line.x0 - prevLine.x0) <= 18;
           shouldJoin =
-            alignedWithBullet ||
-            prevReachedMargin ||
+            prevEndsHyphen ||
             nextStartsLower ||
-            prevEndsConnector ||
-            prevEndsHyphen;
-        } else if (
-          prevReachedMargin &&
-          Math.abs(line.x0 - bulletTextX) <= 12
-        ) {
-          // Segunda oración dentro de la misma viñeta con sangría francesa consistente
-          shouldJoin = true;
+            (prevEndsConnector && prevHasMultipleWords) ||
+            (prevReachedMargin && prevHasMultipleWords && alignedWithParagraph);
         }
-      } else if (!prevIsHeading && !prevEndsTerminal) {
-        const alignedWithParagraph = Math.abs(line.x0 - prevLine.x0) <= 18;
-        shouldJoin =
-          prevEndsHyphen ||
-          nextStartsLower ||
-          (prevEndsConnector && prevHasMultipleWords) ||
-          (prevReachedMargin && prevHasMultipleWords && alignedWithParagraph);
       }
     }
 
@@ -600,8 +631,17 @@ export function reconstructPageReadingOrder(
     if (bandItems.length === 0) {
       return;
     }
-    const left = bandItems.filter((item) => item.x1 <= splitX + 2);
-    const right = bandItems.filter((item) => item.x0 >= splitX - 2);
+    // Partición exacta por punto medio: ningún elemento se pierde ni se duplica
+    const left: PositionedItem[] = [];
+    const right: PositionedItem[] = [];
+    for (const item of bandItems) {
+      const midX = (item.x0 + item.x1) / 2;
+      if (midX <= splitX) {
+        left.push(item);
+      } else {
+        right.push(item);
+      }
+    }
 
     const leftParagraphs = mergeWrappedLines(groupIntoVisualLines(left));
     const rightParagraphs = mergeWrappedLines(groupIntoVisualLines(right));
@@ -614,19 +654,32 @@ export function reconstructPageReadingOrder(
     }
   };
 
-  let upperBoundY = Number.POSITIVE_INFINITY;
-  for (const delimiter of sortedDelimiters) {
-    const bandItems = columnItems.filter(
-      (item) =>
-        item.y < upperBoundY && item.y > delimiter.y + delimiter.height * 0.5,
-    );
-    emitColumnBand(bandItems);
-    outputBlocks.push(delimiter.text);
-    upperBoundY = delimiter.y - delimiter.height * 0.5;
+  // Partición vertical contigua sin huecos: cada elemento de columna cae en exactamente una banda
+  const bandBuckets: PositionedItem[][] = Array.from(
+    { length: sortedDelimiters.length + 1 },
+    () => [],
+  );
+  for (const item of columnItems) {
+    let bucketIndex = sortedDelimiters.length;
+    for (let i = 0; i < sortedDelimiters.length; i += 1) {
+      const delimiter = sortedDelimiters[i];
+      if (delimiter !== undefined && item.y > delimiter.y) {
+        bucketIndex = i;
+        break;
+      }
+    }
+    bandBuckets[bucketIndex]?.push(item);
   }
 
-  const trailingBand = columnItems.filter((item) => item.y <= upperBoundY);
-  emitColumnBand(trailingBand);
+  for (let i = 0; i < sortedDelimiters.length; i += 1) {
+    emitColumnBand(bandBuckets[i] ?? []);
+    const delimiter = sortedDelimiters[i];
+    if (delimiter !== undefined) {
+      outputBlocks.push(delimiter.text);
+    }
+  }
+
+  emitColumnBand(bandBuckets[sortedDelimiters.length] ?? []);
 
   return {
     text: outputBlocks.filter((block) => block.trim().length > 0).join("\n"),

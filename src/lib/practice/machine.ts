@@ -103,7 +103,7 @@ export function hasUserWorkToLose(state: GuestPracticeState): boolean {
   return (
     state.factsVersion > 1 ||
     state.ambiguousDecision !== "pendiente" ||
-    state.vacancyText.trim() !== DANIELA_CASE.targetRole
+    state.vacancyEditedByUser
   );
 }
 
@@ -130,9 +130,36 @@ export function hasWorkToLoseOnReplaceCv(state: GuestPracticeState): boolean {
 
   return (
     state.factsVersion > 1 ||
-    state.ambiguousDecision !== "pendiente" ||
-    state.vacancyText.trim() !== DANIELA_CASE.targetRole
+    state.ambiguousDecision !== "pendiente"
   );
+}
+
+function resolvePreservedVacancyForCustom(state: GuestPracticeState): {
+  readonly vacancyText: string;
+  readonly targetRole: string;
+  readonly vacancyEditedByUser: boolean;
+} {
+  if (state.caseId === "custom") {
+    return {
+      vacancyText: state.vacancyText,
+      targetRole: deriveTargetRoleLabel(state.vacancyText),
+      vacancyEditedByUser:
+        state.vacancyEditedByUser || state.vacancyText.trim().length > 0,
+    };
+  }
+
+  // Con Daniela activa: conserva lo que escribió la persona, pero jamás hereda el puesto por defecto de Daniela
+  const userWroteOwnVacancy =
+    state.vacancyEditedByUser ||
+    state.vacancyText.trim() !== DANIELA_CASE.targetRole;
+  if (!userWroteOwnVacancy) {
+    return { vacancyText: "", targetRole: "", vacancyEditedByUser: false };
+  }
+  return {
+    vacancyText: state.vacancyText,
+    targetRole: deriveTargetRoleLabel(state.vacancyText),
+    vacancyEditedByUser: true,
+  };
 }
 
 export function isQuestionValidForFacts(
@@ -346,13 +373,18 @@ export function transitionGuestState(
     case "UPDATE_VACANCY": {
       const normalized = normalizeVacancyText(action.vacancyText);
       const targetRole = deriveTargetRoleLabel(normalized);
-      if (normalized === state.vacancyText && targetRole === state.targetRole) {
+      if (
+        normalized === state.vacancyText &&
+        targetRole === state.targetRole &&
+        state.vacancyEditedByUser
+      ) {
         return valid(state);
       }
       return valid({
         ...state,
         vacancyText: normalized,
         targetRole,
+        vacancyEditedByUser: true,
       });
     }
 
@@ -378,26 +410,29 @@ export function transitionGuestState(
       }
 
       const safeFileName = sanitizeDisplayFileName(action.fileName);
-      const preservedVacancy =
-        state.caseId === "custom" ? state.vacancyText : "";
-      const preservedTargetRole =
-        state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
+      const preserved = resolvePreservedVacancyForCustom(state);
       const proposal = proposeFactsFromCvPagesWithMeta(
         cleanedPages,
         safeFileName,
       );
       const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextOverflow = buildPendingPracticeFactsFromProposed(
+        proposal.overflowFacts,
+      );
 
       return valid({
         ...createEmptyGuestState(),
         caseId: "custom",
         sourceKind: "uploaded-pdf",
-        targetRole: preservedTargetRole,
-        vacancyText: preservedVacancy,
+        targetRole: preserved.targetRole,
+        vacancyText: preserved.vacancyText,
+        vacancyEditedByUser: preserved.vacancyEditedByUser,
         cvFileName: safeFileName,
         cvExcerpt: fullExcerpt,
         cvPages: cleanedPages,
+        cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        overflowFacts: nextOverflow,
         facts: nextFacts,
         factsVersion: 1,
         step: { kind: "hechos" },
@@ -408,15 +443,23 @@ export function transitionGuestState(
       if (state.caseId !== "custom" || state.cvPages.length === 0) {
         return invalid(state, "no_cv_text");
       }
+      const nextText = action.text.slice(0, MAX_CV_TEXT_LENGTH);
+      const targetPage = state.cvPages.find(
+        (page) => page.pageNumber === action.pageNumber,
+      );
+      if (targetPage === undefined || targetPage.text === nextText) {
+        return valid(state);
+      }
       const nextPages = state.cvPages.map((page) =>
         page.pageNumber === action.pageNumber
-          ? { ...page, text: action.text.slice(0, MAX_CV_TEXT_LENGTH) }
+          ? { ...page, text: nextText }
           : page,
       );
       return valid({
         ...state,
         cvPages: nextPages,
         cvExcerpt: joinCvPagesExcerpt(nextPages),
+        cvTextChangedSinceProposal: true,
       });
     }
 
@@ -444,13 +487,18 @@ export function transitionGuestState(
         state.cvFileName,
       );
       const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextOverflow = buildPendingPracticeFactsFromProposed(
+        proposal.overflowFacts,
+      );
       const hadActivePractice =
         isActiveAttemptStep(state.step) || state.step.kind === "revision";
 
       return valid({
         ...state,
         cvExcerpt: fullExcerpt,
+        cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        overflowFacts: nextOverflow,
         facts: nextFacts,
         factsVersion: state.factsVersion + 1,
         phrasesInvalidatedNotice:
@@ -486,17 +534,18 @@ export function transitionGuestState(
         Object.keys(state.nextReviews).length > 0 ||
         (state.caseId === "custom" &&
           (state.cvPages.length > 0 || state.facts.length > 0)) ||
-        (state.caseId === "daniela-rios" && hasUserWorkToLose(state));
+        (state.caseId === "daniela-rios" &&
+          (state.factsVersion > 1 || state.ambiguousDecision !== "pendiente"));
 
       if (hasReplacingWork && action.confirmReplaceWork !== true) {
         return invalid(state, "active_work_exists");
       }
 
-      const preservedVacancy =
-        state.caseId === "custom" ? state.vacancyText : "";
-      const preservedTargetRole =
-        state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
+      const preserved = resolvePreservedVacancyForCustom(state);
       const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextOverflow = buildPendingPracticeFactsFromProposed(
+        proposal.overflowFacts,
+      );
       const excerpt = state.guidedAnswers
         .map((ans) => ans.trim())
         .filter((ans) => ans.length > 0)
@@ -506,12 +555,15 @@ export function transitionGuestState(
         ...createEmptyGuestState(),
         caseId: "custom",
         sourceKind: "sin-cv",
-        targetRole: preservedTargetRole,
-        vacancyText: preservedVacancy,
+        targetRole: preserved.targetRole,
+        vacancyText: preserved.vacancyText,
+        vacancyEditedByUser: preserved.vacancyEditedByUser,
         cvFileName: "",
         cvExcerpt: excerpt,
         cvPages: [],
+        cvTextChangedSinceProposal: false,
         omittedContacts: proposal.omittedContacts,
+        overflowFacts: nextOverflow,
         guidedAnswers: state.guidedAnswers,
         facts: nextFacts,
         factsVersion: 1,
@@ -780,6 +832,35 @@ export function transitionGuestState(
       });
     }
 
+    case "PROMOTE_OVERFLOW_FACT": {
+      const target = state.overflowFacts.find(
+        (fact) => fact.id === action.factId,
+      );
+      if (target === undefined) {
+        return invalid(state, "fact_not_found");
+      }
+      return valid({
+        ...state,
+        facts: [...state.facts, target],
+        overflowFacts: state.overflowFacts.filter(
+          (fact) => fact.id !== action.factId,
+        ),
+        factsVersion: state.factsVersion + 1,
+      });
+    }
+
+    case "PROMOTE_ALL_OVERFLOW_FACTS": {
+      if (state.overflowFacts.length === 0) {
+        return valid(state);
+      }
+      return valid({
+        ...state,
+        facts: [...state.facts, ...state.overflowFacts],
+        overflowFacts: [],
+        factsVersion: state.factsVersion + 1,
+      });
+    }
+
     case "EDIT_FACT": {
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined || !target.editable) {
@@ -810,15 +891,44 @@ export function transitionGuestState(
       }
 
       const nextFactsVersion = state.factsVersion + 1;
-      const nextFacts = state.facts.map((fact) =>
-        fact.id === action.factId
-          ? {
-              ...fact,
-              text: trimmed,
-              version: fact.version + 1,
-            }
-          : fact,
-      );
+      const reevaluateCollaboration = state.caseId !== "daniela-rios";
+      const nextFacts = state.facts.map((fact) => {
+        if (fact.id !== action.factId) {
+          return fact;
+        }
+        if (!reevaluateCollaboration) {
+          return {
+            ...fact,
+            text: trimmed,
+            version: fact.version + 1,
+          };
+        }
+        const nowAmbiguous = detectCollaborationCue(trimmed) !== undefined;
+        if (nowAmbiguous && !fact.ambiguous) {
+          return {
+            ...fact,
+            text: trimmed,
+            ambiguous: true,
+            attribution: "pendiente" as const,
+            status: "pendiente" as const,
+            version: fact.version + 1,
+          };
+        }
+        if (!nowAmbiguous && fact.ambiguous) {
+          return {
+            ...fact,
+            text: trimmed,
+            ambiguous: false,
+            attribution: undefined,
+            version: fact.version + 1,
+          };
+        }
+        return {
+          ...fact,
+          text: trimmed,
+          version: fact.version + 1,
+        };
+      });
 
       return valid({
         ...state,

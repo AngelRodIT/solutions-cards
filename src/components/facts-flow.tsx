@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MAX_CV_TEXT_LENGTH } from "@/lib/cv/limits";
+import { MAX_CV_TEXT_LENGTH, MAX_PROPOSED_FACTS } from "@/lib/cv/limits";
 import {
   AMBIGUOUS_FACT_SOURCE_TEXT,
   MAX_FACT_LENGTH,
@@ -464,6 +464,26 @@ export function FactsFlow() {
             </div>
           )}
 
+          {hydrated && !isSampleCase && state.cvTextChangedSinceProposal && (
+            <div className="note yellow" role="status">
+              <strong>Editaste el texto leído del CV</strong>
+              <p className="small">
+                Los hechos mostrados abajo salen de la versión anterior del
+                texto. Actualiza las propuestas para incluir tus cambios antes
+                de confirmar.
+              </p>
+              <div className="row">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={handleReproposeFromCv}
+                >
+                  Actualizar hechos desde el texto editado
+                </button>
+              </div>
+            </div>
+          )}
+
           {cvReproposedNotice && (
             <div className="note" role="status">
               <strong>Hechos actualizados desde el texto editado</strong>
@@ -821,6 +841,59 @@ export function FactsFlow() {
                         </button>
                       </div>
                     ))}
+                  </div>
+                </details>
+              )}
+
+              {state.overflowFacts.length > 0 && (
+                <details>
+                  <summary>
+                    {state.overflowFacts.length === 1
+                      ? `Hay 1 hecho más en tu CV además de los primeros ${MAX_PROPOSED_FACTS}`
+                      : `Hay ${state.overflowFacts.length} hechos más en tu CV además de los primeros ${MAX_PROPOSED_FACTS}`}
+                  </summary>
+                  <div
+                    className="stack"
+                    style={{ gap: "10px", marginTop: "8px" }}
+                  >
+                    <p className="small">
+                      Mostramos primero hasta {MAX_PROPOSED_FACTS} propuestas
+                      para facilitar la revisión. Puedes añadir cualquier
+                      fragmento restante como pendiente para confirmarlo.
+                    </p>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() =>
+                          dispatch({ type: "PROMOTE_ALL_OVERFLOW_FACTS" })
+                        }
+                      >
+                        Añadir todos ({state.overflowFacts.length})
+                      </button>
+                    </div>
+                    <div>
+                      {state.overflowFacts.map((fact) => (
+                        <div className="item" key={fact.id}>
+                          <div>
+                            <span className="small">{fact.text}</span>
+                            <p className="small">{fact.sourceRef}</p>
+                          </div>
+                          <button
+                            type="button"
+                            className="edit"
+                            onClick={() =>
+                              dispatch({
+                                type: "PROMOTE_OVERFLOW_FACT",
+                                factId: fact.id,
+                              })
+                            }
+                          >
+                            Añadir a la lista
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </details>
               )}

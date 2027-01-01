@@ -407,10 +407,13 @@ function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
     personRole: v1.personRole,
     targetRole: v1.targetRole,
     vacancyText: v1.targetRole,
+    vacancyEditedByUser: false,
     cvFileName: v1.cvFileName,
     cvExcerpt: v1.cvExcerpt,
     cvPages: v1.cvExcerpt.length > 0 ? [{ pageNumber: 1, text: v1.cvExcerpt }] : [],
+    cvTextChangedSinceProposal: false,
     omittedContacts: [],
+    overflowFacts: [],
     guidedAnswers: ["", "", ""],
     facts: migratedFacts,
     ambiguousDecision: v1.ambiguousDecision,
@@ -436,13 +439,20 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
     typeof value.personRole !== "string" ||
     typeof value.targetRole !== "string" ||
     typeof value.vacancyText !== "string" ||
+    (value.vacancyEditedByUser !== undefined &&
+      typeof value.vacancyEditedByUser !== "boolean") ||
     typeof value.cvFileName !== "string" ||
     typeof value.cvExcerpt !== "string" ||
     !Array.isArray(value.cvPages) ||
     !value.cvPages.every(isCvPageText) ||
+    (value.cvTextChangedSinceProposal !== undefined &&
+      typeof value.cvTextChangedSinceProposal !== "boolean") ||
     (value.omittedContacts !== undefined &&
       (!Array.isArray(value.omittedContacts) ||
         !value.omittedContacts.every(isOmittedContactItem))) ||
+    (value.overflowFacts !== undefined &&
+      (!Array.isArray(value.overflowFacts) ||
+        !value.overflowFacts.every(isV2PracticeFact))) ||
     !isGuidedAnswersTuple(value.guidedAnswers) ||
     !Array.isArray(value.facts) ||
     !value.facts.every(isV2PracticeFact) ||
@@ -565,7 +575,11 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     status: "ok",
     state: {
       ...parsed.state,
+      vacancyEditedByUser: parsed.state.vacancyEditedByUser ?? false,
+      cvTextChangedSinceProposal:
+        parsed.state.cvTextChangedSinceProposal ?? false,
       omittedContacts: parsed.state.omittedContacts ?? [],
+      overflowFacts: parsed.state.overflowFacts ?? [],
     },
   };
 }

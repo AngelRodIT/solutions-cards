@@ -21,7 +21,7 @@ import type {
   CvExtractionProgress,
 } from "@/lib/cv/types";
 import { hasWorkToLoseOnReplaceCv } from "@/lib/practice";
-import { useGuestPractice } from "./guest-store";
+import { getLatestGuestState, useGuestPractice } from "./guest-store";
 import {
   ArrowIcon,
   DocumentIcon,
@@ -104,6 +104,15 @@ function getErrorCopy(error: CvExtractionError): ErrorCopy {
         guidance:
           "No lo tratamos como un CV sin experiencia: exporta tu CV con texto seleccionable desde Word, Google Docs o LinkedIn, o sigue sin CV en español.",
       };
+    case "worker_load_failed":
+      return {
+        headingLead: "Recarga",
+        headingAccent: "la página.",
+        summary:
+          "No pudimos cargar el lector de PDF porque la versión de la aplicación cambió o falló la carga del módulo.",
+        guidance:
+          "Tu archivo no está dañado. Recarga esta página para actualizar la aplicación y vuelve a subir tu PDF.",
+      };
     case "timeout":
       return {
         headingLead: "La lectura tardó",
@@ -137,7 +146,6 @@ export function ObjectiveFlow() {
   const [uiState, setUiState] = useState<UploadUiState>({ kind: "idle" });
   const [dragging, setDragging] = useState(false);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
-  const [cvTextDirty, setCvTextDirty] = useState(false);
   const [pendingConfirm, setPendingConfirm] =
     useState<PendingConfirmation | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -239,7 +247,6 @@ export function ObjectiveFlow() {
     }
 
     setWarnings(result.warnings);
-    setCvTextDirty(false);
     setUiState({ kind: "idle" });
     setStatusMessage(
       `Texto leído de «${result.fileName}» (${result.pageCount} ${result.pageCount === 1 ? "página" : "páginas"}). Revísalo abajo antes de confirmar tus hechos.`,
@@ -250,13 +257,18 @@ export function ObjectiveFlow() {
     if (file === undefined) {
       return;
     }
-    // If already reading, replacing immediately cancels the in-flight read without mixing
+
+    // Cancela cualquier lectura previa en curso para no mezclar resultados
     if (uiState.kind === "reading") {
-      void startReadingFile(file, true);
-      return;
+      runIdRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
     }
 
-    if (hasWorkToLoseOnReplaceCv(state)) {
+    // Comprueba el estado guardado más reciente (incluyendo cambios desde otra pestaña) antes de reemplazar
+    const latestState = getLatestGuestState();
+    if (hasWorkToLoseOnReplaceCv(latestState)) {
+      setUiState({ kind: "idle" });
       setPendingConfirm({ kind: "replace-pdf", file });
       return;
     }
@@ -289,14 +301,13 @@ export function ObjectiveFlow() {
   }
 
   function handleProceedToFacts() {
-    if (hasUploadedCv && cvTextDirty) {
+    if (hasUploadedCv && state.cvTextChangedSinceProposal) {
       const res = dispatch({ type: "PROPOSE_FACTS_FROM_CV" });
       if (!res.valid && res.reason === "active_work_exists") {
         setPendingConfirm({ kind: "repropose-facts" });
         return;
       }
       if (res.valid) {
-        setCvTextDirty(false);
         router.push("/hechos");
       }
       return;
@@ -332,7 +343,6 @@ export function ObjectiveFlow() {
       confirmReplaceWork: true,
     });
     if (res.valid) {
-      setCvTextDirty(false);
       router.push("/hechos");
     }
   }
@@ -428,16 +438,35 @@ export function ObjectiveFlow() {
             <p className="small">{uiState.error.fileName}</p>
 
             <div className="actions actions-flush">
-              <button
-                type="button"
-                className="primary"
-                onClick={openFilePicker}
-              >
-                Elegir otro PDF <ArrowIcon />
-              </button>
+              {uiState.error.code === "worker_load_failed" ? (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => window.location.reload()}
+                >
+                  Recargar la página <ArrowIcon />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={openFilePicker}
+                >
+                  Elegir otro PDF <ArrowIcon />
+                </button>
+              )}
               <Link className="link" href="/sin-cv">
                 Seguir sin CV
               </Link>
+              {uiState.error.code === "worker_load_failed" && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={openFilePicker}
+                >
+                  Elegir otro PDF
+                </button>
+              )}
               {hasUploadedCv && (
                 <button
                   type="button"
@@ -597,7 +626,6 @@ export function ObjectiveFlow() {
                       maxLength={MAX_CV_TEXT_LENGTH}
                       value={page.text}
                       onChange={(event) => {
-                        setCvTextDirty(true);
                         dispatch({
                           type: "UPDATE_CV_PAGE_TEXT",
                           pageNumber: page.pageNumber,
@@ -642,14 +670,22 @@ export function ObjectiveFlow() {
               <span className="field-meta">
                 <b>La vacante o el puesto</b>
                 <small>
-                  {state.vacancyText.length} / {MAX_VACANCY_LENGTH}
+                  {(state.caseId === "daniela-rios" && !state.vacancyEditedByUser
+                    ? ""
+                    : state.vacancyText
+                  ).length}{" "}
+                  / {MAX_VACANCY_LENGTH}
                 </small>
               </span>
               <textarea
                 rows={5}
                 maxLength={MAX_VACANCY_LENGTH}
                 placeholder="Pega la oferta o escribe solo el puesto (ej. Backend Engineer, remoto)"
-                value={state.vacancyText}
+                value={
+                  state.caseId === "daniela-rios" && !state.vacancyEditedByUser
+                    ? ""
+                    : state.vacancyText
+                }
                 onChange={(event) =>
                   dispatch({
                     type: "UPDATE_VACANCY",

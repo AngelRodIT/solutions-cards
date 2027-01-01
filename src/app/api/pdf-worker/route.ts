@@ -36,26 +36,34 @@ async function loadWorkerAsset(): Promise<CachedWorkerAsset> {
 export async function GET(request: NextRequest): Promise<Response> {
   const { bytes, version } = await loadWorkerAsset();
   const requestedVersion = request.nextUrl.searchParams.get("v");
+
+  // Si se pide una versión distinta a la instalada, responder 404 sin caché para no servir un worker incompatible.
+  if (requestedVersion !== null && requestedVersion !== version) {
+    return new Response("Worker version mismatch", {
+      status: 404,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
   const etag = `"pdfjs-worker-${version}"`;
+  const cacheControl =
+    requestedVersion === version
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=0, must-revalidate";
 
   if (request.headers.get("if-none-match") === etag) {
     return new Response(null, {
       status: 304,
       headers: {
         etag,
-        "cache-control":
-          requestedVersion === version
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=0, must-revalidate",
+        "cache-control": cacheControl,
       },
     });
   }
-
-  // Solo inmutable cuando la URL incluye la versión exacta instalada; sin versión, revalidable.
-  const cacheControl =
-    requestedVersion === version
-      ? "public, max-age=31536000, immutable"
-      : "public, max-age=0, must-revalidate";
 
   return new Response(new Uint8Array(bytes), {
     status: 200,

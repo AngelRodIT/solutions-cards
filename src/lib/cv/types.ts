@@ -19,6 +19,7 @@ export type CvExtractionErrorCode =
   | "file_too_large"
   | "too_many_pages"
   | "no_extractable_text"
+  | "worker_load_failed"
   | "timeout"
   | "cancelled";
 
@@ -76,6 +77,7 @@ export interface OmittedContactFragment {
 
 export interface FactProposalResult {
   readonly facts: readonly ProposedCvFact[];
+  readonly overflowFacts: readonly ProposedCvFact[];
   readonly omittedContacts: readonly OmittedContactFragment[];
 }
 

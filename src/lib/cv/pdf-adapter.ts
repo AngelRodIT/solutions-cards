@@ -21,6 +21,31 @@ import {
   sanitizeDisplayFileName,
 } from "./validation.ts";
 
+export interface PdfJsPageLike {
+  getViewport(params: { scale: number }): { width: number; height: number };
+  getTextContent(): Promise<{ items: readonly unknown[] }>;
+  cleanup(): void;
+}
+
+export interface PdfJsDocumentLike {
+  readonly numPages: number;
+  getPage(pageNumber: number): Promise<PdfJsPageLike>;
+}
+
+export interface PdfJsLoadingTaskLike {
+  readonly promise: Promise<PdfJsDocumentLike>;
+  destroy(): Promise<void>;
+}
+
+export interface PdfJsModuleLike {
+  getDocument(params: Record<string, unknown>): PdfJsLoadingTaskLike;
+}
+
+export interface ExtractCvInternalOptions extends ExtractCvOptions {
+  /** Hook opcional para pruebas deterministas de timeout, cancelación y fallos de worker. */
+  readonly loadPdfJs?: () => Promise<PdfJsModuleLike>;
+}
+
 function makeError(
   code: CvExtractionErrorCode,
   fileName: string,
@@ -59,29 +84,47 @@ function isPasswordError(error: unknown): boolean {
   );
 }
 
-async function loadPdfJs() {
+function isWorkerLoadError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const msg =
+    "message" in error && typeof error.message === "string"
+      ? error.message.toLowerCase()
+      : "";
+  return (
+    msg.includes("fake worker") ||
+    msg.includes("pdf-worker") ||
+    msg.includes("failed to fetch dynamically imported module") ||
+    msg.includes("worker version") ||
+    msg.includes("error loading worker") ||
+    msg.includes("importing a module script failed")
+  );
+}
+
+async function defaultLoadPdfJs(): Promise<PdfJsModuleLike> {
   if (typeof window === "undefined") {
-    return await import("pdfjs-dist/legacy/build/pdf.mjs");
+    return (await import(
+      "pdfjs-dist/legacy/build/pdf.mjs"
+    )) as unknown as PdfJsModuleLike;
   }
 
   const pdfjs = await import("pdfjs-dist");
   // Self-hosted worker served by this Next.js app with explicit version query (no CDN).
   pdfjs.GlobalWorkerOptions.workerSrc = `/api/pdf-worker?v=${encodeURIComponent(pdfjs.version)}`;
-  return pdfjs;
+  return pdfjs as unknown as PdfJsModuleLike;
 }
 
 /**
  * Extrae texto revisable página por página desde bytes de PDF usando pdfjs-dist
  * de forma diferida, acotada por tiempo, cancelable y sin renderizar el documento.
  *
- * Nota sobre pdfjs-dist 6.5.438: la opción histórica `isEvalSupported` fue eliminada
- * en la serie 6.x (no evalúa código de PDF); además desactivamos fuentes externas,
- * fetch desde worker, WebAssembly, XFA, streaming y renderizado en worker.
+ * Tras plazo vencido o cancelación no se inicia ninguna tarea y toda tarea iniciada se destruye.
  */
 export async function extractCvFromBytes(
   bytes: Uint8Array,
   rawFileName: string,
-  options: ExtractCvOptions = {},
+  options: ExtractCvInternalOptions = {},
 ): Promise<CvExtractionResult> {
   const fileName = sanitizeDisplayFileName(rawFileName);
   const fileSizeBytes = bytes.byteLength;
@@ -118,16 +161,24 @@ export async function extractCvFromBytes(
   }
 
   const timeoutMs = options.timeoutMs ?? MAX_CV_EXTRACTION_TIMEOUT_MS;
+  const loader = options.loadPdfJs ?? defaultLoadPdfJs;
+
   let timedOut = false;
   let cancelled = false;
+  let settled = false;
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  let loadingTask: { destroy(): Promise<void> } | null = null;
+  let activeTask: PdfJsLoadingTaskLike | null = null;
 
-  const destroyTaskSafely = () => {
-    const task = loadingTask;
-    loadingTask = null;
-    if (task !== null) {
-      void task.destroy().catch(() => {});
+  const isStopped = () =>
+    settled || timedOut || cancelled || Boolean(options.signal?.aborted);
+
+  const destroyTaskSafely = (taskToDestroy?: PdfJsLoadingTaskLike | null) => {
+    const target = taskToDestroy ?? activeTask;
+    if (target === activeTask) {
+      activeTask = null;
+    }
+    if (target !== null) {
+      void target.destroy().catch(() => {});
     }
   };
 
@@ -140,6 +191,18 @@ export async function extractCvFromBytes(
     options.signal.addEventListener("abort", onAbort, { once: true });
   }
 
+  const abortRacePromise = new Promise<never>((_, reject) => {
+    if (options.signal !== undefined) {
+      options.signal.addEventListener(
+        "abort",
+        () => {
+          reject(new Error("CV_EXTRACTION_CANCELLED"));
+        },
+        { once: true },
+      );
+    }
+  });
+
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
       timedOut = true;
@@ -149,170 +212,248 @@ export async function extractCvFromBytes(
   });
 
   const runExtraction = async (): Promise<CvExtractionResult> => {
-    if (cancelled || options.signal?.aborted) {
-      return makeError("cancelled", fileName, "Lectura cancelada.");
-    }
-
-    const pdfjs = await loadPdfJs();
-
-    if (cancelled || options.signal?.aborted) {
-      return makeError("cancelled", fileName, "Lectura cancelada.");
-    }
-
-    // Pass a copy because PDF.js may transfer ownership of the underlying ArrayBuffer to its worker.
-    const task = pdfjs.getDocument({
-      data: bytes.slice(),
-      disableFontFace: true,
-      useSystemFonts: false,
-      useWorkerFetch: false,
-      useWasm: false,
-      enableXfa: false,
-      disableRange: true,
-      disableStream: true,
-      disableAutoFetch: true,
-      disableWorkerRendering: true,
-      stopAtErrors: true,
-      verbosity: 0,
-    });
-    loadingTask = task;
-
-    const doc = await task.promise;
-    const pageCount = doc.numPages;
-
-    if (cancelled || options.signal?.aborted) {
-      return makeError("cancelled", fileName, "Lectura cancelada.");
-    }
-
-    if (!isWithinCvPageLimit(pageCount)) {
-      return makeError(
-        "too_many_pages",
-        fileName,
-        `El PDF tiene ${pageCount} páginas y el límite provisional es de ${MAX_CV_PAGES} páginas.`,
-        { fileSizeBytes, pageCount },
-      );
-    }
-
-    const pages: ExtractedCvPage[] = [];
-    const warnings: string[] = [];
-    let multiColumnDetected = false;
-    let totalTextLength = 0;
-    let truncatedText = false;
-
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      if (cancelled || options.signal?.aborted) {
-        return makeError("cancelled", fileName, "Lectura cancelada.");
-      }
-      if (timedOut) {
+    let localTask: PdfJsLoadingTaskLike | null = null;
+    try {
+      if (isStopped()) {
         return makeError(
-          "timeout",
+          timedOut ? "timeout" : "cancelled",
           fileName,
-          "La lectura del PDF tardó demasiado y se detuvo.",
+          timedOut
+            ? "La lectura del PDF tardó demasiado y se detuvo."
+            : "Lectura cancelada.",
+        );
+      }
+
+      const pdfjs = await loader();
+
+      // Nunca iniciar una tarea después de vencido el plazo o cancelada la lectura
+      if (isStopped()) {
+        return makeError(
+          timedOut ? "timeout" : "cancelled",
+          fileName,
+          timedOut
+            ? "La lectura del PDF tardó demasiado y se detuvo."
+            : "Lectura cancelada.",
+        );
+      }
+
+      // Pass a copy because PDF.js may transfer ownership of the underlying ArrayBuffer to its worker.
+      const task = pdfjs.getDocument({
+        data: bytes.slice(),
+        disableFontFace: true,
+        useSystemFonts: false,
+        useWorkerFetch: false,
+        useWasm: false,
+        enableXfa: false,
+        disableRange: true,
+        disableStream: true,
+        disableAutoFetch: true,
+        disableWorkerRendering: true,
+        stopAtErrors: true,
+        verbosity: 0,
+      });
+      localTask = task;
+      activeTask = task;
+
+      if (isStopped()) {
+        destroyTaskSafely(localTask);
+        localTask = null;
+        return makeError(
+          timedOut ? "timeout" : "cancelled",
+          fileName,
+          timedOut
+            ? "La lectura del PDF tardó demasiado y se detuvo."
+            : "Lectura cancelada.",
+        );
+      }
+
+      const doc = await task.promise;
+      const pageCount = doc.numPages;
+
+      if (isStopped()) {
+        return makeError(
+          timedOut ? "timeout" : "cancelled",
+          fileName,
+          timedOut
+            ? "La lectura del PDF tardó demasiado y se detuvo."
+            : "Lectura cancelada.",
+        );
+      }
+
+      if (!isWithinCvPageLimit(pageCount)) {
+        return makeError(
+          "too_many_pages",
+          fileName,
+          `El PDF tiene ${pageCount} páginas y el límite provisional es de ${MAX_CV_PAGES} páginas.`,
           { fileSizeBytes, pageCount },
         );
       }
 
-      options.onProgress?.({ currentPage: pageNumber, totalPages: pageCount });
+      const pages: ExtractedCvPage[] = [];
+      const warnings: string[] = [];
+      let multiColumnDetected = false;
+      let totalTextLength = 0;
+      let truncatedText = false;
 
-      const page = await doc.getPage(pageNumber);
-      try {
-        const viewport = page.getViewport({ scale: 1 });
-        const content = await page.getTextContent();
-        const textItems: PdfTextItem[] = [];
+      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+        if (isStopped()) {
+          return makeError(
+            timedOut ? "timeout" : "cancelled",
+            fileName,
+            timedOut
+              ? "La lectura del PDF tardó demasiado y se detuvo."
+              : "Lectura cancelada.",
+            { fileSizeBytes, pageCount },
+          );
+        }
 
-        for (const rawItem of content.items) {
-          if (
-            typeof rawItem === "object" &&
-            rawItem !== null &&
-            "str" in rawItem &&
-            typeof rawItem.str === "string"
-          ) {
-            const transform = Array.isArray(rawItem.transform)
-              ? rawItem.transform
-              : [1, 0, 0, 1, 0, 0];
-            textItems.push({
-              str: rawItem.str,
-              x: typeof transform[4] === "number" ? transform[4] : 0,
-              y: typeof transform[5] === "number" ? transform[5] : 0,
-              width: typeof rawItem.width === "number" ? rawItem.width : 0,
-              height:
-                typeof rawItem.height === "number" && rawItem.height > 0
-                  ? rawItem.height
-                  : Math.abs(
-                      typeof transform[3] === "number" ? transform[3] : 11,
-                    ),
-              hasEOL: "hasEOL" in rawItem ? Boolean(rawItem.hasEOL) : false,
-            });
+        options.onProgress?.({ currentPage: pageNumber, totalPages: pageCount });
+
+        if (isStopped()) {
+          return makeError(
+            timedOut ? "timeout" : "cancelled",
+            fileName,
+            timedOut
+              ? "La lectura del PDF tardó demasiado y se detuvo."
+              : "Lectura cancelada.",
+            { fileSizeBytes, pageCount },
+          );
+        }
+
+        const page = await doc.getPage(pageNumber);
+        try {
+          if (isStopped()) {
+            return makeError(
+              timedOut ? "timeout" : "cancelled",
+              fileName,
+              timedOut
+                ? "La lectura del PDF tardó demasiado y se detuvo."
+                : "Lectura cancelada.",
+              { fileSizeBytes, pageCount },
+            );
           }
+
+          const viewport = page.getViewport({ scale: 1 });
+          const content = await page.getTextContent();
+          const textItems: PdfTextItem[] = [];
+
+          for (const rawItem of content.items) {
+            if (typeof rawItem === "object" && rawItem !== null) {
+              const itemRecord = rawItem as Record<string, unknown>;
+              if (typeof itemRecord.str !== "string") {
+                continue;
+              }
+              const transform = Array.isArray(itemRecord.transform)
+                ? itemRecord.transform
+                : [1, 0, 0, 1, 0, 0];
+              textItems.push({
+                str: itemRecord.str,
+                x: typeof transform[4] === "number" ? transform[4] : 0,
+                y: typeof transform[5] === "number" ? transform[5] : 0,
+                width:
+                  typeof itemRecord.width === "number" ? itemRecord.width : 0,
+                height:
+                  typeof itemRecord.height === "number" &&
+                  itemRecord.height > 0
+                    ? itemRecord.height
+                    : Math.abs(
+                        typeof transform[3] === "number" ? transform[3] : 11,
+                      ),
+                hasEOL: Boolean(itemRecord.hasEOL),
+              });
+            }
+          }
+
+          const ordered = reconstructPageReadingOrder(textItems, viewport.width);
+          if (ordered.columnsDetected === 2) {
+            multiColumnDetected = true;
+          }
+
+          const remaining = Math.max(0, MAX_CV_TEXT_LENGTH - totalTextLength);
+          const pageText =
+            ordered.text.length > remaining
+              ? ordered.text.slice(0, remaining)
+              : ordered.text;
+
+          if (ordered.text.length > remaining) {
+            truncatedText = true;
+          }
+
+          totalTextLength += pageText.length;
+          pages.push({
+            pageNumber,
+            text: pageText,
+          });
+        } finally {
+          page.cleanup();
         }
+      }
 
-        const ordered = reconstructPageReadingOrder(textItems, viewport.width);
-        if (ordered.columnsDetected === 2) {
-          multiColumnDetected = true;
-        }
+      if (!hasExtractableText(pages)) {
+        return makeError(
+          "no_extractable_text",
+          fileName,
+          "No encontramos texto seleccionable en este PDF. Si es un escaneo o imagen, no aplicamos OCR en esta versión.",
+          { fileSizeBytes, pageCount },
+        );
+      }
 
-        const remaining = Math.max(0, MAX_CV_TEXT_LENGTH - totalTextLength);
-        const pageText =
-          ordered.text.length > remaining
-            ? ordered.text.slice(0, remaining)
-            : ordered.text;
+      if (multiColumnDetected) {
+        warnings.push(
+          "Detectamos varias columnas; revisa el orden del texto antes de continuar.",
+        );
+      }
+      if (truncatedText) {
+        warnings.push(
+          "El texto extraído era muy largo y se recortó al máximo editable.",
+        );
+      }
 
-        if (ordered.text.length > remaining) {
-          truncatedText = true;
-        }
+      const fullText = pages
+        .filter((page) => page.text.trim().length > 0)
+        .map((page) => page.text)
+        .join("\n\n");
 
-        totalTextLength += pageText.length;
-        pages.push({
-          pageNumber,
-          text: pageText,
-        });
-      } finally {
-        page.cleanup();
+      return {
+        ok: true,
+        fileName,
+        fileSizeBytes,
+        pageCount,
+        pages,
+        text: fullText,
+        warnings,
+      };
+    } finally {
+      if (localTask !== null) {
+        destroyTaskSafely(localTask);
+        localTask = null;
       }
     }
-
-    if (!hasExtractableText(pages)) {
-      return makeError(
-        "no_extractable_text",
-        fileName,
-        "No encontramos texto seleccionable en este PDF. Si es un escaneo o imagen, no aplicamos OCR en esta versión.",
-        { fileSizeBytes, pageCount },
-      );
-    }
-
-    if (multiColumnDetected) {
-      warnings.push(
-        "Detectamos varias columnas; revisa el orden del texto antes de continuar.",
-      );
-    }
-    if (truncatedText) {
-      warnings.push(
-        "El texto extraído era muy largo y se recortó al máximo editable.",
-      );
-    }
-
-    const fullText = pages
-      .filter((page) => page.text.trim().length > 0)
-      .map((page) => page.text)
-      .join("\n\n");
-
-    return {
-      ok: true,
-      fileName,
-      fileSizeBytes,
-      pageCount,
-      pages,
-      text: fullText,
-      warnings,
-    };
   };
 
+  const extractionPromise = runExtraction();
+  // Evita rechazos no manejados si Promise.race ya terminó por timeout o cancelación
+  extractionPromise.catch(() => {});
+
   try {
-    return await Promise.race([runExtraction(), timeoutPromise]);
+    return await Promise.race([
+      extractionPromise,
+      timeoutPromise,
+      abortRacePromise,
+    ]);
   } catch (error) {
-    if (cancelled || options.signal?.aborted || isAbortError(error)) {
+    if (
+      cancelled ||
+      options.signal?.aborted ||
+      isAbortError(error) ||
+      (error instanceof Error && error.message === "CV_EXTRACTION_CANCELLED")
+    ) {
       return makeError("cancelled", fileName, "Lectura cancelada.");
     }
-    if (timedOut || (error instanceof Error && error.message === "CV_EXTRACTION_TIMEOUT")) {
+    if (
+      timedOut ||
+      (error instanceof Error && error.message === "CV_EXTRACTION_TIMEOUT")
+    ) {
       return makeError(
         "timeout",
         fileName,
@@ -328,6 +469,14 @@ export async function extractCvFromBytes(
         { fileSizeBytes },
       );
     }
+    if (isWorkerLoadError(error)) {
+      return makeError(
+        "worker_load_failed",
+        fileName,
+        "No pudimos cargar el lector de PDF (la aplicación pudo haberse actualizado). Recarga la página e inténtalo de nuevo.",
+        { fileSizeBytes },
+      );
+    }
     return makeError(
       "corrupted",
       fileName,
@@ -335,6 +484,7 @@ export async function extractCvFromBytes(
       { fileSizeBytes },
     );
   } finally {
+    settled = true;
     if (timeoutId !== null) {
       clearTimeout(timeoutId);
     }
@@ -347,7 +497,7 @@ export async function extractCvFromBytes(
 
 export async function extractCv(
   file: File,
-  options: ExtractCvOptions = {},
+  options: ExtractCvInternalOptions = {},
 ): Promise<CvExtractionResult> {
   const fileName = sanitizeDisplayFileName(file.name);
 
@@ -355,7 +505,6 @@ export async function extractCv(
     return makeError("cancelled", fileName, "Lectura cancelada.");
   }
 
-  // Comprueba tamaño antes de leer el archivo entero en memoria
   if (file.size === 0) {
     return makeError(
       "corrupted",

@@ -205,10 +205,13 @@ export interface GuestPracticeState {
   readonly personRole: string;
   readonly targetRole: string;
   readonly vacancyText: string;
+  readonly vacancyEditedByUser: boolean;
   readonly cvFileName: string;
   readonly cvExcerpt: string;
   readonly cvPages: readonly CvPageText[];
+  readonly cvTextChangedSinceProposal: boolean;
   readonly omittedContacts: readonly OmittedContactItem[];
+  readonly overflowFacts: readonly PracticeFact[];
   readonly guidedAnswers: readonly [string, string, string];
   readonly facts: readonly PracticeFact[];
   readonly ambiguousDecision: AmbiguousDecision;
@@ -286,6 +289,8 @@ export type GuestAction =
       readonly text: string;
       readonly confirmImmediately?: boolean;
     }
+  | { readonly type: "PROMOTE_OVERFLOW_FACT"; readonly factId: string }
+  | { readonly type: "PROMOTE_ALL_OVERFLOW_FACTS" }
   | {
       readonly type: "EDIT_FACT";
       readonly factId: string;

@@ -794,7 +794,7 @@ test("3. une viñetas multilínea en PDF real de LibreOffice aunque sigan con ma
   );
   assert.equal(
     texts.some(
-      (t) => t.includes("Nube Sur") && t.includes("Automaticé"),
+      (t) => t.includes("Nube Ejemplo S.A.") && t.includes("Automaticé"),
     ),
     false,
   );
@@ -877,5 +877,466 @@ test("5. detecta correo partido por espacio, etiqueta Contact al inicio y conser
   );
   assert.ok(
     proposal.omittedContacts.some((c) => c.text.includes("github.com/omar-ejemplo")),
+  );
+});
+
+test("sol-1: dos columnas conserva todo elemento de texto incluso alineado con un encabezado ancho", () => {
+  const layouts: readonly {
+    readonly name: string;
+    readonly items: readonly PdfTextItem[];
+  }[] = [
+    {
+      name: "barra lateral alineada con encabezado ancho",
+      items: [
+        { str: "Perfil profesional y experiencia en infraestructura cloud", x: 180, y: 760, width: 340, height: 14 },
+        { str: "Inglés avanzado", x: 36, y: 760, width: 110, height: 11 },
+        { str: "Idiomas y herramientas", x: 36, y: 730, width: 130, height: 11 },
+        { str: "PostgreSQL y Terraform", x: 36, y: 710, width: 135, height: 11 },
+        { str: "Automaticé despliegues de servicios críticos.", x: 250, y: 730, width: 260, height: 11 },
+        { str: "Reduje tiempos de recuperación ante incidentes.", x: 250, y: 710, width: 270, height: 11 },
+      ],
+    },
+    {
+      name: "múltiples encabezados anchos con elementos a la misma altura",
+      items: [
+        { str: "Encabezado superior ancho de dos columnas", x: 120, y: 790, width: 360, height: 14 },
+        { str: "Nota lateral superior", x: 30, y: 790, width: 80, height: 11 },
+        { str: "Columna izquierda bloque uno", x: 30, y: 740, width: 160, height: 11 },
+        { str: "Columna izquierda bloque dos", x: 30, y: 720, width: 160, height: 11 },
+        { str: "Columna derecha bloque uno", x: 260, y: 740, width: 220, height: 11 },
+        { str: "Columna derecha bloque dos", x: 260, y: 720, width: 220, height: 11 },
+        { str: "Separador ancho intermedio del documento", x: 140, y: 680, width: 340, height: 13 },
+        { str: "Certificación AWS lateral", x: 30, y: 680, width: 95, height: 11 },
+        { str: "Proyecto final izquierda", x: 30, y: 640, width: 160, height: 11 },
+        { str: "Proyecto final derecha", x: 260, y: 640, width: 220, height: 11 },
+      ],
+    },
+    {
+      name: "una columna simple",
+      items: [
+        { str: "Resumen técnico principal", x: 50, y: 760, width: 220, height: 13 },
+        { str: "Desarrollé APIs en Go y TypeScript.", x: 50, y: 730, width: 240, height: 11 },
+      ],
+    },
+  ];
+
+  for (const layout of layouts) {
+    const ordered = reconstructPageReadingOrder(layout.items, 595);
+    for (const item of layout.items) {
+      assert.equal(
+        ordered.text.includes(item.str),
+        true,
+        `Layout «${layout.name}» perdió el texto «${item.str}»`,
+      );
+    }
+  }
+});
+
+test("sol-2: tras plazo vencido no inicia ninguna tarea de pdf.js y toda tarea iniciada se destruye", async () => {
+  const validHeader = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a]);
+
+  // Caso A: la importación de pdf.js termina DESPUÉS del plazo -> getDocument jamás se invoca
+  let getDocumentCalls = 0;
+  let resolveSlowLoader: ((mod: { getDocument: () => never }) => void) | null = null;
+  const slowLoaderPromise = new Promise<{ getDocument: () => never }>((resolve) => {
+    resolveSlowLoader = resolve;
+  });
+
+  const timedOutBeforeLoad = await extractCvFromBytes(validHeader, "lento.pdf", {
+    timeoutMs: 15,
+    loadPdfJs: () => slowLoaderPromise,
+  });
+  assert.equal(timedOutBeforeLoad.ok, false);
+  if (!timedOutBeforeLoad.ok) {
+    assert.equal(timedOutBeforeLoad.error.code, "timeout");
+  }
+
+  // Ahora resolvemos el loader tarde y comprobamos que no arranca ninguna tarea
+  resolveSlowLoader!({
+    getDocument() {
+      getDocumentCalls += 1;
+      throw new Error("No debía iniciarse getDocument tras el timeout");
+    },
+  });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(getDocumentCalls, 0);
+
+  // Caso B: getDocument ya inició cuando vence el plazo -> destroy() se invoca siempre
+  let destroyCalls = 0;
+  const timedOutAfterStart = await extractCvFromBytes(validHeader, "colgado.pdf", {
+    timeoutMs: 15,
+    loadPdfJs: async () => ({
+      getDocument() {
+        return {
+          promise: new Promise(() => {
+            // Nunca resuelve
+          }),
+          async destroy() {
+            destroyCalls += 1;
+          },
+        };
+      },
+    }),
+  });
+  assert.equal(timedOutAfterStart.ok, false);
+  if (!timedOutAfterStart.ok) {
+    assert.equal(timedOutAfterStart.error.code, "timeout");
+  }
+  assert.ok(destroyCalls >= 1, "Toda tarea iniciada debe destruirse al vencer el plazo");
+});
+
+test("sol-3: editar el texto del CV persiste cvTextChangedSinceProposal al recargar hasta reproponer hechos", () => {
+  const storage = createMemoryStorage();
+  let state = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv.pdf",
+    pages: [{ pageNumber: 1, text: "Diseñé el servicio inicial de reportes en Node.js." }],
+  }).state;
+  assert.equal(state.cvTextChangedSinceProposal, false);
+
+  state = transitionGuestState(state, {
+    type: "UPDATE_CV_PAGE_TEXT",
+    pageNumber: 1,
+    text: "Construí la plataforma de facturación distribuida en Go.",
+  }).state;
+  assert.equal(state.cvTextChangedSinceProposal, true);
+
+  // Simular recarga completa desde localStorage
+  assert.equal(saveGuestState(storage, state), true);
+  const reloaded = loadGuestState(storage);
+  assert.equal(reloaded.status, "ok");
+  assert.equal(reloaded.state.cvTextChangedSinceProposal, true);
+
+  // Reproponer actualiza hechos al texto editado y limpia la bandera
+  const reproposed = transitionGuestState(reloaded.state, {
+    type: "PROPOSE_FACTS_FROM_CV",
+  });
+  assert.equal(reproposed.valid, true);
+  assert.equal(reproposed.state.cvTextChangedSinceProposal, false);
+  assert.equal(
+    reproposed.state.facts[0]?.text,
+    "Construí la plataforma de facturación distribuida en Go.",
+  );
+});
+
+test("sol-4: quitar contacto entre separadores produce hechos literales separados sin unir experiencias", () => {
+  const line =
+    "Diseñé pruebas de pagos | contacto@example.org | Automaticé verificaciones de calidad";
+  const stripped = stripContactFragments(line);
+  assert.deepEqual(stripped.keptFragments, [
+    "Diseñé pruebas de pagos",
+    "Automaticé verificaciones de calidad",
+  ]);
+  assert.deepEqual(stripped.omittedFragments, ["contacto@example.org"]);
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    [{ pageNumber: 1, text: line }],
+    "qa-cv.pdf",
+  );
+  assert.deepEqual(
+    proposal.facts.map((f) => f.text),
+    ["Diseñé pruebas de pagos", "Automaticé verificaciones de calidad"],
+  );
+  assert.equal(
+    proposal.facts.some(
+      (f) => f.text.includes("Diseñé pruebas") && f.text.includes("Automaticé verificaciones"),
+    ),
+    false,
+  );
+});
+
+test("sol-5: editar o añadir un hecho con colaboración exige aclarar atribución antes de confirmar", () => {
+  const state = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv.pdf",
+    pages: [{ pageNumber: 1, text: "Diseñé pruebas automáticas de extremo a extremo." }],
+  }).state;
+
+  const fact = state.facts[0]!;
+  assert.equal(fact.ambiguous, false);
+
+  // Editar el hecho pendiente para introducir colaboración
+  const edited = transitionGuestState(state, {
+    type: "EDIT_FACT",
+    factId: fact.id,
+    text: "Colaboré con el equipo para diseñar pruebas",
+  });
+  assert.equal(edited.valid, true);
+  const updatedFact = edited.state.facts.find((f) => f.id === fact.id)!;
+  assert.equal(updatedFact.ambiguous, true);
+  assert.equal(updatedFact.status, "pendiente");
+  assert.equal(updatedFact.attribution, "pendiente");
+
+  // No se puede confirmar sin decidir yo / equipo
+  const blockedConfirm = transitionGuestState(edited.state, {
+    type: "CONFIRM_FACT",
+    factId: fact.id,
+  });
+  assert.equal(blockedConfirm.valid, false);
+  assert.equal(blockedConfirm.reason, "fact_requires_attribution");
+
+  // Añadir manualmente un hecho con colaboración también queda pendiente y ambiguo
+  const added = transitionGuestState(edited.state, {
+    type: "ADD_CUSTOM_FACT",
+    text: "Participación en el rediseño de la API de inventario.",
+    confirmImmediately: true,
+  });
+  assert.equal(added.valid, true);
+  const addedFact = added.state.facts.at(-1)!;
+  assert.equal(addedFact.ambiguous, true);
+  assert.equal(addedFact.status, "pendiente");
+  assert.equal(addedFact.attribution, "pendiente");
+});
+
+test("sol-6: más de 25 hechos recorre todo el documento, conserva contactos posteriores y expone excedentes", () => {
+  const page1Lines = Array.from(
+    { length: 26 },
+    (_, i) => `Automaticé el flujo técnico número ${i + 1} con pruebas reproducibles.`,
+  ).join("\n");
+  const page2Lines = [
+    "Optimicé las consultas de facturación en PostgreSQL para el cierre mensual.",
+    "Diseñé paneles de latencia por servicio con alertas tempranas.",
+    "contacto-pagina2@ejemplo.invalid",
+  ].join("\n");
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    [
+      { pageNumber: 1, text: page1Lines },
+      { pageNumber: 2, text: page2Lines },
+    ],
+    "cv-extenso.pdf",
+  );
+
+  assert.equal(proposal.facts.length, 25);
+  assert.equal(proposal.overflowFacts.length, 3);
+  assert.equal(proposal.overflowFacts[1]?.sourcePage, 2);
+  assert.ok(
+    proposal.omittedContacts.some(
+      (c) =>
+        c.text === "contacto-pagina2@ejemplo.invalid" && c.sourcePage === 2,
+    ),
+    "Los contactos posteriores al hecho 25 deben seguir reportándose como omitidos",
+  );
+
+  // En el estado de práctica se guardan los excedentes y se pueden promover a pendientes
+  const loaded = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "cv-extenso.pdf",
+    pages: [
+      { pageNumber: 1, text: page1Lines },
+      { pageNumber: 2, text: page2Lines },
+    ],
+  });
+  assert.equal(loaded.valid, true);
+  assert.equal(loaded.state.facts.length, 25);
+  assert.equal(loaded.state.overflowFacts.length, 3);
+
+  const overflowId = loaded.state.overflowFacts[0]!.id;
+  const promoted = transitionGuestState(loaded.state, {
+    type: "PROMOTE_OVERFLOW_FACT",
+    factId: overflowId,
+  });
+  assert.equal(promoted.valid, true);
+  assert.equal(promoted.state.facts.length, 26);
+  assert.equal(promoted.state.overflowFacts.length, 2);
+  assert.equal(promoted.state.facts.at(-1)?.status, "pendiente");
+});
+
+test("sol-7: con Daniela activa, escribir puesto propio se conserva al pasar a PDF o Sin CV sin heredar el de Daniela", () => {
+  // Caso A: sin editar puesto, al pasar de Daniela a PDF propio NO se hereda "Backend Engineer, remoto"
+  const danielaUntouched = createInitialGuestState();
+  const toOwnPdf = transitionGuestState(danielaUntouched, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "mio.pdf",
+    pages: [{ pageNumber: 1, text: "Automaticé pruebas de integración en Python desde 2023." }],
+  });
+  assert.equal(toOwnPdf.valid, true);
+  assert.equal(toOwnPdf.state.targetRole, "");
+  assert.equal(toOwnPdf.state.vacancyText, "");
+
+  // Caso B: con Daniela activa, la persona escribe su puesto y sube PDF propio -> se conserva
+  const danielaWithUserVacancy = transitionGuestState(danielaUntouched, {
+    type: "UPDATE_VACANCY",
+    vacancyText: "Staff QA Automation Engineer (Remoto)",
+  }).state;
+  const pdfKeepingVacancy = transitionGuestState(danielaWithUserVacancy, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "mio.pdf",
+    pages: [{ pageNumber: 1, text: "Automaticé pruebas de integración en Python desde 2023." }],
+  });
+  assert.equal(pdfKeepingVacancy.valid, true);
+  assert.equal(
+    pdfKeepingVacancy.state.targetRole,
+    "Staff QA Automation Engineer (Remoto)",
+  );
+  assert.equal(
+    pdfKeepingVacancy.state.vacancyText,
+    "Staff QA Automation Engineer (Remoto)",
+  );
+
+  // Caso C: con Daniela activa, la persona escribe su puesto y sigue en Sin CV -> también se conserva
+  const danielaToNoCv = transitionGuestState(danielaWithUserVacancy, {
+    type: "UPDATE_GUIDED_ANSWER",
+    index: 0,
+    text: "Trabajo como ingeniero de confiabilidad desde 2022.",
+  }).state;
+  const submittedNoCv = transitionGuestState(danielaToNoCv, {
+    type: "SUBMIT_GUIDED_ANSWERS",
+  });
+  assert.equal(submittedNoCv.valid, true);
+  assert.equal(
+    submittedNoCv.state.targetRole,
+    "Staff QA Automation Engineer (Remoto)",
+  );
+  assert.equal(
+    submittedNoCv.state.vacancyText,
+    "Staff QA Automation Engineer (Remoto)",
+  );
+});
+
+test("sol-8: reemplazar preparación exige confirmación contra el estado guardado actual", () => {
+  // Simula que otra pestaña guardó una preparación mientras esta pestaña leía un archivo
+  const otherTabSaved = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "otra-pestana.pdf",
+    pages: [{ pageNumber: 1, text: "Diseñé servicios en Rust para procesamiento de eventos." }],
+  }).state;
+
+  // Intentar cargar otro archivo sin confirmación explícita debe bloquearse y conservar el trabajo
+  const blocked = transitionGuestState(otherTabSaved, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "reemplazo.pdf",
+    pages: [{ pageNumber: 1, text: "Migré aplicaciones móviles a React Native." }],
+    confirmReplaceWork: false,
+  });
+  assert.equal(blocked.valid, false);
+  assert.equal(blocked.reason, "active_work_exists");
+  assert.equal(blocked.state.cvFileName, "otra-pestana.pdf");
+});
+
+test("sol-9: /api/pdf-worker responde 404 sin caché ante versión distinta y el adaptador devuelve worker_load_failed", async () => {
+  const { GET } = await import("../src/app/api/pdf-worker/route.ts");
+  const pkg = JSON.parse(
+    readFileSync(resolve(process.cwd(), "node_modules/pdfjs-dist/package.json"), "utf8"),
+  ) as { version: string };
+
+  const makeNextReq = (urlStr: string) =>
+    ({
+      nextUrl: new URL(urlStr),
+      headers: new Headers(),
+    }) as Parameters<typeof GET>[0];
+
+  const wrongVersionRes = await GET(
+    makeNextReq("http://localhost:3000/api/pdf-worker?v=0.0.1-stale"),
+  );
+  assert.equal(wrongVersionRes.status, 404);
+  assert.equal(wrongVersionRes.headers.get("cache-control"), "no-store");
+
+  const exactVersionRes = await GET(
+    makeNextReq(`http://localhost:3000/api/pdf-worker?v=${pkg.version}`),
+  );
+  assert.equal(exactVersionRes.status, 200);
+  assert.equal(
+    exactVersionRes.headers.get("cache-control"),
+    "public, max-age=31536000, immutable",
+  );
+
+  const unversionedRes = await GET(
+    makeNextReq("http://localhost:3000/api/pdf-worker"),
+  );
+  assert.equal(unversionedRes.status, 200);
+  assert.equal(
+    unversionedRes.headers.get("cache-control"),
+    "public, max-age=0, must-revalidate",
+  );
+
+  // El adaptador distingue fallo de carga del worker frente a PDF dañado
+  const validHeader = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a]);
+  const workerErrRes = await extractCvFromBytes(validHeader, "valido.pdf", {
+    loadPdfJs: async () => ({
+      getDocument() {
+        return {
+          promise: Promise.reject(
+            new Error(
+              'Setting up fake worker failed: "Failed to fetch dynamically imported module: /api/pdf-worker?v=old"',
+            ),
+          ),
+          async destroy() {},
+        };
+      },
+    }),
+  });
+  assert.equal(workerErrRes.ok, false);
+  if (!workerErrRes.ok) {
+    assert.equal(workerErrRes.error.code, "worker_load_failed");
+  }
+});
+
+test("sol-10: cancelar durante la lectura en curso detiene páginas siguientes y destruye la tarea", async () => {
+  const bytes = loadFixtureBytes("cv-una-columna.pdf");
+  const controller = new AbortController();
+  const visitedPages: number[] = [];
+
+  const inFlightCancel = await extractCvFromBytes(bytes, "cv-una-columna.pdf", {
+    signal: controller.signal,
+    onProgress: ({ currentPage }) => {
+      visitedPages.push(currentPage);
+      if (currentPage === 1) {
+        controller.abort();
+      }
+    },
+  });
+
+  assert.equal(inFlightCancel.ok, false);
+  if (!inFlightCancel.ok) {
+    assert.equal(inFlightCancel.error.code, "cancelled");
+  }
+  assert.deepEqual(visitedPages, [1]);
+
+  // También verifica que una tarea pendiente en curso se destruye al abortar
+  let destroyCalls = 0;
+  const controller2 = new AbortController();
+  const validHeader = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a]);
+  const pendingCancelPromise = extractCvFromBytes(validHeader, "en-curso.pdf", {
+    signal: controller2.signal,
+    loadPdfJs: async () => ({
+      getDocument() {
+        setTimeout(() => controller2.abort(), 10);
+        return {
+          promise: new Promise(() => {}),
+          async destroy() {
+            destroyCalls += 1;
+          },
+        };
+      },
+    }),
+  });
+  const pendingRes = await pendingCancelPromise;
+  assert.equal(pendingRes.ok, false);
+  if (!pendingRes.ok) {
+    assert.equal(pendingRes.error.code, "cancelled");
+  }
+  assert.ok(destroyCalls >= 1);
+});
+
+test("sol-11: puesto de dos líneas en LibreOffice con paréntesis abierto o guion final no se corta", async () => {
+  const bytes = loadFixtureBytes("cv-vinetas-multilinea.pdf");
+  const result = await extractCvFromBytes(bytes, "cv-vinetas-multilinea.pdf");
+  assert.equal(result.ok, true);
+  if (!result.ok) {
+    return;
+  }
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    result.pages,
+    result.fileName,
+  );
+  assert.ok(
+    proposal.facts.some(
+      (f) =>
+        f.text ===
+        "Nube Ejemplo S.A. — Ingeniera de plataforma en infraestructura (2021 – actualidad)",
+    ),
+    `El puesto de dos líneas no debe cortarse en «(2021 –». Recibido:\n${proposal.facts.map((f) => f.text).join("\n")}`,
   );
 });

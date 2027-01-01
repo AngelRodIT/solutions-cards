@@ -191,6 +191,9 @@ function splitLongFragmentLiterally(fragment: string): string[] {
   return chunks;
 }
 
+const ACTION_START_RE =
+  /^(?:disen[eé]|automatice|automatic[eé]|migre|migr[eé]|cree|cre[eé]|construi|constru[ií]|implemente|implement[eé]|desarrolle|desarroll[eé]|lidere|lider[eé]|coordine|coordin[eé]|reduje|optimice|optimic[eé]|orqueste|orquest[eé]|documente|document[eé]|integre|integr[eé]|procese|proces[eé]|participe|particip[eé]|colabore|colabor[eé]|apoye|apoy[eé]|contribui|contribu[ií]|trabajo|trabaj[eé]|built|designed|automated|migrated|created|implemented|developed|led|reduced|optimized|managed|worked|contributed|helped)\b/i;
+
 function looksLikeHeaderOnlyNameOrRole(
   line: string,
   lineIndexInFirstPage: number,
@@ -198,10 +201,14 @@ function looksLikeHeaderOnlyNameOrRole(
   if (lineIndexInFirstPage > 2) {
     return false;
   }
-  const words = line.split(/\s+/);
+  const normalized = stripAccents(line).trim();
+  if (ACTION_START_RE.test(normalized)) {
+    return false;
+  }
+  const words = line.split(/\s+/).filter(Boolean);
   if (
-    words.length <= 4 &&
-    line.length <= 42 &&
+    words.length <= 3 &&
+    line.length <= 36 &&
     !/[.!?]/.test(line) &&
     !/\d/.test(line)
   ) {
@@ -250,6 +257,7 @@ export function proposeFactsFromCvPagesWithMeta(
   const seenFacts = new Set<string>();
   const seenContacts = new Set<string>();
   const proposed: ProposedCvFact[] = [];
+  const overflowFacts: ProposedCvFact[] = [];
   const omittedContacts: OmittedContactFragment[] = [];
 
   for (const page of pages) {
@@ -281,44 +289,45 @@ export function proposeFactsFromCvPagesWithMeta(
         }
       }
 
-      if (stripped.keptText.length === 0) {
-        continue;
-      }
-
-      if (!isCandidateFactFragment(stripped.keptText, page.pageNumber, lineIdx)) {
-        continue;
-      }
-
-      const literalChunks = splitLongFragmentLiterally(stripped.keptText);
-      for (const chunk of literalChunks) {
-        if (chunk.length < 18) {
+      for (const keptFragment of stripped.keptFragments) {
+        if (!isCandidateFactFragment(keptFragment, page.pageNumber, lineIdx)) {
           continue;
         }
-        const dedupeKey = stripAccents(chunk).toLowerCase();
-        if (seenFacts.has(dedupeKey)) {
-          continue;
-        }
-        seenFacts.add(dedupeKey);
 
-        const collaborationCue = detectCollaborationCue(chunk);
-        proposed.push({
-          id: `cv-p${page.pageNumber}-${proposed.length + 1}`,
-          text: chunk,
-          sourceRef,
-          sourcePage: page.pageNumber,
-          sourceExcerpt: chunk,
-          ambiguous: collaborationCue !== undefined,
-          collaborationCue,
-        });
+        const literalChunks = splitLongFragmentLiterally(keptFragment);
+        for (const chunk of literalChunks) {
+          if (chunk.length < 18) {
+            continue;
+          }
+          const dedupeKey = stripAccents(chunk).toLowerCase();
+          if (seenFacts.has(dedupeKey)) {
+            continue;
+          }
+          seenFacts.add(dedupeKey);
 
-        if (proposed.length >= MAX_PROPOSED_FACTS) {
-          return { facts: proposed, omittedContacts };
+          const collaborationCue = detectCollaborationCue(chunk);
+          const totalIndex = proposed.length + overflowFacts.length + 1;
+          const item: ProposedCvFact = {
+            id: `cv-p${page.pageNumber}-${totalIndex}`,
+            text: chunk,
+            sourceRef,
+            sourcePage: page.pageNumber,
+            sourceExcerpt: chunk,
+            ambiguous: collaborationCue !== undefined,
+            collaborationCue,
+          };
+
+          if (proposed.length < MAX_PROPOSED_FACTS) {
+            proposed.push(item);
+          } else {
+            overflowFacts.push(item);
+          }
         }
       }
     }
   }
 
-  return { facts: proposed, omittedContacts };
+  return { facts: proposed, overflowFacts, omittedContacts };
 }
 
 export function proposeFactsFromCvPages(
@@ -330,7 +339,7 @@ export function proposeFactsFromCvPages(
 
 /**
  * Convierte las respuestas literales en español de «Sin CV» en hechos propuestos pendientes,
- * retirando solo frases/segmentos de contacto y conservando el resto literal.
+ * retirando solo frases/segmentos de contacto y conservando cada parte restante literal.
  */
 export function proposeFactsFromGuidedAnswersWithMeta(
   answers: readonly [string, string, string],
@@ -338,6 +347,7 @@ export function proposeFactsFromGuidedAnswersWithMeta(
   const seenFacts = new Set<string>();
   const seenContacts = new Set<string>();
   const proposed: ProposedCvFact[] = [];
+  const overflowFacts: ProposedCvFact[] = [];
   const omittedContacts: OmittedContactFragment[] = [];
 
   for (let i = 0; i < answers.length; i += 1) {
@@ -365,32 +375,37 @@ export function proposeFactsFromGuidedAnswersWithMeta(
         }
       }
 
-      if (stripped.keptText.length === 0) {
-        continue;
-      }
+      for (const keptFragment of stripped.keptFragments) {
+        const chunks = splitLongFragmentLiterally(keptFragment);
+        for (const chunk of chunks) {
+          const dedupeKey = stripAccents(chunk).toLowerCase();
+          if (seenFacts.has(dedupeKey)) {
+            continue;
+          }
+          seenFacts.add(dedupeKey);
 
-      const chunks = splitLongFragmentLiterally(stripped.keptText);
-      for (const chunk of chunks) {
-        const dedupeKey = stripAccents(chunk).toLowerCase();
-        if (seenFacts.has(dedupeKey)) {
-          continue;
+          const collaborationCue = detectCollaborationCue(chunk);
+          const totalIndex = proposed.length + overflowFacts.length + 1;
+          const item: ProposedCvFact = {
+            id: `guided-q${i + 1}-${totalIndex}`,
+            text: chunk,
+            sourceRef,
+            sourceExcerpt: chunk,
+            ambiguous: collaborationCue !== undefined,
+            collaborationCue,
+          };
+
+          if (proposed.length < MAX_PROPOSED_FACTS) {
+            proposed.push(item);
+          } else {
+            overflowFacts.push(item);
+          }
         }
-        seenFacts.add(dedupeKey);
-
-        const collaborationCue = detectCollaborationCue(chunk);
-        proposed.push({
-          id: `guided-q${i + 1}-${proposed.length + 1}`,
-          text: chunk,
-          sourceRef,
-          sourceExcerpt: chunk,
-          ambiguous: collaborationCue !== undefined,
-          collaborationCue,
-        });
       }
     }
   }
 
-  return { facts: proposed, omittedContacts };
+  return { facts: proposed, overflowFacts, omittedContacts };
 }
 
 export function proposeFactsFromGuidedAnswers(

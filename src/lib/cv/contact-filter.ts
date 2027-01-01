@@ -125,21 +125,30 @@ export function isContactInfoLine(line: string): boolean {
 }
 
 export interface ContactStripResult {
+  readonly keptFragments: readonly string[];
   readonly keptText: string;
   readonly omittedFragments: readonly string[];
 }
 
 /**
  * Elimina únicamente las frases o segmentos que contienen datos de contacto,
- * conservando literal el resto del texto y reportando qué fragmentos se omitieron.
+ * devolviendo cada fragmento restante por separado (sin fusionar partes separadas
+ * por un contacto eliminado) y reportando los fragmentos omitidos.
  */
 export function stripContactFragments(text: string): ContactStripResult {
   const trimmed = text.trim();
-  if (trimmed.length === 0 || !isContactInfoLine(trimmed)) {
-    return { keptText: trimmed, omittedFragments: [] };
+  if (trimmed.length === 0) {
+    return { keptFragments: [], keptText: "", omittedFragments: [] };
+  }
+  if (!isContactInfoLine(trimmed)) {
+    return {
+      keptFragments: [trimmed],
+      keptText: trimmed,
+      omittedFragments: [],
+    };
   }
 
-  const keptParts: string[] = [];
+  const keptFragments: string[] = [];
   const omittedFragments: string[] = [];
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
@@ -150,11 +159,11 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   for (const sentence of sentences) {
     if (!isContactInfoLine(sentence)) {
-      keptParts.push(sentence);
+      keptFragments.push(sentence);
       continue;
     }
 
-    // 2. Si la frase tiene separadores de cabecera (|, ·, •), separar por segmento
+    // 2. Si la frase tiene separadores de cabecera (|, ·, •), separar por segmento literal
     if (/[|·•]/.test(sentence)) {
       const segments = sentence
         .split(/\s*[|·•]\s*/)
@@ -165,7 +174,7 @@ export function stripContactFragments(text: string): ContactStripResult {
         if (isContactInfoLine(seg)) {
           omittedFragments.push(seg);
         } else {
-          keptParts.push(seg);
+          keptFragments.push(seg);
         }
       }
       continue;
@@ -175,7 +184,8 @@ export function stripContactFragments(text: string): ContactStripResult {
   }
 
   return {
-    keptText: keptParts.join(" ").trim(),
+    keptFragments,
+    keptText: keptFragments.join(" ").trim(),
     omittedFragments,
   };
 }
