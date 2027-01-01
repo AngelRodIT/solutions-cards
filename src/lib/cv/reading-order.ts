@@ -1,3 +1,4 @@
+import { isContactInfoLine } from "./contact-filter.ts";
 import type { PdfTextItem } from "./types.ts";
 
 interface PositionedItem {
@@ -12,14 +13,74 @@ interface VisualLine {
   readonly y: number;
   readonly x0: number;
   readonly x1: number;
+  readonly textStartX: number;
   readonly height: number;
   readonly text: string;
+  readonly startsWithBullet: boolean;
 }
 
+const STANDALONE_BULLET_GLYPH_RE = /^[•●◦▪▫▸▹►‣⁃\-–—*]$/;
 const BULLET_START_RE = /^([•●◦▪▫▸▹►‣⁃\-–—*]|\d+[.)])\s+/;
 const TERMINAL_PUNCT_RE = /[.!?:;…]$/;
 const CONTINUATION_END_WORD_RE =
   /\b(de|del|la|el|los|las|un|una|en|con|para|por|y|e|o|u|a|al|que|como|sobre|desde|hasta|entre|sin|hacia|segun|según|the|a|an|of|to|for|with|in|on|at|by|from|and|or|as|into|across|using)$/i;
+
+const HEADING_KEYWORD_SET = new Set([
+  "experiencia",
+  "experiencia profesional",
+  "experiencia laboral",
+  "work experience",
+  "experience",
+  "professional experience",
+  "proyectos",
+  "proyectos recientes",
+  "proyectos destacados",
+  "projects",
+  "recent projects",
+  "habilidades",
+  "habilidades tecnicas",
+  "skills",
+  "technical skills",
+  "tecnologias",
+  "educacion",
+  "formacion",
+  "formacion academica",
+  "education",
+  "perfil",
+  "perfil profesional",
+  "resumen",
+  "resumen profesional",
+  "summary",
+  "profile",
+  "about",
+  "contacto",
+  "contact",
+  "datos de contacto",
+  "idiomas",
+  "languages",
+  "certificaciones",
+  "certifications",
+  "logros",
+  "achievements",
+]);
+
+const ROLE_OR_DATE_HEADER_RE =
+  /(?:\s[|·•–—]\s|\b(?:19|20)\d{2}\s*[-–—]\s*(?:(?:19|20)\d{2}|actualidad|presente|present|current)\b)/i;
+
+const URL_OR_IDENTIFIER_TOKEN_RE =
+  /(?:https?:\/\/|www\.|\/|@|\.(?:com|org|net|io|dev|es|mx|co|edu|gov|invalid)\b)/i;
+
+const BROKEN_EMAIL_TAIL_RE = /^[a-z0-9.-]+\.[a-z]{2,10}$/i;
+
+function normalizeHeadingKey(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[:\-–—•·|]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function normalizeItems(items: readonly PdfTextItem[]): PositionedItem[] {
   const result: PositionedItem[] = [];
@@ -27,7 +88,8 @@ function normalizeItems(items: readonly PdfTextItem[]): PositionedItem[] {
     if (typeof item.str !== "string" || item.str.trim().length === 0) {
       continue;
     }
-    const height = Number.isFinite(item.height) && item.height > 0 ? item.height : 11;
+    const height =
+      Number.isFinite(item.height) && item.height > 0 ? item.height : 11;
     const width =
       Number.isFinite(item.width) && item.width > 0
         ? item.width
@@ -65,7 +127,6 @@ function groupIntoVisualLines(items: readonly PositionedItem[]): VisualLine[] {
   );
   const yTolerance = Math.max(3.5, medianHeight * 0.45);
 
-  // Top of page has larger Y in PDF coordinates; sort top-to-bottom, then left-to-right.
   const sorted = [...items].sort((a, b) => {
     if (Math.abs(b.y - a.y) > yTolerance) {
       return b.y - a.y;
@@ -107,7 +168,10 @@ function groupIntoVisualLines(items: readonly PositionedItem[]): VisualLine[] {
         text = piece;
       } else {
         const gap = part.x0 - prev.x1;
-        const spaceThreshold = Math.max(1.5, Math.min(prev.height, part.height) * 0.16);
+        const spaceThreshold = Math.max(
+          1.5,
+          Math.min(prev.height, part.height) * 0.16,
+        );
         const alreadySpaced = text.endsWith(" ") || piece.startsWith(" ");
         if (!alreadySpaced && gap > spaceThreshold) {
           text += " " + piece;
@@ -120,12 +184,25 @@ function groupIntoVisualLines(items: readonly PositionedItem[]): VisualLine[] {
 
     const cleaned = text.replace(/\s+/g, " ").trim();
     if (cleaned.length > 0) {
+      const firstItem = row[0];
+      const secondItem = row[1];
+      const startsWithBullet = BULLET_START_RE.test(cleaned);
+      const textStartX =
+        startsWithBullet &&
+        firstItem !== undefined &&
+        secondItem !== undefined &&
+        STANDALONE_BULLET_GLYPH_RE.test(firstItem.str.trim())
+          ? secondItem.x0
+          : x0;
+
       lines.push({
         y: ySum / row.length,
         x0,
         x1,
+        textStartX,
         height: maxH,
         text: cleaned,
+        startsWithBullet,
       });
     }
   }
@@ -133,10 +210,88 @@ function groupIntoVisualLines(items: readonly PositionedItem[]): VisualLine[] {
   return lines;
 }
 
+function isStandaloneHeadingOrRole(
+  line: VisualLine,
+  bodyHeight: number,
+  columnLeft: number,
+  columnRight: number,
+): boolean {
+  if (line.startsWithBullet) {
+    return false;
+  }
+  if (HEADING_KEYWORD_SET.has(normalizeHeadingKey(line.text))) {
+    return true;
+  }
+  if (line.height > bodyHeight * 1.15) {
+    return true;
+  }
+  if (ROLE_OR_DATE_HEADER_RE.test(line.text) && !TERMINAL_PUNCT_RE.test(line.text)) {
+    return true;
+  }
+  const columnWidth = Math.max(columnRight - columnLeft, 120);
+  const words = line.text.split(/\s+/).filter(Boolean);
+  const isShortHeader =
+    words.length <= 5 &&
+    line.text.length <= 44 &&
+    line.x1 < columnRight - columnWidth * 0.28 &&
+    !/[.,;!?]$/.test(line.text) &&
+    !CONTINUATION_END_WORD_RE.test(line.text);
+  return isShortHeader;
+}
+
+function isBrokenEmailContinuation(currentText: string, nextText: string): boolean {
+  const lastToken = currentText.split(/\s+/).at(-1) ?? "";
+  return (
+    lastToken.includes("@") &&
+    !lastToken.includes(".", lastToken.indexOf("@")) &&
+    BROKEN_EMAIL_TAIL_RE.test(nextText.trim())
+  );
+}
+
+function isBrokenUrlContinuation(currentText: string, nextText: string): boolean {
+  const lastToken = currentText.split(/\s+/).at(-1) ?? "";
+  const nextTrimmed = nextText.trim();
+  return (
+    URL_OR_IDENTIFIER_TOKEN_RE.test(lastToken) &&
+    /[/-]$/.test(lastToken) &&
+    /^[a-z0-9._~/?#=&%-]+$/i.test(nextTrimmed)
+  );
+}
+
+function joinLineTexts(currentText: string, nextText: string): string {
+  if (
+    isBrokenEmailContinuation(currentText, nextText) ||
+    isBrokenUrlContinuation(currentText, nextText)
+  ) {
+    return currentText + nextText;
+  }
+
+  if (/[\p{L}\d]-$/u.test(currentText)) {
+    const lastToken = currentText.split(/\s+/).at(-1) ?? "";
+    // Conservar el guion en URLs, rutas, correos o dominios (ej. github.com/omar- + ejemplo)
+    if (URL_OR_IDENTIFIER_TOKEN_RE.test(lastToken)) {
+      return currentText + nextText;
+    }
+    if (/^[\p{Ll}]/u.test(nextText)) {
+      return currentText.slice(0, -1) + nextText;
+    }
+  }
+
+  return `${currentText} ${nextText}`;
+}
+
 function mergeWrappedLines(lines: readonly VisualLine[]): string[] {
   if (lines.length === 0) {
     return [];
   }
+
+  const bodyHeight = median(
+    lines.map((line) => line.height),
+    11,
+  );
+  const columnLeft = Math.min(...lines.map((line) => line.x0));
+  const columnRight = Math.max(...lines.map((line) => line.x1));
+  const columnWidth = Math.max(columnRight - columnLeft, 120);
 
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i += 1) {
@@ -149,52 +304,112 @@ function mergeWrappedLines(lines: readonly VisualLine[]): string[] {
       }
     }
   }
-  const typicalStep = median(gaps, 15);
+  const typicalStep = median(gaps, Math.max(bodyHeight * 1.35, 14));
 
   const paragraphs: string[] = [];
-  let currentText = lines[0]?.text ?? "";
-  let prevLine = lines[0];
+  const firstLine = lines[0];
+  if (firstLine === undefined) {
+    return [];
+  }
+
+  let currentText = firstLine.text;
+  let prevLine = firstLine;
+  let inBullet = firstLine.startsWithBullet;
+  let bulletTextX = firstLine.textStartX;
+  let bulletBaseX = firstLine.x0;
 
   for (let i = 1; i < lines.length; i += 1) {
     const line = lines[i];
-    if (line === undefined || prevLine === undefined) {
+    if (line === undefined) {
       continue;
     }
 
     const verticalGap = prevLine.y - line.y;
-    const isCloseVertically = verticalGap <= Math.max(typicalStep * 1.45, prevLine.height * 1.9);
-    const nextStartsBullet = BULLET_START_RE.test(line.text);
+    const isCloseVertically =
+      verticalGap <= Math.max(typicalStep * 1.48, prevLine.height * 1.95);
+
+    const brokenContactTokenWrap =
+      isCloseVertically &&
+      (isBrokenEmailContinuation(currentText, line.text) ||
+        isBrokenUrlContinuation(currentText, line.text));
+
+    if (brokenContactTokenWrap) {
+      currentText = joinLineTexts(currentText, line.text);
+      prevLine = line;
+      continue;
+    }
+
+    const prevIsHeading = isStandaloneHeadingOrRole(
+      prevLine,
+      bodyHeight,
+      columnLeft,
+      columnRight,
+    );
+    const nextIsHeading = isStandaloneHeadingOrRole(
+      line,
+      bodyHeight,
+      columnLeft,
+      columnRight,
+    );
+    const prevIsContact = isContactInfoLine(prevLine.text);
+    const nextIsContact = isContactInfoLine(line.text);
     const prevEndsTerminal = TERMINAL_PUNCT_RE.test(currentText);
-    const prevEndsHyphen = /[\p{L}]-$/u.test(currentText);
+    const prevEndsHyphen = /[\p{L}\d]-$/u.test(currentText);
     const nextStartsLower = /^[\p{Ll}]/u.test(line.text);
     const prevEndsConnector =
       CONTINUATION_END_WORD_RE.test(currentText) || currentText.endsWith(",");
     const prevHasMultipleWords = currentText.split(/\s+/).length >= 4;
-    const prevIsHeading =
-      !BULLET_START_RE.test(currentText) &&
-      currentText.length < 36 &&
-      !prevEndsConnector &&
-      line.height < prevLine.height * 0.92;
+    const prevReachedMargin =
+      prevLine.x1 >= columnRight - Math.max(68, columnWidth * 0.24);
 
-    const shouldJoin =
+    let shouldJoin = false;
+
+    if (
       isCloseVertically &&
-      !nextStartsBullet &&
-      !prevEndsTerminal &&
-      !prevIsHeading &&
-      (prevEndsHyphen ||
-        nextStartsLower ||
-        (prevEndsConnector && prevHasMultipleWords));
+      !line.startsWithBullet &&
+      !nextIsHeading &&
+      !prevIsContact &&
+      !nextIsContact
+    ) {
+      if (inBullet) {
+        const alignedWithBullet =
+          Math.abs(line.x0 - bulletTextX) <= 18 ||
+          Math.abs(line.x0 - bulletBaseX) <= 18;
+
+        if (!prevEndsTerminal) {
+          shouldJoin =
+            alignedWithBullet ||
+            prevReachedMargin ||
+            nextStartsLower ||
+            prevEndsConnector ||
+            prevEndsHyphen;
+        } else if (
+          prevReachedMargin &&
+          Math.abs(line.x0 - bulletTextX) <= 12
+        ) {
+          // Segunda oración dentro de la misma viñeta con sangría francesa consistente
+          shouldJoin = true;
+        }
+      } else if (!prevIsHeading && !prevEndsTerminal) {
+        const alignedWithParagraph = Math.abs(line.x0 - prevLine.x0) <= 18;
+        shouldJoin =
+          prevEndsHyphen ||
+          nextStartsLower ||
+          (prevEndsConnector && prevHasMultipleWords) ||
+          (prevReachedMargin && prevHasMultipleWords && alignedWithParagraph);
+      }
+    }
 
     if (shouldJoin) {
-      if (prevEndsHyphen && nextStartsLower) {
-        currentText = currentText.slice(0, -1) + line.text;
-      } else {
-        currentText = `${currentText} ${line.text}`;
-      }
+      currentText = joinLineTexts(currentText, line.text);
     } else {
       paragraphs.push(currentText);
       currentText = line.text;
+      inBullet = line.startsWithBullet;
+      bulletTextX = line.textStartX;
+      bulletBaseX = line.x0;
     }
+
     prevLine = line;
   }
 
@@ -231,7 +446,6 @@ function detectColumnGutter(
     return null;
   }
 
-  // Filter out clearly full-width header/footer items when searching for a body gutter
   const bodyCandidates = items.filter(
     (item) => item.x1 - item.x0 <= effectiveSpan * 0.62,
   );
@@ -242,12 +456,10 @@ function detectColumnGutter(
   const searchMin = minX + contentSpan * 0.22;
   const searchMax = minX + contentSpan * 0.78;
 
-  // Build candidate X intervals occupied by body items
   const intervals = bodyCandidates
     .map((item) => ({ x0: item.x0, x1: item.x1, y: item.y }))
     .sort((a, b) => a.x0 - b.x0);
 
-  // Merge overlapping X intervals to discover clean vertical whitespace corridors
   const merged: { x0: number; x1: number }[] = [];
   for (const iv of intervals) {
     const last = merged.at(-1);
@@ -277,8 +489,9 @@ function detectColumnGutter(
       return;
     }
 
-    // Too many body items crossing the split means it's not a real column gutter
-    if (crossingItems.length > Math.max(2, Math.floor(bodyCandidates.length * 0.2))) {
+    if (
+      crossingItems.length > Math.max(2, Math.floor(bodyCandidates.length * 0.2))
+    ) {
       return;
     }
 
@@ -288,24 +501,24 @@ function detectColumnGutter(
       return;
     }
 
-    // Check vertical Y overlap between left and right columns
     const leftMinY = Math.min(...leftLines.map((l) => l.y));
     const leftMaxY = Math.max(...leftLines.map((l) => l.y));
     const rightMinY = Math.min(...rightLines.map((l) => l.y));
     const rightMaxY = Math.max(...rightLines.map((l) => l.y));
-    const overlap = Math.min(leftMaxY, rightMaxY) - Math.max(leftMinY, rightMinY);
+    const overlap =
+      Math.min(leftMaxY, rightMaxY) - Math.max(leftMinY, rightMinY);
 
     if (overlap < 12) {
       return;
     }
 
-    const score = gapWidth * 2 + overlap + Math.min(leftLines.length, rightLines.length) * 15;
+    const score =
+      gapWidth * 2 + overlap + Math.min(leftLines.length, rightLines.length) * 15;
     if (bestHolder.value === null || score > bestHolder.value.score) {
       bestHolder.value = { splitX, gapWidth, score };
     }
   };
 
-  // First check exact empty X corridors from merged intervals
   for (let i = 1; i < merged.length; i += 1) {
     const prev = merged[i - 1];
     const curr = merged[i];
@@ -316,7 +529,6 @@ function detectColumnGutter(
     }
   }
 
-  // Fallback scan (handles pages where 1-2 medium-width lines cross the gutter)
   if (bestHolder.value === null) {
     const step = 6;
     for (let x = Math.round(searchMin); x <= Math.round(searchMax); x += step) {
@@ -339,7 +551,10 @@ function detectColumnGutter(
     return null;
   }
 
-  return { splitX: bestHolder.value.splitX, gapWidth: bestHolder.value.gapWidth };
+  return {
+    splitX: bestHolder.value.splitX,
+    gapWidth: bestHolder.value.gapWidth,
+  };
 }
 
 export interface PageReadingOrderResult {
@@ -378,8 +593,6 @@ export function reconstructPageReadingOrder(
   );
 
   const fullWidthLines = groupIntoVisualLines(fullWidthItems);
-
-  // Segment page vertically into bands delimited by full-width lines (top-to-bottom)
   const sortedDelimiters = [...fullWidthLines].sort((a, b) => b.y - a.y);
   const outputBlocks: string[] = [];
 
@@ -404,7 +617,8 @@ export function reconstructPageReadingOrder(
   let upperBoundY = Number.POSITIVE_INFINITY;
   for (const delimiter of sortedDelimiters) {
     const bandItems = columnItems.filter(
-      (item) => item.y < upperBoundY && item.y > delimiter.y + delimiter.height * 0.5,
+      (item) =>
+        item.y < upperBoundY && item.y > delimiter.y + delimiter.height * 0.5,
     );
     emitColumnBand(bandItems);
     outputBlocks.push(delimiter.text);

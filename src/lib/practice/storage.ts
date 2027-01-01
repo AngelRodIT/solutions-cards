@@ -8,6 +8,7 @@ import type {
   CvPageText,
   GuestPracticeState,
   NextReviewItem,
+  OmittedContactItem,
   PracticeAttempt,
   PracticeFact,
   PracticeStep,
@@ -95,6 +96,20 @@ function isCvPageText(value: unknown): value is CvPageText {
     Number.isInteger(value.pageNumber) &&
     value.pageNumber >= 1 &&
     typeof value.text === "string"
+  );
+}
+
+function isOmittedContactItem(value: unknown): value is OmittedContactItem {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.text === "string" &&
+    typeof value.sourceRef === "string" &&
+    (value.sourcePage === undefined ||
+      (typeof value.sourcePage === "number" &&
+        Number.isInteger(value.sourcePage) &&
+        value.sourcePage >= 1))
   );
 }
 
@@ -395,6 +410,7 @@ function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
     cvFileName: v1.cvFileName,
     cvExcerpt: v1.cvExcerpt,
     cvPages: v1.cvExcerpt.length > 0 ? [{ pageNumber: 1, text: v1.cvExcerpt }] : [],
+    omittedContacts: [],
     guidedAnswers: ["", "", ""],
     facts: migratedFacts,
     ambiguousDecision: v1.ambiguousDecision,
@@ -424,6 +440,9 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
     typeof value.cvExcerpt !== "string" ||
     !Array.isArray(value.cvPages) ||
     !value.cvPages.every(isCvPageText) ||
+    (value.omittedContacts !== undefined &&
+      (!Array.isArray(value.omittedContacts) ||
+        !value.omittedContacts.every(isOmittedContactItem))) ||
     !isGuidedAnswersTuple(value.guidedAnswers) ||
     !Array.isArray(value.facts) ||
     !value.facts.every(isV2PracticeFact) ||
@@ -544,7 +563,10 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
 
   return {
     status: "ok",
-    state: parsed.state,
+    state: {
+      ...parsed.state,
+      omittedContacts: parsed.state.omittedContacts ?? [],
+    },
   };
 }
 

@@ -1,9 +1,14 @@
 /**
- * Filtra datos de contacto evidentes (correo, teléfono, enlaces y dirección física)
- * para que no se propongan como hechos personales de experiencia.
+ * Detecta y separa datos de contacto evidentes (correo, teléfono, enlaces y dirección física)
+ * exigiendo estructura real para no ocultar experiencia laboral.
+ * Ante la duda, conserva el texto para que la persona decida en Hechos.
  */
 
-const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,10}\b/i;
+
+// Correo partido por un salto de línea o espacio dentro del dominio (ej. "omar.velez@exam ple.org")
+const SPLIT_EMAIL_RE =
+  /\b[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\s+[A-Z0-9-]+)+\.[A-Z]{2,10}\b/i;
 
 const URL_RE =
   /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|portafolio\.|portfolio\.)\S*/i;
@@ -11,22 +16,52 @@ const URL_RE =
 const BARE_DOMAIN_PATH_RE =
   /\b[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/i;
 
-const CONTACT_LABEL_RE =
-  /^\s*(?:correo|e-?mail|tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|direcci[oó]n|address|ubicaci[oó]n|location|residencia|linkedin|github|gitlab|web|sitio\s+web|portfolio|portafolio)\s*[:\-]/i;
+const EXPLICIT_CONTACT_LABEL_RE =
+  /^\s*(?:correo(?:\s+electr[oó]nico)?|e-?mail|tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|direcci[oó]n|domicilio|address|ubicaci[oó]n|location|residencia|linkedin|github|gitlab|web|sitio\s+web|portfolio|portafolio)\s*[:\-]/i;
 
-const ADDRESS_STREET_RE =
-  /(?:^|[\s,·|])(?:calle|c\/|av\.|avenida|carrera|cra\.|kr\.|blvd\.|boulevard|paseo|calzada|col\.|colonia|fracc\.|depto\.|departamento|apt\.?|piso\s+\d|c\.p\.|cp\s+\d{4,5}|c[oó]digo\s+postal|zip\s*\d{4,5}|street|st\.|ave\.|road|rd\.|drive|dr\.|lane|ln\.|suite\s+\d)(?=$|[\s,.;:|])/i;
+// "Contact" / "Contacto" al inicio seguido de correo, enlace, teléfono o dirección
+const LEADING_CONTACT_PREFIX_RE =
+  /^\s*contact(?:o)?(?:\s*[:\-]|\s+(?=[^\s]*@|\+?\d|https?:\/\/|www\.|(?:github|linkedin|gitlab)\.|[a-z0-9-]+\.[a-z]{2,}\/))/i;
 
-const ADDRESS_NUMBER_CITY_RE =
-  /\b(?:calle|av\.|avenida|carrera|cra\.|blvd\.|paseo|street|road|drive)\s+[\p{L}\s]{2,40}\s+(?:n[oº°.]?\s*)?\d{1,5}\b/iu;
+// Código postal explícito con 4 a 6 dígitos
+const POSTAL_CODE_RE =
+  /\b(?:c\.?\s*p\.?|c[oó]digo\s+postal|zip(?:\s+code)?)\s*[:#]?\s*\d{4,6}\b/i;
 
-const PHONE_CANDIDATE_RE =
-  /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\b\d{2,4}[\s.-])\d{3,4}[\s.-]?\d{3,4}\b/g;
+// Dirección en español: tipo de vía + nombre + número de edificio/inmueble
+const SPANISH_STREET_ADDRESS_RE =
+  /(?:^|[\s,·|])(?:calle|c\/|av\.|avenida|carrera|cra\.|kr\.|blvd\.|boulevard|paseo|calzada)\s+(?:de\s+|del\s+|la\s+|las\s+|los\s+)?[\p{L}\d.]{2,30}(?:\s+[\p{L}\d.]{1,25}){0,3}\s+(?:n[oº°.]?\s*|#\s*)?\d{1,5}(?:[a-zA-Z]|-\d{1,4})?(?=$|[\s,.;:|])/iu;
 
+// Dirección en inglés: número de edificio + nombre de vía + sufijo (Street, Ave., Drive, Road…)
+const ENGLISH_STREET_ADDRESS_RE =
+  /\b\d{1,5}\s+(?:[NSEW]\.?\s+)?[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3}\s+(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Drive|Dr\.|Lane|Ln\.|Boulevard|Blvd\.|Court|Ct\.)(?=$|[\s,.;:|])/u;
+
+// Colonia / apartamento / departamento / piso SOLO cuando lleva identificador numérico de inmueble
+const NEIGHBORHOOD_OR_UNIT_ADDRESS_RE =
+  /(?:^|[\s,·|])(?:(?:col\.|colonia|fracc\.)\s+[\p{L}\s]{2,30},\s*(?:c\.?\s*p\.?\s*\d{4,6}|[\p{L}\s]{2,25})|(?:depto\.?|departamento|apt\.?|suite|piso)\s*(?:#|n[oº°.]?)?\s*\d{1,4}[a-zA-Z]?(?=$|[\s,.;:|]))/iu;
+
+// Teléfono con etiqueta explícita
+const LABELED_PHONE_RE =
+  /\b(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp)\s*[:\-]?\s*\+?[\d\s().\-]{7,20}/i;
+
+// Teléfono internacional con prefijo '+'
+const INTERNATIONAL_PHONE_RE =
+  /(?<!\w)\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{2,4}(?:[\s.-]\d{2,4}){1,3}\b/;
+
+// Teléfono con lada/código de área entre paréntesis
+const PAREN_PHONE_RE = /\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b/;
+
+// Teléfono con guiones en 3 grupos (ej. 55-1234-5678 o 555-234-5678)
+const HYPHEN_PHONE_RE = /\b\d{2,4}-\d{3,4}-\d{3,4}\b/;
+
+// Línea o segmento compuesto solo por un número telefónico (sin texto de métricas/registros)
+const STANDALONE_PHONE_RE =
+  /^(?:tel\.?\s*)?(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?|\d{2,4}[\s.-])\d{3,4}[\s.-]?\d{3,4}$/i;
+
+const THOUSANDS_NUMBER_RE = /^\d{1,3}(?:\.\d{3}){2,}$/;
 const DATE_RANGE_RE = /^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/;
 
 export function containsEmail(text: string): boolean {
-  return EMAIL_RE.test(text);
+  return EMAIL_RE.test(text) || SPLIT_EMAIL_RE.test(text);
 }
 
 export function containsUrlOrSocialLink(text: string): boolean {
@@ -34,25 +69,44 @@ export function containsUrlOrSocialLink(text: string): boolean {
 }
 
 export function containsPhoneNumber(text: string): boolean {
-  const matches = text.match(PHONE_CANDIDATE_RE);
-  if (matches === null) {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
     return false;
   }
-  for (const candidate of matches) {
-    const trimmed = candidate.trim();
-    if (DATE_RANGE_RE.test(trimmed)) {
-      continue;
-    }
+
+  if (LABELED_PHONE_RE.test(trimmed)) {
+    return true;
+  }
+
+  if (
+    INTERNATIONAL_PHONE_RE.test(trimmed) ||
+    PAREN_PHONE_RE.test(trimmed) ||
+    HYPHEN_PHONE_RE.test(trimmed)
+  ) {
+    return true;
+  }
+
+  if (
+    STANDALONE_PHONE_RE.test(trimmed) &&
+    !THOUSANDS_NUMBER_RE.test(trimmed) &&
+    !DATE_RANGE_RE.test(trimmed)
+  ) {
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length >= 8 && digits.length <= 15) {
       return true;
     }
   }
+
   return false;
 }
 
 export function containsObviousAddress(text: string): boolean {
-  return ADDRESS_STREET_RE.test(text) || ADDRESS_NUMBER_CITY_RE.test(text);
+  return (
+    POSTAL_CODE_RE.test(text) ||
+    SPANISH_STREET_ADDRESS_RE.test(text) ||
+    ENGLISH_STREET_ADDRESS_RE.test(text) ||
+    NEIGHBORHOOD_OR_UNIT_ADDRESS_RE.test(text)
+  );
 }
 
 export function isContactInfoLine(line: string): boolean {
@@ -61,10 +115,67 @@ export function isContactInfoLine(line: string): boolean {
     return false;
   }
   return (
-    CONTACT_LABEL_RE.test(trimmed) ||
+    EXPLICIT_CONTACT_LABEL_RE.test(trimmed) ||
+    LEADING_CONTACT_PREFIX_RE.test(trimmed) ||
     containsEmail(trimmed) ||
     containsUrlOrSocialLink(trimmed) ||
     containsPhoneNumber(trimmed) ||
     containsObviousAddress(trimmed)
   );
+}
+
+export interface ContactStripResult {
+  readonly keptText: string;
+  readonly omittedFragments: readonly string[];
+}
+
+/**
+ * Elimina únicamente las frases o segmentos que contienen datos de contacto,
+ * conservando literal el resto del texto y reportando qué fragmentos se omitieron.
+ */
+export function stripContactFragments(text: string): ContactStripResult {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || !isContactInfoLine(trimmed)) {
+    return { keptText: trimmed, omittedFragments: [] };
+  }
+
+  const keptParts: string[] = [];
+  const omittedFragments: string[] = [];
+
+  // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
+  const sentences = trimmed
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+
+  for (const sentence of sentences) {
+    if (!isContactInfoLine(sentence)) {
+      keptParts.push(sentence);
+      continue;
+    }
+
+    // 2. Si la frase tiene separadores de cabecera (|, ·, •), separar por segmento
+    if (/[|·•]/.test(sentence)) {
+      const segments = sentence
+        .split(/\s*[|·•]\s*/)
+        .map((seg) => seg.trim())
+        .filter((seg) => seg.length > 0);
+
+      for (const seg of segments) {
+        if (isContactInfoLine(seg)) {
+          omittedFragments.push(seg);
+        } else {
+          keptParts.push(seg);
+        }
+      }
+      continue;
+    }
+
+    omittedFragments.push(sentence);
+  }
+
+  return {
+    keptText: keptParts.join(" ").trim(),
+    omittedFragments,
+  };
 }

@@ -824,6 +824,46 @@ export function FactsFlow() {
                   </div>
                 </details>
               )}
+
+              {state.omittedContacts.length > 0 && (
+                <details>
+                  <summary>
+                    {state.omittedContacts.length === 1
+                      ? "Se omitió 1 fragmento por parecer dato de contacto"
+                      : `Se omitieron ${state.omittedContacts.length} fragmentos por parecer datos de contacto`}
+                  </summary>
+                  <div className="stack" style={{ gap: "8px", marginTop: "8px" }}>
+                    <p className="small">
+                      No proponemos datos de contacto como hechos. Si alguno
+                      corresponde a tu experiencia, puedes añadirlo para
+                      revisarlo o editar el texto leído.
+                    </p>
+                    <div>
+                      {state.omittedContacts.map((item, idx) => (
+                        <div className="item" key={`${item.sourceRef}-${idx}`}>
+                          <div>
+                            <span className="small">{item.text}</span>
+                            <p className="small">{item.sourceRef}</p>
+                          </div>
+                          <button
+                            type="button"
+                            className="edit"
+                            onClick={() =>
+                              dispatch({
+                                type: "ADD_CUSTOM_FACT",
+                                text: item.text,
+                                confirmImmediately: false,
+                              })
+                            }
+                          >
+                            Añadir como hecho
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </details>
+              )}
             </>
           )}
 

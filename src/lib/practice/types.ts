@@ -36,6 +36,12 @@ export interface CvPageText {
   readonly text: string;
 }
 
+export interface OmittedContactItem {
+  readonly text: string;
+  readonly sourceRef: string;
+  readonly sourcePage?: number;
+}
+
 export interface PracticeFact {
   readonly id: string;
   readonly text: string;
@@ -202,6 +208,7 @@ export interface GuestPracticeState {
   readonly cvFileName: string;
   readonly cvExcerpt: string;
   readonly cvPages: readonly CvPageText[];
+  readonly omittedContacts: readonly OmittedContactItem[];
   readonly guidedAnswers: readonly [string, string, string];
   readonly facts: readonly PracticeFact[];
   readonly ambiguousDecision: AmbiguousDecision;

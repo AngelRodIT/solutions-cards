@@ -65,8 +65,8 @@ async function loadPdfJs() {
   }
 
   const pdfjs = await import("pdfjs-dist");
-  // Self-hosted worker served by this Next.js app (no CDN).
-  pdfjs.GlobalWorkerOptions.workerSrc = "/api/pdf-worker";
+  // Self-hosted worker served by this Next.js app with explicit version query (no CDN).
+  pdfjs.GlobalWorkerOptions.workerSrc = `/api/pdf-worker?v=${encodeURIComponent(pdfjs.version)}`;
   return pdfjs;
 }
 

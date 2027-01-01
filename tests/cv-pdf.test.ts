@@ -12,8 +12,11 @@ import {
   hasPdfSignature,
   isContactInfoLine,
   proposeFactsFromCvPages,
+  proposeFactsFromCvPagesWithMeta,
   proposeFactsFromGuidedAnswers,
+  proposeFactsFromGuidedAnswersWithMeta,
   reconstructPageReadingOrder,
+  stripContactFragments,
   type PdfTextItem,
 } from "../src/lib/cv/index.ts";
 import {
@@ -664,6 +667,215 @@ test("esquema v2 migra datos reales de v1 sin pérdida y «Borrar mis datos» el
   assert.equal(clearedState.cvFileName, "");
   assert.equal(clearedState.vacancyText, "");
   assert.deepEqual(clearedState.cvPages, []);
+  assert.deepEqual(clearedState.omittedContacts, []);
   assert.deepEqual(clearedState.guidedAnswers, ["", "", ""]);
   assert.deepEqual(clearedState.facts, []);
+});
+
+test("1. el filtro de contacto no oculta experiencia real con palabras ambiguas ni métricas numéricas", () => {
+  const realExperienceLines = [
+    "Lideré el departamento de infraestructura durante 2023.",
+    "Carrera de Ingeniería en Sistemas.",
+    "Integré Google Drive con el CRM.",
+    "Procesé 1200 2000 3000 registros.",
+    "Migré 10.000.000 de registros.",
+    "Coordiné el departamento. Reduje costos.",
+  ];
+
+  for (const line of realExperienceLines) {
+    assert.equal(
+      isContactInfoLine(line),
+      false,
+      `No debe clasificarse como contacto: «${line}»`,
+    );
+  }
+
+  // Sí detecta direcciones y teléfonos con estructura real
+  assert.equal(isContactInfoLine("Calle Mayor 24, Madrid"), true);
+  assert.equal(isContactInfoLine("Av. Reforma 450, Piso 3, Ciudad de México"), true);
+  assert.equal(isContactInfoLine("742 Evergreen Drive, Springfield"), true);
+  assert.equal(isContactInfoLine("CP 06600"), true);
+  assert.equal(isContactInfoLine("+52 55 0199 4421"), true);
+  assert.equal(isContactInfoLine("Tel: 55-1234-5678"), true);
+});
+
+test("2. retira solo la frase con contacto en Sin CV y CV y reporta los fragmentos omitidos", () => {
+  const mixed =
+    "Colaboré en un tablero de ventas con Power BI. Mi correo es ana@example.com";
+  const stripped = stripContactFragments(mixed);
+  assert.equal(
+    stripped.keptText,
+    "Colaboré en un tablero de ventas con Power BI.",
+  );
+  assert.deepEqual(stripped.omittedFragments, ["Mi correo es ana@example.com"]);
+
+  const guidedResult = proposeFactsFromGuidedAnswersWithMeta([mixed, "", ""]);
+  assert.equal(guidedResult.facts.length, 1);
+  assert.equal(
+    guidedResult.facts[0]?.text,
+    "Colaboré en un tablero de ventas con Power BI.",
+  );
+  assert.equal(guidedResult.facts[0]?.ambiguous, true);
+  assert.equal(guidedResult.omittedContacts.length, 1);
+  assert.equal(
+    guidedResult.omittedContacts[0]?.text,
+    "Mi correo es ana@example.com",
+  );
+  assert.equal(
+    guidedResult.omittedContacts[0]?.sourceRef,
+    "Sin CV · pregunta 1",
+  );
+
+  let state = createEmptyGuestState();
+  state = transitionGuestState(state, {
+    type: "UPDATE_GUIDED_ANSWER",
+    index: 0,
+    text: mixed,
+  }).state;
+  const submitted = transitionGuestState(state, {
+    type: "SUBMIT_GUIDED_ANSWERS",
+  });
+  assert.equal(submitted.valid, true);
+  assert.equal(submitted.state.facts.length, 1);
+  assert.equal(submitted.state.omittedContacts.length, 1);
+});
+
+test("3. une viñetas multilínea en PDF real de LibreOffice aunque sigan con mayúscula o número sin unir encabezados", async () => {
+  const bytes = loadFixtureBytes("cv-vinetas-multilinea.pdf");
+  const result = await extractCvFromBytes(bytes, "cv-vinetas-multilinea.pdf");
+  assert.equal(result.ok, true);
+  if (!result.ok) {
+    return;
+  }
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    result.pages,
+    result.fileName,
+  );
+  const texts = proposal.facts.map((f) => f.text);
+
+  // Viñeta que continúa con mayúscula ("Actions...") queda en un solo hecho
+  assert.ok(
+    texts.includes(
+      "Automaticé los despliegues de doce servicios con Terraform y GitHub Actions, lo que eliminó errores manuales en cada entrega semanal.",
+    ),
+    `Debe unir viñeta que continúa con mayúscula. Recibido:\n${texts.join("\n")}`,
+  );
+
+  // Viñeta que continúa con número ("15...") queda en un solo hecho
+  assert.ok(
+    texts.includes(
+      "Migré la base de datos central de facturación desde MySQL a PostgreSQL 15 sin interrumpir el servicio para clientes activos.",
+    ),
+    `Debe unir viñeta que continúa con número. Recibido:\n${texts.join("\n")}`,
+  );
+
+  // Viñeta con "departamento" y "Google Drive" se conserva intacta y unida
+  assert.ok(
+    texts.includes(
+      "Lideré el departamento de infraestructura durante 2023 e integré Google Drive con el CRM interno.",
+    ),
+  );
+
+  // Viñeta con "10.000.000" se conserva intacta
+  assert.ok(
+    texts.includes(
+      "Migré 10.000.000 de registros históricos con validaciones automáticas.",
+    ),
+  );
+
+  // Encabezado y puesto NO se fusionan con la primera viñeta
+  assert.equal(
+    texts.some(
+      (t) =>
+        t.includes("Experiencia profesional") && t.includes("Automaticé"),
+    ),
+    false,
+  );
+  assert.equal(
+    texts.some(
+      (t) => t.includes("Nube Sur") && t.includes("Automaticé"),
+    ),
+    false,
+  );
+
+  // Forma nominal "Participación" y "apoyo" marcan colaboración
+  const collabFact = proposal.facts.find((f) =>
+    f.text.includes("Participación en la migración"),
+  );
+  assert.equal(collabFact?.ambiguous, true);
+
+  // Contactos de cabecera reportados en omittedContacts sin romperse el guion de la URL
+  assert.ok(
+    proposal.omittedContacts.some((c) =>
+      c.text.includes("github.com/omar-ejemplo"),
+    ),
+  );
+});
+
+test("4. detecta formas nominales y pertenencia a equipo en español e inglés", () => {
+  const spanishCollabs = [
+    "Participación en la migración del sistema de facturación.",
+    "Apoyo al equipo de seguridad en auditorías externas.",
+    "Colaboración en el rediseño del portal de clientes.",
+    "Contribución a la arquitectura de eventos internos.",
+    "Soporte a producción en ventanas de despliegue.",
+    "Miembro del comité de arquitectura backend.",
+    "Como parte del equipo de datos optimicé reportes.",
+  ];
+  for (const text of spanishCollabs) {
+    assert.ok(
+      detectCollaborationCue(text),
+      `Debe detectar colaboración en: «${text}»`,
+    );
+  }
+
+  const englishCollabs = [
+    "Participation in the cloud migration initiative.",
+    "Support for the payments platform during peak traffic.",
+    "Member of the core platform engineering group.",
+    "Collaboration with QA to stabilize release pipelines.",
+    "Contribution to the internal component library.",
+  ];
+  for (const text of englishCollabs) {
+    assert.ok(
+      detectCollaborationCue(text),
+      `Debe detectar colaboración en: «${text}»`,
+    );
+  }
+});
+
+test("5. detecta correo partido por espacio, etiqueta Contact al inicio y conserva el guion en URLs envueltas", () => {
+  assert.equal(isContactInfoLine("Contact omar.velez@exam ple.org"), true);
+  assert.equal(isContactInfoLine("Contacto ana.ruiz@ejem plo.mx"), true);
+
+  // Reconstrucción de salto de línea en URL con guion y en correo partido
+  const wrappedContactItems: readonly PdfTextItem[] = [
+    { str: "Contact omar.velez@exam", x: 40, y: 740, width: 160, height: 11 },
+    { str: "ple.org", x: 40, y: 724, width: 50, height: 11 },
+    { str: "github.com/omar-", x: 40, y: 702, width: 110, height: 11 },
+    { str: "ejemplo", x: 40, y: 686, width: 50, height: 11 },
+    { str: "Diseñé el servicio de notificaciones en Go desde 2023.", x: 40, y: 650, width: 320, height: 11 },
+  ];
+
+  const ordered = reconstructPageReadingOrder(wrappedContactItems, 595);
+  assert.equal(ordered.text.includes("github.com/omar-ejemplo"), true);
+  assert.equal(ordered.text.includes("github.com/omarejemplo"), false);
+  assert.equal(ordered.text.includes("omar.velez@example.org"), true);
+
+  const proposal = proposeFactsFromCvPagesWithMeta(
+    [{ pageNumber: 1, text: ordered.text }],
+    "omar-cv.pdf",
+  );
+  assert.equal(proposal.facts.length, 1);
+  assert.equal(
+    proposal.facts[0]?.text,
+    "Diseñé el servicio de notificaciones en Go desde 2023.",
+  );
+  assert.ok(
+    proposal.omittedContacts.some((c) => c.text.includes("omar.velez@example.org")),
+  );
+  assert.ok(
+    proposal.omittedContacts.some((c) => c.text.includes("github.com/omar-ejemplo")),
+  );
 });

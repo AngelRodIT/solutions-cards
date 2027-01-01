@@ -1,33 +1,68 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { NextRequest } from "next/server";
 
 export const runtime = "nodejs";
 
-let cachedWorkerBytes: Uint8Array | null = null;
-
-async function loadWorkerBytes(): Promise<Uint8Array> {
-  if (cachedWorkerBytes !== null) {
-    return cachedWorkerBytes;
-  }
-  const workerPath = join(
-    process.cwd(),
-    "node_modules",
-    "pdfjs-dist",
-    "build",
-    "pdf.worker.min.mjs",
-  );
-  const buffer = await readFile(workerPath);
-  cachedWorkerBytes = new Uint8Array(buffer);
-  return cachedWorkerBytes;
+interface CachedWorkerAsset {
+  readonly bytes: Uint8Array;
+  readonly version: string;
 }
 
-export async function GET(): Promise<Response> {
-  const bytes = await loadWorkerBytes();
+let cachedWorker: CachedWorkerAsset | null = null;
+
+async function loadWorkerAsset(): Promise<CachedWorkerAsset> {
+  if (cachedWorker !== null) {
+    return cachedWorker;
+  }
+  const pkgDir = join(process.cwd(), "node_modules", "pdfjs-dist");
+  const [workerBuffer, pkgJsonRaw] = await Promise.all([
+    readFile(join(pkgDir, "build", "pdf.worker.min.mjs")),
+    readFile(join(pkgDir, "package.json"), "utf8"),
+  ]);
+  const parsed = JSON.parse(pkgJsonRaw) as { readonly version?: unknown };
+  const version =
+    typeof parsed.version === "string" && parsed.version.length > 0
+      ? parsed.version
+      : "unknown";
+
+  cachedWorker = {
+    bytes: new Uint8Array(workerBuffer),
+    version,
+  };
+  return cachedWorker;
+}
+
+export async function GET(request: NextRequest): Promise<Response> {
+  const { bytes, version } = await loadWorkerAsset();
+  const requestedVersion = request.nextUrl.searchParams.get("v");
+  const etag = `"pdfjs-worker-${version}"`;
+
+  if (request.headers.get("if-none-match") === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control":
+          requestedVersion === version
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=0, must-revalidate",
+      },
+    });
+  }
+
+  // Solo inmutable cuando la URL incluye la versión exacta instalada; sin versión, revalidable.
+  const cacheControl =
+    requestedVersion === version
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=0, must-revalidate";
+
   return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
       "content-type": "text/javascript; charset=utf-8",
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": cacheControl,
+      etag,
       "x-content-type-options": "nosniff",
     },
   });

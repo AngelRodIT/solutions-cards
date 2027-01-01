@@ -1,7 +1,7 @@
 import {
   detectCollaborationCue,
-  proposeFactsFromCvPages,
-  proposeFactsFromGuidedAnswers,
+  proposeFactsFromCvPagesWithMeta,
+  proposeFactsFromGuidedAnswersWithMeta,
 } from "../cv/facts.ts";
 import {
   MAX_CV_TEXT_LENGTH,
@@ -274,7 +274,7 @@ function shouldInvalidateStepForFactChange(
 }
 
 function buildPendingPracticeFactsFromProposed(
-  proposed: ReturnType<typeof proposeFactsFromCvPages>,
+  proposed: ReturnType<typeof proposeFactsFromCvPagesWithMeta>["facts"],
 ): readonly PracticeFact[] {
   return proposed.map((item) => ({
     id: item.id,
@@ -382,8 +382,11 @@ export function transitionGuestState(
         state.caseId === "custom" ? state.vacancyText : "";
       const preservedTargetRole =
         state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
-      const proposed = proposeFactsFromCvPages(cleanedPages, safeFileName);
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+      const proposal = proposeFactsFromCvPagesWithMeta(
+        cleanedPages,
+        safeFileName,
+      );
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
 
       return valid({
         ...createEmptyGuestState(),
@@ -394,6 +397,7 @@ export function transitionGuestState(
         cvFileName: safeFileName,
         cvExcerpt: fullExcerpt,
         cvPages: cleanedPages,
+        omittedContacts: proposal.omittedContacts,
         facts: nextFacts,
         factsVersion: 1,
         step: { kind: "hechos" },
@@ -435,14 +439,18 @@ export function transitionGuestState(
         return invalid(state, "active_work_exists");
       }
 
-      const proposed = proposeFactsFromCvPages(state.cvPages, state.cvFileName);
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+      const proposal = proposeFactsFromCvPagesWithMeta(
+        state.cvPages,
+        state.cvFileName,
+      );
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
       const hadActivePractice =
         isActiveAttemptStep(state.step) || state.step.kind === "revision";
 
       return valid({
         ...state,
         cvExcerpt: fullExcerpt,
+        omittedContacts: proposal.omittedContacts,
         facts: nextFacts,
         factsVersion: state.factsVersion + 1,
         phrasesInvalidatedNotice:
@@ -465,8 +473,10 @@ export function transitionGuestState(
     }
 
     case "SUBMIT_GUIDED_ANSWERS": {
-      const proposed = proposeFactsFromGuidedAnswers(state.guidedAnswers);
-      if (proposed.length === 0) {
+      const proposal = proposeFactsFromGuidedAnswersWithMeta(
+        state.guidedAnswers,
+      );
+      if (proposal.facts.length === 0) {
         return invalid(state, "empty_guided_answers");
       }
 
@@ -486,7 +496,7 @@ export function transitionGuestState(
         state.caseId === "custom" ? state.vacancyText : "";
       const preservedTargetRole =
         state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
       const excerpt = state.guidedAnswers
         .map((ans) => ans.trim())
         .filter((ans) => ans.length > 0)
@@ -501,6 +511,7 @@ export function transitionGuestState(
         cvFileName: "",
         cvExcerpt: excerpt,
         cvPages: [],
+        omittedContacts: proposal.omittedContacts,
         guidedAnswers: state.guidedAnswers,
         facts: nextFacts,
         factsVersion: 1,

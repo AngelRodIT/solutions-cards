@@ -68,6 +68,17 @@ export interface ProposedCvFact {
   readonly collaborationCue?: string;
 }
 
+export interface OmittedContactFragment {
+  readonly text: string;
+  readonly sourceRef: string;
+  readonly sourcePage?: number;
+}
+
+export interface FactProposalResult {
+  readonly facts: readonly ProposedCvFact[];
+  readonly omittedContacts: readonly OmittedContactFragment[];
+}
+
 export interface GuidedQuestion {
   readonly number: 1 | 2 | 3;
   readonly prompt: string;

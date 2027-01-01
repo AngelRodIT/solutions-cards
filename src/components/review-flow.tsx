@@ -46,9 +46,8 @@ export function ReviewFlow() {
   const { attempt } = revisionStep;
   const { review } = attempt;
   const maxSupportLabel = getSupportLabel(attempt.maxSupportSeen);
-  const reducedLabel = getSupportLabel(
-    nextReducedSupport(attempt.maxSupportSeen),
-  ).toLowerCase();
+  const reducedSupport = nextReducedSupport(attempt.maxSupportSeen);
+  const reducedLabel = getSupportLabel(reducedSupport).toLowerCase();
   const hasReference = review.referenceSentenceEn.length > 0;
 
   function handleNextStep() {
@@ -76,7 +75,9 @@ export function ReviewFlow() {
 
   const nextActionLabel =
     revisionStep.fromTurn === "intento"
-      ? `Reintentar con ${reducedLabel}`
+      ? reducedSupport === "sin-pistas"
+        ? "Reintentar sin pistas"
+        : `Reintentar con ${reducedLabel}`
       : revisionStep.fromTurn === "reintento"
         ? "Probar una pregunta nueva"
         : "Ver resultado";
