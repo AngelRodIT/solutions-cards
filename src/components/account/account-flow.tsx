@@ -2,7 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { getLatestGuestState, useGuestPractice } from "@/components/guest-store";
+import {
+  getLatestGuestState,
+  replaceGuestState,
+  useGuestPractice,
+} from "@/components/guest-store";
 import { IllustrationArt } from "@/components/icons";
 import { RouteHeading } from "@/components/route-heading";
 import {
@@ -12,17 +16,17 @@ import {
 } from "@/lib/account/client.ts";
 import {
   guestStateFromHistory,
-  hasLocalWork,
+  hasLocalWorkToReplace,
   historyFromGuestState,
   roleToSave,
   type SavedHistory,
 } from "@/lib/account/history.ts";
-import { GUEST_STORAGE_KEY, saveGuestState } from "@/lib/practice";
+import { GUEST_STORAGE_KEY, getGuestStateReplaceToken } from "@/lib/practice";
 import styles from "./account.module.css";
 
 type Confirmation =
   | { readonly kind: "reemplazar"; readonly version: string }
-  | { readonly kind: "recuperar"; readonly caso: string; readonly raw: string | null }
+  | { readonly kind: "recuperar"; readonly caso: string; readonly token: string }
   | { readonly kind: "borrar-datos" }
   | { readonly kind: "borrar-cuenta"; readonly emailSent: boolean };
 
@@ -242,31 +246,41 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
     });
   }
 
-  function recover(current: Account, caso: string, confirmedRaw?: string | null) {
+  function recover(current: Account, caso: string, confirmedToken?: string) {
     void run(async () => {
       // Se vuelve a leer: comprueba la sesión y trae lo último guardado.
       const items = await loadSaved(current);
       if (items === null) return;
       const history = items.find((item) => item.caso === caso)?.historial;
-      const raw = readLocalRaw();
+      const local = getLatestGuestState();
+      const token = getGuestStateReplaceToken(local);
       // Si otra pestaña cambió los datos después de confirmar, se vuelve a preguntar.
-      if (history && hasLocalWork(raw) && confirmedRaw !== raw) {
-        setConfirmation({ kind: "recuperar", caso, raw });
+      if (
+        history &&
+        hasLocalWorkToReplace(local, readLocalRaw()) &&
+        confirmedToken !== token
+      ) {
+        setConfirmation({ kind: "recuperar", caso, token });
         return;
       }
       closeConfirmation();
       const recovered = history ? guestStateFromHistory(history) : null;
-      let stored = false;
-      try {
-        stored = recovered !== null && saveGuestState(window.localStorage, recovered);
-      } catch {
-        stored = false;
+      // El almacén repite la comprobación dentro del turno de escritura.
+      const result = recovered
+        ? await replaceGuestState(recovered, { expectedStateToken: token })
+        : null;
+      if (result?.reason === "active_work_exists") {
+        setConfirmation({
+          kind: "recuperar",
+          caso,
+          token: getGuestStateReplaceToken(getLatestGuestState()),
+        });
+        return;
       }
-      if (!stored) {
+      if (!result?.valid) {
         setNotice({ text: "No pudimos recuperar ese historial aquí.", failed: true });
         return;
       }
-      getLatestGuestState();
       setNotice({ text: "Historial recuperado en este navegador.", recovered: true });
     });
   }
@@ -541,7 +555,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                         type="button"
                         className="danger"
                         disabled={busy}
-                        onClick={() => recover(account, confirmation.caso, confirmation.raw)}
+                        onClick={() => recover(account, confirmation.caso, confirmation.token)}
                       >
                         Sí, recuperar
                       </button>

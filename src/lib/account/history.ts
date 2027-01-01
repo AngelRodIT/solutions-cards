@@ -589,6 +589,17 @@ export function guestStateFromHistory(history: SavedHistory): GuestPracticeState
   return deserializeGuestState(serializeGuestState(ready)).status === "ok" ? ready : null;
 }
 
+/**
+ * Antes de reemplazar: lo recién tecleado solo está en `state`, y lo corrupto o
+ * de otra versión solo se ve en `raw`.
+ */
+export function hasLocalWorkToReplace(
+  state: GuestPracticeState,
+  raw: string | null,
+): boolean {
+  return hasLocalWork(serializeGuestState(state)) || hasLocalWork(raw);
+}
+
 /** True si escribir encima del contenido local actual haría perder algo. */
 export function hasLocalWork(raw: string | null): boolean {
   const loaded = deserializeGuestState(raw);
