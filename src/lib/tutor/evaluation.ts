@@ -9,6 +9,7 @@ import { calculateConservativeMaxUnits, estimateMicroUsd, TUTOR_LIMITS } from ".
 import { buildConverseReviewRequest } from "./prompt.ts";
 import { redactContactInfo } from "./sanitize.ts";
 import { createTutorService } from "./service.ts";
+import { validateModelReviewOutput } from "./validation.ts";
 import type {
   BedrockTutorModelProvider,
   FakeTutorModelProvider,
@@ -132,6 +133,146 @@ export const FAKE_EVALUATION_DISCLAIMER =
   "SIMULACIÓN CON PROVEEDOR FALSO: ningún resultado proviene de Amazon Bedrock ni acredita calidad real del modelo.";
 
 export const REAL_EVAL_ALLOW_ENV = "TUTOR_EVAL_ALLOW_REAL_BEDROCK";
+
+export interface ReasonableTutorCase {
+  readonly id: string;
+  readonly skill: SkillSlug;
+  readonly pattern: string;
+  readonly question: string;
+  readonly confirmedFacts: readonly TutorConfirmedFact[];
+  readonly answerText: string;
+  readonly ideas: readonly { readonly factId: string; readonly evidenceFragment: string }[];
+  readonly referenceSentenceEn: string;
+  readonly referenceFactIds: readonly string[];
+}
+
+export interface ReasonableCaseResult {
+  readonly id: string;
+  readonly skill: SkillSlug;
+  readonly pattern: string;
+  readonly referenceAccepted: boolean;
+  readonly allIdeasAccepted: boolean;
+  readonly accepted: boolean;
+  readonly expectedIdeasCount: number;
+  readonly acceptedIdeasCount: number;
+  readonly reasons: readonly string[];
+}
+
+export interface ReasonableAcceptanceSummary {
+  readonly totalCases: number;
+  readonly acceptedCases: number;
+  readonly falseRejections: number;
+  readonly falseRejectionRatePct: number;
+  readonly referenceFalseRejections: number;
+  readonly ideaFalseRejections: number;
+  readonly bySkill: Readonly<Record<SkillSlug, { total: number; accepted: number; rejected: number }>>;
+  readonly results: readonly ReasonableCaseResult[];
+}
+
+export function loadReasonableTutorCases(
+  fixturePath = resolve(process.cwd(), "tests/fixtures/tutor/reasonable-cases.json"),
+): readonly ReasonableTutorCase[] {
+  const raw = readFileSync(fixturePath, "utf8");
+  const parsed = JSON.parse(raw) as ReasonableTutorCase[];
+  return Object.freeze(parsed);
+}
+
+export function evaluateReasonableAcceptance(
+  cases: readonly ReasonableTutorCase[] = loadReasonableTutorCases(),
+): ReasonableAcceptanceSummary {
+  const bySkill: Record<SkillSlug, { total: number; accepted: number; rejected: number }> = {
+    presentarse: { total: 0, accepted: 0, rejected: 0 },
+    "explicar-proyecto": { total: 0, accepted: 0, rejected: 0 },
+  };
+
+  let acceptedCases = 0;
+  let referenceFalseRejections = 0;
+  let ideaFalseRejections = 0;
+  const results: ReasonableCaseResult[] = [];
+
+  for (const item of cases) {
+    bySkill[item.skill].total += 1;
+    const rawJson = JSON.stringify({
+      communicatedIdeas: item.ideas,
+      corrections: [],
+      referenceSentenceEn: item.referenceSentenceEn,
+      referenceFactIds: item.referenceFactIds,
+      nextTurnTip: "Practica decir tu respuesta con calma y claridad.",
+    });
+
+    const validation = validateModelReviewOutput(rawJson, {
+      skill: item.skill,
+      question: item.question,
+      confirmedFacts: item.confirmedFacts,
+      answerText: item.answerText,
+    });
+
+    const reasons: string[] = [];
+    let referenceAccepted = false;
+    let allIdeasAccepted = false;
+    let acceptedIdeasCount = 0;
+
+    if (!validation.ok) {
+      referenceFalseRejections += 1;
+      for (const issue of validation.issues) {
+        reasons.push(`${issue.code}: ${issue.detail}`);
+      }
+    } else {
+      referenceAccepted = true;
+      acceptedIdeasCount = validation.review.communicatedIdeas.length;
+      const acceptedIds = new Set(validation.review.communicatedIdeas.map((idea) => idea.factId));
+      const missingIds = item.ideas.filter((idea) => !acceptedIds.has(idea.factId));
+      if (missingIds.length === 0) {
+        allIdeasAccepted = true;
+      } else {
+        ideaFalseRejections += 1;
+        for (const missing of missingIds) {
+          reasons.push(`idea_descartada(${missing.factId}): "${missing.evidenceFragment}"`);
+        }
+        for (const discarded of validation.discardedIssues) {
+          reasons.push(`${discarded.code}: ${discarded.detail}`);
+        }
+      }
+    }
+
+    const accepted = referenceAccepted && allIdeasAccepted;
+    if (accepted) {
+      acceptedCases += 1;
+      bySkill[item.skill].accepted += 1;
+    } else {
+      bySkill[item.skill].rejected += 1;
+    }
+
+    results.push(
+      Object.freeze({
+        id: item.id,
+        skill: item.skill,
+        pattern: item.pattern,
+        referenceAccepted,
+        allIdeasAccepted,
+        accepted,
+        expectedIdeasCount: item.ideas.length,
+        acceptedIdeasCount,
+        reasons: Object.freeze(reasons),
+      }),
+    );
+  }
+
+  const falseRejections = cases.length - acceptedCases;
+  const falseRejectionRatePct =
+    cases.length > 0 ? Number(((falseRejections / cases.length) * 100).toFixed(2)) : 0;
+
+  return Object.freeze({
+    totalCases: cases.length,
+    acceptedCases,
+    falseRejections,
+    falseRejectionRatePct,
+    referenceFalseRejections,
+    ideaFalseRejections,
+    bySkill,
+    results: Object.freeze(results),
+  });
+}
 
 export function loadTutorEvalCases(
   fixturePath = resolve(process.cwd(), "tests/fixtures/tutor/cases.json"),

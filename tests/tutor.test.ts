@@ -1774,4 +1774,72 @@ describe("revisión Sol: bloqueantes 2, 4, 5, 6, 7 y sugerencias", () => {
     const elapsedMs = performance.now() - start;
     assert.ok(elapsedMs < 500, `sanitize tardó demasiado: ${elapsedMs.toFixed(1)} ms`);
   });
+
+  test("cláusulas descriptivas de estado/problema: pasivas con acción, contenido ajeno o sujeto incorrecto siguen rechazándose", () => {
+    const facts = [
+      { id: "h1", attribution: "yo" as const, text: "Las consultas eran lentas y añadí índices en PostgreSQL." },
+      { id: "h2", attribution: "equipo" as const, text: "El equipo redujo el tiempo de respuesta un 40%." },
+    ];
+
+    const invalidReferences = [
+      { ref: "The service was migrated, so I added indexes in PostgreSQL.", ids: ["h1"], label: "pasiva con acción" },
+      { ref: "Indexes were added in PostgreSQL because the queries were slow.", ids: ["h1"], label: "pasiva sin agente" },
+      { ref: "The queries were slow, and response time was reduced by 40%.", ids: ["h1", "h2"], label: "pasiva sin agente en equipo" },
+      { ref: "The budget was tight, so I added indexes in PostgreSQL.", ids: ["h1"], label: "cláusula descriptiva sin respaldo en hechos" },
+      { ref: "The main problem was slow queries in Oracle, so I added indexes in PostgreSQL.", ids: ["h1"], label: "entidad inventada en cláusula descriptiva" },
+      { ref: "The main problem was 99% latency, so I added indexes in PostgreSQL.", ids: ["h1"], label: "cifra inventada en cláusula descriptiva" },
+      { ref: "The database queries were slow, so the team added indexes in PostgreSQL.", ids: ["h1"], label: "hecho propio atribuido al equipo tras estado" },
+      { ref: "The database queries were slow, so Ana added indexes in PostgreSQL.", ids: ["h1"], label: "tercero tras cláusula descriptiva" },
+      { ref: "The queries were slow, so I added indexes in PostgreSQL, which reduced response time by 40%.", ids: ["h1", "h2"], label: "which sin atribución colectiva para equipo" },
+    ];
+
+    for (const item of invalidReferences) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [],
+          corrections: [],
+          referenceSentenceEn: item.ref,
+          referenceFactIds: item.ids,
+          nextTurnTip: "Mantén la atribución de cada hecho.",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "How did you deal with slow queries?",
+          confirmedFacts: facts,
+          answerText: "The queries were slow, so I added indexes in PostgreSQL.",
+        },
+      );
+      assert.equal(out.ok, false, `Debió rechazar: ${item.label}`);
+    }
+
+    // Ideas con cláusula descriptiva seguida de negación o tercero siguen descartándose.
+    for (const badIdeaCase of [
+      {
+        answer: "The queries were slow, so I did not add indexes in PostgreSQL.",
+        fragment: "The queries were slow, so I did not add indexes",
+      },
+      {
+        answer: "The queries were slow, so Ana added indexes in PostgreSQL.",
+        fragment: "The queries were slow, so Ana added indexes",
+      },
+    ]) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: badIdeaCase.fragment }],
+          corrections: [],
+          referenceSentenceEn: "The queries were slow, so I added indexes in PostgreSQL.",
+          referenceFactIds: ["h1"],
+          nextTurnTip: "Cuenta solo acciones que realizaste.",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "How did you deal with slow queries?",
+          confirmedFacts: facts,
+          answerText: badIdeaCase.answer,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `Debió descartar: ${badIdeaCase.answer}`);
+    }
+  });
 });

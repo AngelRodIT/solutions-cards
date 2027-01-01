@@ -4,6 +4,8 @@ import {
   calculateRealEvaluationMaxCost,
   checkRealEvaluationGuard,
   createFakeEvalProvider,
+  evaluateReasonableAcceptance,
+  loadReasonableTutorCases,
   loadTutorEvalCases,
   REAL_EVAL_ALLOW_ENV,
   runTutorEvaluation,
@@ -74,9 +76,10 @@ async function main() {
       provider: createFakeEvalProvider(cases),
       config,
     });
+    const reasonableSummary = evaluateReasonableAcceptance(loadReasonableTutorCases());
 
     if (args.json) {
-      process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ summary, reasonableSummary }, null, 2)}\n`);
     } else {
       process.stdout.write("========================================================================\n");
       process.stdout.write("[SIMULACIÓN — PROVEEDOR FALSO] Ningún resultado proviene de Amazon Bedrock.\n");
@@ -85,6 +88,11 @@ async function main() {
         `Casos: ${summary.passedCases}/${summary.sampleSize} aprobados ` +
           `(presentarse: ${summary.bySkill.presentarse.passed}/${summary.bySkill.presentarse.total}, ` +
           `explicar-proyecto: ${summary.bySkill["explicar-proyecto"].passed}/${summary.bySkill["explicar-proyecto"].total})\n`,
+      );
+      process.stdout.write(
+        `Frases razonables (rechazo indebido): ${reasonableSummary.acceptedCases}/${reasonableSummary.totalCases} aceptadas ` +
+          `(tasa de rechazo indebido: ${reasonableSummary.falseRejectionRatePct}% — ` +
+          `ref: ${reasonableSummary.referenceFalseRejections}, ideas: ${reasonableSummary.ideaFalseRejections})\n`,
       );
       process.stdout.write(
         `Formatos válidos: ${summary.validFormatCount}/${summary.sampleSize} | Reintentos: ${summary.retriesUsed}\n`,
@@ -102,7 +110,7 @@ async function main() {
       );
       process.stdout.write(`Fuente de referencia: ${summary.maxCostEstimate.pricingSourceUrl}\n`);
     }
-    if (summary.failedCases > 0) {
+    if (summary.failedCases > 0 || reasonableSummary.falseRejections > 0) {
       process.exitCode = 1;
     }
     return;

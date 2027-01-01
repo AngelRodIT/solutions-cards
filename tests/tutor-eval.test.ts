@@ -6,6 +6,8 @@ import {
   checkRealEvaluationGuard,
   createFakeEvalProvider,
   estimateMaxEvaluationCost,
+  evaluateReasonableAcceptance,
+  loadReasonableTutorCases,
   loadTutorEvalCases,
   REAL_EVAL_ALLOW_ENV,
   runTutorEvaluation,
@@ -323,6 +325,20 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     assert.equal(badSummary.passedCases, 9);
     assert.equal(badSummary.failedCases, 11);
   });
+
+  test("tabla de frases razonables (>= 30 en ambas habilidades) mide y cumple 0% de rechazo indebido en referencias e ideas", () => {
+    const reasonable = loadReasonableTutorCases();
+    assert.ok(reasonable.length >= 30, `Se esperaban al menos 30 casos, hay ${reasonable.length}`);
+    assert.ok(reasonable.filter((item) => item.skill === "presentarse").length >= 15);
+    assert.ok(reasonable.filter((item) => item.skill === "explicar-proyecto").length >= 15);
+
+    const summary = evaluateReasonableAcceptance(reasonable);
+    assert.equal(summary.totalCases, reasonable.length);
+    assert.equal(summary.referenceFalseRejections, 0, JSON.stringify(summary.results.filter((r) => !r.referenceAccepted)));
+    assert.equal(summary.ideaFalseRejections, 0, JSON.stringify(summary.results.filter((r) => !r.allIdeasAccepted)));
+    assert.equal(summary.falseRejections, 0);
+    assert.equal(summary.falseRejectionRatePct, 0);
+  });
 });
 
 describe("criterios 9 y 10: comando de evaluación seguro y sin resultados simulados como reales", () => {
@@ -335,6 +351,7 @@ describe("criterios 9 y 10: comando de evaluación seguro y sin resultados simul
     });
     assert.match(output, /SIMULACIÓN — PROVEEDOR FALSO/);
     assert.match(output, /Casos: 20\/20 aprobados/);
+    assert.match(output, /Frases razonables \(rechazo indebido\): 34\/34 aceptadas \(tasa de rechazo indebido: 0%/);
     assert.match(output, /tarifa SIN verificar/);
   });
 

@@ -447,6 +447,52 @@ const COMMON_ENGLISH_SENTENCE_STARTERS = new Set([
   "later",
   "finally",
   "also",
+  "therefore",
+  "consequently",
+  "furthermore",
+  "moreover",
+  "additionally",
+  "meanwhile",
+  "together",
+  "working",
+  "using",
+  "adding",
+  "building",
+  "maintaining",
+  "focusing",
+  "handling",
+  "collaborating",
+  "last",
+  "next",
+  "every",
+  "each",
+  "over",
+  "throughout",
+  "within",
+  "without",
+  "overall",
+  "specifically",
+  "typically",
+  "usually",
+  "generally",
+  "earlier",
+  "eventually",
+  "instead",
+  "still",
+  "even",
+  "once",
+  "until",
+  "unless",
+  "whereas",
+  "though",
+  "both",
+  "many",
+  "most",
+  "several",
+  "some",
+  "one",
+  "two",
+  "three",
   "so",
   "and",
   "but",
@@ -548,8 +594,11 @@ const CLAUSE_NEGATION_RE =
 const NEGATIVE_FACT_MARKER_RE = /\b(?:no\s+|nunca|jam[aá]s|sin\s+)\b/i;
 
 // Punto 1 (ronda 2): determinación estricta del sujeto en la cláusula propia de la evidencia.
-const LEADING_CLAUSE_CONNECTORS_RE =
-  /^(?:(?:while|when|because|after|before|although|though|whereas|since|until|unless|and|but|so|then|also|currently|actually|recently|previously|initially|later|however|meanwhile|finally|in\s+that\s+project|for\s+that\s+project|at\s+work|there),?\s+)*/i;
+const LEADING_DISCOURSE_TRANSITIONS_RE =
+  /^(?:(?:as\s+a\s+result|after\s+that|in\s+addition|in\s+that\s+project|for\s+that\s+project|at\s+work|working\s+together|together|therefore|consequently|furthermore|moreover|additionally|however|meanwhile|finally|currently|actually|recently|previously|initially|later|then|also|and|but|so),?\s+)+/i;
+
+const LEADING_SUBORDINATORS_RE =
+  /^(?:(?:while|when|because|after|before|although|though|whereas|since|until|unless|so\s+that),?\s+)+/i;
 
 const THIRD_PARTY_SUBJECT_RE =
   /^(?:(?:my|a|an|the|another|one|our)\s+(?:colleague|coworker|co-worker|teammate|manager|boss|lead|tech\s+lead|supervisor|architect|friend|partner|contractor|vendor|client|intern|peer|other\s+(?:developer|engineer|person|member|team))|(?:he|she|they|someone(?:\s+else)?|somebody(?:\s+else)?|another\s+(?:person|developer|engineer|team)))\b/i;
@@ -560,13 +609,47 @@ const JOINT_SUBJECT_WITH_I_RE =
 const ASSISTING_OTHER_PERSON_RE =
   /^I(?:'ve|'d)?\s+(?:helped|help|assisted|assist|supported|support|watched|watch|saw|see|observed|observe|let|had|asked|told)\s+(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|manager|lead|partner|friend|team)|him|her|them)\s+(?:to\s+|in\s+)?[a-z]+/;
 
-const PASSIVE_CLAUSE_RE =
-  /\b(?:was|were|got|has\s+been|had\s+been|is\s+being|was\s+being)\s+[a-z]{3,}(?:ed|en|built|made|written|done|run|cut|put|sent|fixed|led|kept)\b/i;
+const STATIVE_PARTICIPLE_ADJECTIVES = new Set([
+  "scattered",
+  "repeated",
+  "outdated",
+  "delayed",
+  "broken",
+  "crowded",
+  "overloaded",
+  "unstructured",
+  "blocked",
+  "stuck",
+  "deprecated",
+  "corrupted",
+  "fragmented",
+  "duplicated",
+  "misconfigured",
+  "limited",
+  "complicated",
+  "focused",
+  "involved",
+  "based",
+  "located",
+  "tired",
+  "nervous",
+  "needed",
+  "required",
+  "expected",
+  "missing",
+  "failing",
+]);
 
+const PASSIVE_CLAUSE_RE =
+  /\b(?:was|were|got|has\s+been|had\s+been|is\s+being|was\s+being)\s+([a-z]{3,}(?:ed|en|built|made|written|done|run|cut|put|sent|fixed|led|kept))\b/i;
+
+const PASSIVE_BY_AGENT_RE = /\bby\s+[a-zA-Z]/;
 const PASSIVE_BY_ME_RE = /\bby\s+me\b/i;
 const PASSIVE_BY_TEAM_RE = /\bby\s+(?:the\s+team|my\s+team|our\s+team|us)\b/i;
 
 const EXPLICIT_FIRST_PERSON_SUBJECT_RE = /^I(?:'ve|'m|'d|'ll|\s)/;
+const EXPLICIT_FIRST_PERSON_SELF_DESCRIPTION_RE =
+  /^my\s+(?:(?:main|primary|current|daily|core)\s+)?(?:focus|background|role|responsibilit(?:y|ies)|job|work|experience|specialty|area|strength)\b/i;
 const EXPLICIT_COLLECTIVE_SUBJECT_RE = /^(?:we(?:'ve|'re|'d|'ll|\s)|(?:the|my|our)\s+team\b)/i;
 const ANAPHORIC_OBJECT_SUBJECT_RE = /^(?:it|this|that)\s+[a-z]+/i;
 
@@ -982,19 +1065,39 @@ interface SentenceClauseContext {
   readonly sentence: string;
   readonly subClauses: readonly ClauseSpan[];
   readonly matchedIndex: number;
+  readonly overlappingIndices: readonly number[];
 }
 
+const LEADING_SUBORDINATE_COMMA_SPLIT_RE =
+  /^(?:because|since|when|while|although|though|whereas|if|after|before)\s+[^,!?;]{3,140},\s+/i;
+
+const CLAUSE_HAS_VERB_RE =
+  /\b(?:am|is|are|was|were|be|been|being|have|has|had|do|does|did|can|could|will|would|should|may|might|must|fail(?:s|ed)?|take(?:s)?|took|caus(?:e|es|ed|ing)|lack(?:s|ed)?|need(?:s|ed)?|requir(?:e|es|ed)|happen(?:s|ed)?|occur(?:s|red)?|persist(?:s|ed)?|slow(?:s|ed)?|migrat(?:e|es|ed)|built|build(?:s)?|creat(?:e|es|ed)|add(?:s|ed)?|put|writ(?:e|es)|wrote|reduc(?:e|es|ed)|fix(?:es|ed)?|validat(?:e|es|ed)|handl(?:e|es|ed)|design(?:s|ed)?|develop(?:s|ed)?|maintain(?:s|ed)?|configur(?:e|es|ed)|automat(?:e|es|ed)|document(?:s|ed)?|review(?:s|ed)?|clean(?:s|ed)?|deploy(?:s|ed)?|redesign(?:s|ed)?)\b/i;
+
 /**
- * Divide una oración en sub-cláusulas respetando `while`, `when`, `because`, `after`, `before`,
- * `although`, `whereas`, `and`, `but`, `so` sin partir sujetos compuestos como «Ana and I».
+ * Divide una oración en sub-cláusulas respetando subordinantes (`while`, `when`, `because`, `since`,
+ * `after`, `before`, `although`, `whereas`), cláusulas subordinadas iniciales seguidas de coma y
+ * coordinantes (`and`, `but`, `so`, `, which`) sin partir sujetos compuestos como «Ana and I».
  */
 function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): ClauseSpan[] {
   const splitPoints: number[] = [0];
 
-  // 1. Subordinantes que siempre abren cláusula (`while`, `when`, `because`, `although`, `whereas`, `though`, `until`, `unless`).
+  // 0. Cláusula subordinada inicial con verbo finito seguida de coma («Because X was slow, I added...»).
+  const leadingSub = LEADING_SUBORDINATE_COMMA_SPLIT_RE.exec(sentence);
+  if (leadingSub && CLAUSE_HAS_VERB_RE.test(leadingSub[0])) {
+    splitPoints.push(leadingSub[0].length);
+  }
+
+  // 1. Subordinantes que siempre abren cláusula (`while`, `when`, `because`, `although`, `whereas`, `though`, `until`, `unless`, `so that`).
   for (const match of sentence.matchAll(
-    /(?:,\s*|\s+)(?:while|when|because|although|though|whereas|until|unless)\s+/gi,
+    /(?:,\s*|\s+)(?:while|when|because|although|though|whereas|until|unless|so\s+that)\s+/gi,
   )) {
+    const idx = match.index ?? 0;
+    if (idx > 0) splitPoints.push(idx);
+  }
+
+  // 1b. Cláusula relativa `, which ...` conservando `which` al inicio de la sub-cláusula.
+  for (const match of sentence.matchAll(/,\s+(?=which\b)/gi)) {
     const idx = match.index ?? 0;
     if (idx > 0) splitPoints.push(idx);
   }
@@ -1044,9 +1147,18 @@ function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): Clau
   return spans;
 }
 
+function isSentenceBoundaryPunctuation(text: string, index: number): boolean {
+  const ch = text[index]!;
+  if (ch === "!" || ch === "?" || ch === ";" || ch === "\n") return true;
+  if (ch !== ".") return false;
+  // Evita cortar en puntos internos de identificadores o decimales como `Node.js`, `Next.js`, `v1.0`.
+  const next = text[index + 1];
+  return next === undefined || /\s/.test(next);
+}
+
 /**
  * Localiza las oraciones y sub-cláusulas completas que contienen literalmente `evidenceFragment`
- * y selecciona la sub-cláusula que corresponde al hecho `linkedFact`.
+ * y selecciona las sub-cláusulas superpuestas para el hecho `linkedFact`.
  */
 function findEvidenceClauseContexts(
   answerText: string,
@@ -1062,14 +1174,12 @@ function findEvidenceClauseContexts(
 
     let sentStart = idx;
     while (sentStart > 0) {
-      const ch = answerText[sentStart - 1]!;
-      if (ch === "." || ch === "!" || ch === "?" || ch === ";" || ch === "\n") break;
+      if (isSentenceBoundaryPunctuation(answerText, sentStart - 1)) break;
       sentStart -= 1;
     }
     let sentEnd = idx + evidenceFragment.length;
     while (sentEnd < answerText.length) {
-      const ch = answerText[sentEnd]!;
-      if (ch === "." || ch === "!" || ch === "?" || ch === ";" || ch === "\n") {
+      if (isSentenceBoundaryPunctuation(answerText, sentEnd)) {
         sentEnd += 1;
         break;
       }
@@ -1102,6 +1212,7 @@ function findEvidenceClauseContexts(
         sentence,
         subClauses,
         matchedIndex: best.index,
+        overlappingIndices: overlapping.map((item) => item.index),
       });
     }
 
@@ -1119,7 +1230,7 @@ function isClauseNegatedForFact(clause: string, fact: TutorConfirmedFact): boole
 }
 
 const LEADING_INTRO_COMMA_PREFIX_RE =
-  /^(?:(?:in|at|on|for|during|before|after|since|from|by|as|to|over|within|throughout|back\s+in|last|this|every|each|earlier|recently|currently|actually|previously|initially|finally|eventually|overall|specifically|typically|usually|generally)\b[^,!?;]{0,55}|(?:[a-z0-9-]+\s+){1,3}ago),\s+/i;
+  /^(?:(?:in|at|on|for|during|before|after|since|from|by|as|to|over|within|throughout|back\s+in|last|this|every|each|earlier|recently|currently|actually|previously|initially|finally|eventually|overall|specifically|typically|usually|generally|working|using|focusing|building|adding|maintaining)\b[^,!?;]{0,65}|(?:[a-z0-9-]+\s+){1,3}ago),\s+/i;
 
 const LEADING_INTRO_NO_COMMA_RE =
   /^(?:(?:in|at|on|for|during|before|after|since|from|over|as)\s+(?:the\s+|my\s+|our\s+|that\s+|this\s+|a\s+|an\s+)?(?:[a-z0-9-]+\s+){1,4}|(?:last|this|every|each)\s+(?:year|month|week|quarter|sprint|role|job|project)\s+)(?=(?:I(?:'ve|'m|'d|'ll|\s)|we(?:'ve|'re|'d|'ll|\s)|(?:the|my|our)\s+team\b))/i;
@@ -1129,20 +1240,30 @@ const FINITE_CLAUSE_VERB_IN_PREFIX_RE =
 
 function stripLeadingConnectors(clause: string): string {
   let current = clause.replace(/^,\s*/, "").trim();
-  for (let step = 0; step < 3; step += 1) {
-    const afterConn = current.replace(LEADING_CLAUSE_CONNECTORS_RE, "").trim();
-    if (afterConn !== current) {
-      current = afterConn;
+  for (let step = 0; step < 4; step += 1) {
+    // 1. Transiciones discursivas fijas («As a result,», «Therefore,», «After that,», «Working together,», «so», «and»).
+    const afterTransition = current.replace(LEADING_DISCOURSE_TRANSITIONS_RE, "").trim();
+    if (afterTransition !== current) {
+      current = afterTransition;
       continue;
     }
+    // 2. Complementos iniciales con coma («Since 2021,», «In my last project,», «To resolve...,», «By adding...,»)
+    // ANTES de quitar subordinantes sueltos (`since`, `after`, `before`).
     const commaMatch = LEADING_INTRO_COMMA_PREFIX_RE.exec(current);
     if (commaMatch && !FINITE_CLAUSE_VERB_IN_PREFIX_RE.test(commaMatch[1]!)) {
       current = current.slice(commaMatch[0].length).trim();
       continue;
     }
+    // 3. Complementos iniciales sin coma («Last year I migrated...»).
     const noCommaMatch = LEADING_INTRO_NO_COMMA_RE.exec(current);
     if (noCommaMatch && !FINITE_CLAUSE_VERB_IN_PREFIX_RE.test(noCommaMatch[0])) {
       current = current.slice(noCommaMatch[0].length).trim();
+      continue;
+    }
+    // 4. Subordinantes que abren cláusula («while ...», «because ...», «when ...», «since ...», «so that ...»).
+    const afterSub = current.replace(LEADING_SUBORDINATORS_RE, "").trim();
+    if (afterSub !== current) {
+      current = afterSub;
       continue;
     }
     break;
@@ -1150,25 +1271,85 @@ function stripLeadingConnectors(clause: string): string {
   return current;
 }
 
+function isActionPassiveClause(normalized: string): boolean {
+  const match = PASSIVE_CLAUSE_RE.exec(normalized);
+  if (!match) return false;
+  const participle = match[1]!.toLowerCase();
+  if (STATIVE_PARTICIPLE_ADJECTIVES.has(participle) && !PASSIVE_BY_AGENT_RE.test(normalized)) {
+    return false;
+  }
+  return true;
+}
+
+function isWordGroundedInSourceByConcept(word: string, sourceText: string): boolean {
+  const lower = stripAccents(word.toLowerCase());
+  if (lower.length < 3) return false;
+  if (isTermGroundedInSource(word, sourceText)) return true;
+  if (
+    BILINGUAL_CONCEPT_PAIRS.some(
+      ([esRe, enRe]) => esRe.test(sourceText) && enRe.test(lower),
+    )
+  ) {
+    return true;
+  }
+  const sourceTokens = extractWordTokens(sourceText);
+  return sourceTokens.some(
+    (st) => st === lower || (st.length >= 4 && lower.length >= 4 && st.slice(0, 4) === lower.slice(0, 4)),
+  );
+}
+
 type ReferenceClauseSubjectKind =
   | "solo_i"
   | "collective"
-  | "inanimate_context"
+  | "descriptive_context"
   | "third_party_or_unknown";
 
 const COORDINATED_VP_START_RE =
   /^(?:led|won|built|created|managed|designed|developed|reduced|increased|improved|delivered|launched|mentored|trained|supervised|received|earned|achieved|drove|grew|saved|cut|scaled|migrated|added|wrote|fixed|maintained|configured|monitored|monitor|manage|documented|validated|tested|reviewed|optimized|redesigned|deployed|handled|cleaned|released|automated|oversaw|helped|help|provide|provided)\b/i;
 
-const INANIMATE_STATE_CONTEXT_RE =
-  /^(?:the\s+)?(?:queries|response\s+times?|latency|deployments?|builds?|checks?|reports?|alerts?|errors?|systems?|pages?|requests?|processes?)\s+(?:were|was|are|is)\s+(?:slow|high|manual|repetitive|failing|unstable|delayed|long)\b/i;
+const DESCRIPTIVE_EXISTENTIAL_RE =
+  /^there\s+(?:is|are|was|were|has\s+been|have\s+been|had\s+been)\b/i;
+
+const DESCRIPTIVE_IMPERSONAL_IT_RE =
+  /^it\s+(?:is|was|became|seemed|took|takes|had|has|required|requires|needed|needs|caused|causes|helped|helps|allowed|allows|enabled|enables|meant|means|kept|keeps)\b/i;
+
+const DESCRIPTIVE_RELATIVE_WHICH_RE =
+  /^which\s+(?:is|are|was|were|has|have|had|helps?|helped|allows?|allowed|enables?|enabled|keeps?|kept|makes?|made|means?|meant|causes?|caused|takes?|took|supports?|supported|prevents?|prevented|avoids?|avoided|protects?|protected)\b/i;
+
+const DESCRIPTIVE_COPULAR_STATE_RE =
+  /^(?:(?:the|a|an|this|that|these|those|my|our)\s+)?[a-z][a-z0-9'.-]*(?:\s+(?:of|in|on|for|with|to)?\s*[a-z][a-z0-9'.-]*){0,6}\s+(?:is|are|was|were|became|remained|seemed)\b/i;
+
+const DESCRIPTIVE_PROBLEM_VERB_RE =
+  /^(?:(?:the|a|an|this|that|these|those)\s+)?[a-z][a-z0-9'.-]*(?:\s+(?:of|in|on|for|with)?\s*[a-z][a-z0-9'.-]*){0,5}\s+(?:had|has|have|took|take(?:s)?|caus(?:e|es|ed)|fail(?:s|ed)?|lack(?:s|ed)?|need(?:s|ed)?|requir(?:e|es|ed)|depend(?:s|ed)?|contain(?:s|ed)?|exist(?:s|ed)?|occur(?:s|red)?|happen(?:s|ed)?|persist(?:s|ed)?|slow(?:s|ed)?\s+down)\b/i;
+
+/**
+ * Regla general: una cláusula con cosa/estado/contexto como sujeto (existencial, `it`, `which`,
+ * copulativa sin pasiva de acción o verbo descriptivo de problema/estado) no atribuye un logro
+ * a nadie y no exige `I` ni `we`.
+ */
+function isDescriptiveContextClause(normalized: string): boolean {
+  if (isActionPassiveClause(normalized)) return false;
+  if (
+    DESCRIPTIVE_EXISTENTIAL_RE.test(normalized) ||
+    DESCRIPTIVE_IMPERSONAL_IT_RE.test(normalized) ||
+    DESCRIPTIVE_RELATIVE_WHICH_RE.test(normalized) ||
+    DESCRIPTIVE_COPULAR_STATE_RE.test(normalized) ||
+    DESCRIPTIVE_PROBLEM_VERB_RE.test(normalized)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 function classifyReferenceClauseSubject(
   clause: string,
   previousSubjectKind: ReferenceClauseSubjectKind | null,
+  sourceText: string,
 ): ReferenceClauseSubjectKind {
   const normalized = stripLeadingConnectors(clause);
 
-  if (PASSIVE_CLAUSE_RE.test(normalized)) {
+  // Pasiva con acción («The service was migrated», «Response time was reduced»): siempre exige agente válido.
+  if (isActionPassiveClause(normalized)) {
     if (PASSIVE_BY_ME_RE.test(normalized)) return "solo_i";
     if (PASSIVE_BY_TEAM_RE.test(normalized)) return "collective";
     return "third_party_or_unknown";
@@ -1185,7 +1366,11 @@ function classifyReferenceClauseSubject(
   const properMatch = PROPER_NOUN_SUBJECT_RE.exec(normalized);
   if (properMatch) {
     const firstWord = properMatch[1]!.toLowerCase();
-    if (!COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord)) {
+    const isStarterOrGroundedThing =
+      COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord) ||
+      (isWordGroundedInSourceByConcept(firstWord, sourceText) &&
+        isDescriptiveContextClause(normalized));
+    if (!isStarterOrGroundedThing) {
       return "third_party_or_unknown";
     }
   }
@@ -1194,15 +1379,23 @@ function classifyReferenceClauseSubject(
     return "collective";
   }
 
-  if (EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized)) {
+  if (
+    EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized) ||
+    EXPLICIT_FIRST_PERSON_SELF_DESCRIPTION_RE.test(normalized)
+  ) {
     if (COLLECTIVE_MARKER.test(normalized) && !SOLO_FIRST_PERSON_ACTION.test(normalized)) {
       return "collective";
     }
     return "solo_i";
   }
 
-  if (INANIMATE_STATE_CONTEXT_RE.test(normalized)) {
-    return "inanimate_context";
+  // Cláusula relativa `which ...` que menciona explícitamente al equipo -> colectiva.
+  if (/^which\b/i.test(normalized) && COLLECTIVE_MARKER.test(normalized)) {
+    return "collective";
+  }
+
+  if (isDescriptiveContextClause(normalized)) {
+    return "descriptive_context";
   }
 
   if (
@@ -1220,75 +1413,119 @@ function classifyReferenceClauseSubject(
   return "third_party_or_unknown";
 }
 
-function hasThirdPartyOrUndeterminedSubject(
+function classifyIdeaSubClauseSubject(
   context: SentenceClauseContext,
+  clauseIndex: number,
   attribution: TutorConfirmedFact["attribution"],
-): boolean {
-  const clause = context.subClauses[context.matchedIndex]!.text;
+  factText: string,
+): "valid_agent" | "descriptive_context" | "invalid_subject" {
+  const clause = context.subClauses[clauseIndex]!.text;
   const normalized = stripLeadingConnectors(clause);
 
   // Sujeto compuesto con otra persona ("Ana and I", "My colleague and I"): no es logro individual `yo`.
   if (JOINT_SUBJECT_WITH_I_RE.test(normalized)) {
-    return attribution === "yo";
+    return attribution === "yo" ? "invalid_subject" : "valid_agent";
   }
 
   // Sujeto explícito de tercera persona ("My colleague...", "he...", "they...").
   if (THIRD_PARTY_SUBJECT_RE.test(normalized)) {
-    return true;
+    return "invalid_subject";
   }
 
-  // Sujeto por nombre propio ("Ana migrated...", "Carlos built...").
+  // Sujeto por nombre propio ("Ana migrated...", "Carlos built..."), distinguiendo sustantivo común al inicio de frase.
   const properMatch = PROPER_NOUN_SUBJECT_RE.exec(normalized);
   if (properMatch) {
     const firstWord = properMatch[1]!.toLowerCase();
-    if (!COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord)) {
-      return true;
+    const isStarterOrGroundedThing =
+      COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord) ||
+      (isWordGroundedInSourceByConcept(firstWord, factText) &&
+        isDescriptiveContextClause(normalized));
+    if (!isStarterOrGroundedThing) {
+      return "invalid_subject";
     }
   }
 
   // Verbo de ayuda/delegación/observación a otra persona ("I helped Ana migrate...").
   if (ASSISTING_OTHER_PERSON_RE.test(normalized)) {
-    return true;
+    return "invalid_subject";
   }
 
-  // Voz pasiva ("The service was migrated by Ana" o pasiva sin agente "was migrated to Node.js").
-  if (PASSIVE_CLAUSE_RE.test(normalized)) {
+  // Voz pasiva con acción ("The service was migrated by Ana" o pasiva sin agente "was migrated to Node.js").
+  if (isActionPassiveClause(normalized)) {
     if (attribution === "yo") {
-      return !PASSIVE_BY_ME_RE.test(normalized);
+      return PASSIVE_BY_ME_RE.test(normalized) ? "valid_agent" : "invalid_subject";
     }
-    return !PASSIVE_BY_TEAM_RE.test(normalized);
+    return PASSIVE_BY_TEAM_RE.test(normalized) ? "valid_agent" : "invalid_subject";
   }
 
   if (attribution === "yo") {
-    // Colectivo puro no cuenta como acción individual `yo`.
     if (EXPLICIT_COLLECTIVE_SUBJECT_RE.test(normalized)) {
-      return true;
+      return "invalid_subject";
     }
-    // Sujeto explícito en primera persona singular ("I ...").
-    if (EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized)) {
-      return false;
+    if (
+      EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized) ||
+      EXPLICIT_FIRST_PERSON_SELF_DESCRIPTION_RE.test(normalized)
+    ) {
+      return "valid_agent";
     }
-    // Cláusula anafórica ("and it help reduce manual checks") precedida en la misma oración
-    // por una cláusula propia ("I ...") sin sujeto ajeno.
-    if (ANAPHORIC_OBJECT_SUBJECT_RE.test(normalized) && context.matchedIndex > 0) {
-      const prev = stripLeadingConnectors(context.subClauses[context.matchedIndex - 1]!.text);
+    // Cláusula anafórica ("and it help reduce manual checks") precedida en la misma oración por `I ...`.
+    if (ANAPHORIC_OBJECT_SUBJECT_RE.test(normalized) && clauseIndex > 0) {
+      const prev = stripLeadingConnectors(context.subClauses[clauseIndex - 1]!.text);
       if (
         EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(prev) &&
         !ASSISTING_OTHER_PERSON_RE.test(prev) &&
         !JOINT_SUBJECT_WITH_I_RE.test(prev)
       ) {
-        return false;
+        return "valid_agent";
       }
     }
-    // Si no se puede determinar que el sujeto es `I`, se descarta.
-    return true;
+    // Cláusula descriptiva de problema/estado/contexto con cosa como sujeto (sin atribuir logro).
+    if (isDescriptiveContextClause(normalized)) {
+      return "descriptive_context";
+    }
+    return "invalid_subject";
   }
 
-  // attribution === "equipo": requiere sujeto o marca colectiva, nunca `I` en singular solo.
+  // attribution === "equipo": requiere sujeto o marca colectiva en cláusulas de acción; cláusula descriptiva es válida si acompaña al equipo.
   if (EXPLICIT_COLLECTIVE_SUBJECT_RE.test(normalized) || COLLECTIVE_MARKER.test(normalized)) {
-    return false;
+    return "valid_agent";
   }
-  return true;
+  if (EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized)) {
+    return "invalid_subject";
+  }
+  if (isDescriptiveContextClause(normalized)) {
+    return "descriptive_context";
+  }
+  return "invalid_subject";
+}
+
+function hasThirdPartyOrUndeterminedSubject(
+  context: SentenceClauseContext,
+  attribution: TutorConfirmedFact["attribution"],
+  factText: string,
+): boolean {
+  const indices =
+    context.overlappingIndices.length > 0 ? context.overlappingIndices : [context.matchedIndex];
+
+  let hasValidAgent = false;
+  let allDescriptive = true;
+
+  for (const idx of indices) {
+    const verdict = classifyIdeaSubClauseSubject(context, idx, attribution, factText);
+    if (verdict === "invalid_subject") {
+      return true;
+    }
+    if (verdict === "valid_agent") {
+      hasValidAgent = true;
+      allDescriptive = false;
+    }
+  }
+
+  if (hasValidAgent) return false;
+  // Para hechos de equipo, se exige marca/sujeto colectivo en alguna cláusula de la evidencia.
+  if (attribution === "equipo") return true;
+  // Para hechos propios, una cláusula puramente descriptiva cuyo contenido coincide con el hecho no exige `I`.
+  return !allDescriptive;
 }
 
 function isTermGroundedInSource(term: string, sourceText: string): boolean {
@@ -1347,7 +1584,11 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
       if (ALLOWED_NON_ENTITY_PROPER_WORDS.has(lower)) continue;
 
       const atSentenceStart = (match.index ?? 0) === 0;
-      if (atSentenceStart && COMMON_ENGLISH_SENTENCE_STARTERS.has(lower)) {
+      if (
+        atSentenceStart &&
+        (COMMON_ENGLISH_SENTENCE_STARTERS.has(lower) ||
+          isWordGroundedInSourceByConcept(lower, allowedSource))
+      ) {
         continue;
       }
 
@@ -1366,13 +1607,37 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
   return [...ungrounded];
 }
 
-function splitReferenceClauses(sentence: string): string[] {
-  return sentence
-    .split(
-      /(?<=[.!?])\s+|;\s+|,\s+(?:and|so|while|but|where|which)\s+|\s+(?:while|whereas|although|resulting\s+in|leading\s+to)\s+|\s+and\s+(?=(?:I\b|we\b|the\s+team\b|our\s+team\b|led\b|won\b|built\b|created\b|managed\b|designed\b|developed\b|reduced\b|increased\b|improved\b|delivered\b|launched\b|mentored\b|trained\b|supervised\b|received\b|earned\b|achieved\b|drove\b|grew\b|saved\b|cut\b|scaled\b|migrated\b|added\b|wrote\b|fixed\b|maintained\b|configured\b|monitored\b|documented\b|validated\b|tested\b|reviewed\b|optimized\b|redesigned\b|deployed\b|handled\b|cleaned\b|released\b|automated\b|oversaw\b|had\b|help\w*\b))/i,
-    )
+function splitReferenceClauses(text: string): string[] {
+  const sentences = text
+    .split(/(?<=[.!?])\s+|;\s+/)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
+
+  const clauses: string[] = [];
+  for (const sentence of sentences) {
+    // 1. Cláusula subordinada inicial con verbo finito seguida de coma («Because X was slow, I added...»).
+    const initialSegments: string[] = [];
+    const leadingSub = LEADING_SUBORDINATE_COMMA_SPLIT_RE.exec(sentence);
+    if (leadingSub && CLAUSE_HAS_VERB_RE.test(leadingSub[0])) {
+      initialSegments.push(leadingSub[0].replace(/,\s*$/, "").trim());
+      initialSegments.push(sentence.slice(leadingSub[0].length).trim());
+    } else {
+      initialSegments.push(sentence);
+    }
+
+    // 2. División por coordinantes, subordinantes y cláusulas relativas (conservando `which`).
+    for (const segment of initialSegments) {
+      const parts = segment
+        .split(
+          /,\s+(?=which\b)|,\s+(?:and|so|while|but|where)\s+|\s+(?:while|whereas|although|because|so\s+that|resulting\s+in|leading\s+to)\s+|\s+and\s+(?=(?:I\b|we\b|the\s+team\b|our\s+team\b|my\s+team\b|led\b|won\b|built\b|created\b|managed\b|designed\b|developed\b|reduced\b|increased\b|improved\b|delivered\b|launched\b|mentored\b|trained\b|supervised\b|received\b|earned\b|achieved\b|drove\b|grew\b|saved\b|cut\b|scaled\b|migrated\b|added\b|wrote\b|fixed\b|maintained\b|configured\b|monitored\b|documented\b|validated\b|tested\b|reviewed\b|optimized\b|redesigned\b|deployed\b|handled\b|cleaned\b|released\b|automated\b|oversaw\b|had\b|help\w*\b))/i,
+        )
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      clauses.push(...parts);
+    }
+  }
+
+  return clauses;
 }
 
 /**
@@ -1582,10 +1847,11 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Negación evaluada en la sub-cláusula completa correspondiente a la evidencia.
-      const nonNegatedContexts = contexts.filter(
-        (ctx) => !isClauseNegatedForFact(ctx.subClauses[ctx.matchedIndex]!.text, linkedFact),
-      );
+      // Negación evaluada en las sub-cláusulas superpuestas a la evidencia.
+      const nonNegatedContexts = contexts.filter((ctx) => {
+        const indices = ctx.overlappingIndices.length > 0 ? ctx.overlappingIndices : [ctx.matchedIndex];
+        return indices.every((idx) => !isClauseNegatedForFact(ctx.subClauses[idx]!.text, linkedFact));
+      });
       if (nonNegatedContexts.length === 0) {
         discardedIssues.push({
           code: "idea_negated_in_clause",
@@ -1595,9 +1861,9 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Sujeto determinado en la propia cláusula del verbo de la evidencia.
+      // Sujeto determinado en la propia cláusula del verbo de la evidencia (respetando cláusulas descriptivas de estado/problema).
       const validSubjectContexts = nonNegatedContexts.filter(
-        (ctx) => !hasThirdPartyOrUndeterminedSubject(ctx, linkedFact.attribution),
+        (ctx) => !hasThirdPartyOrUndeterminedSubject(ctx, linkedFact.attribution, linkedFact.text),
       );
       if (validSubjectContexts.length === 0) {
         discardedIssues.push({
@@ -1923,15 +2189,25 @@ export function validateModelReviewOutput(
           break;
         }
         const bestFacts = scores.filter((item) => item.score === maxScore).map((item) => item.fact);
-        const subjectKind = classifyReferenceClauseSubject(clause, previousSubjectKind);
+        const subjectKind = classifyReferenceClauseSubject(
+          clause,
+          previousSubjectKind,
+          referencedSourceText,
+        );
         clauseRecords.push({ clause, subjectKind, bestFacts });
         if (subjectKind === "solo_i" || subjectKind === "collective") {
           previousSubjectKind = subjectKind;
         }
       }
 
-      // Cada cláusula debe usar un sujeto coherente con la atribución del hecho al que se vincula.
+      // Cada cláusula con acción/resultado atribuible debe usar un sujeto coherente con el hecho vinculado.
+      // Una cláusula puramente descriptiva de problema/estado/contexto con cosa como sujeto ya validada
+      // contra los hechos no atribuye logros ni exige `I` ni `we`.
       for (const record of clauseRecords) {
+        if (record.subjectKind === "descriptive_context") {
+          continue;
+        }
+
         const allTeam = record.bestFacts.every((fact) => fact.attribution === "equipo");
         const allSelf = record.bestFacts.every((fact) => fact.attribution === "yo");
 
@@ -1947,18 +2223,6 @@ export function validateModelReviewOutput(
         } else if (allSelf) {
           if (record.subjectKind === "solo_i") {
             continue;
-          }
-          if (record.subjectKind === "inanimate_context") {
-            const hasSoloActionForSameFact = clauseRecords.some(
-              (other) =>
-                other.subjectKind === "solo_i" &&
-                other.bestFacts.some((fact) =>
-                  record.bestFacts.some((refFact) => refFact.id === fact.id),
-                ),
-            );
-            if (hasSoloActionForSameFact) {
-              continue;
-            }
           }
           fatalIssues.push({
             code: "reference_team_attribution_violation",
