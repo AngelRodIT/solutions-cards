@@ -75,12 +75,15 @@
       "onReset": "new_issues_return_to_neon_and_sol",
       "handover": [
         "cancel_interrupted_delegate",
+        "inspect_pending_files_and_unpublished_commits_for_secrets_personal_data_and_local_files",
+        "stop_and_ask_if_found",
         "commit_wip_in_old_worktree",
         "push_branch",
         "stop_old_local_services",
         "record_sha_and_pending_work_in_issue",
         "launch_new_delegate_with_own_worktree"
-      ]
+      ],
+      "startFromMainOnlyIf": "no_pending_changes_and_no_own_commits"
     }
   },
   "localStateIgnoredByGit": [
