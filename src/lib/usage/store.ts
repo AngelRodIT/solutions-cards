@@ -32,12 +32,11 @@ export type Transition =
   | { to: "released"; evidence: ReleaseEvidence };
 
 export interface UsageStore {
-  reserve(input: ReserveInput, now?: Date): Promise<ReserveOutcome>;
+  reserve(input: ReserveInput): Promise<ReserveOutcome>;
   transition(reservationId: string, transition: Transition): Promise<TransitionOutcome>;
   registerGuestSession(
     sid: string,
     expiresAt: Date,
-    now?: Date,
   ): Promise<{ outcome: "created" } | { outcome: "denied"; reason: string }>;
 }
 
@@ -61,7 +60,7 @@ export function createBackendUsageStore(backendUrl: string): UsageStore {
   }
 
   return {
-    reserve: (input, now) =>
+    reserve: (input) =>
       call<ReserveOutcome>(
         "usage_reserve",
         {
@@ -73,7 +72,6 @@ export function createBackendUsageStore(backendUrl: string): UsageStore {
           p_region: input.region,
           p_model: input.model,
           p_max_units: input.maxUnits,
-          p_now: now?.toISOString() ?? null,
         },
         ["created", "replayed", "denied"],
       ),
@@ -88,10 +86,10 @@ export function createBackendUsageStore(backendUrl: string): UsageStore {
         },
         ["ok", "rejected"],
       ),
-    registerGuestSession: (sid, expiresAt, now) =>
+    registerGuestSession: (sid, expiresAt) =>
       call(
         "usage_register_guest_session",
-        { p_sid: sid, p_expires_at: expiresAt.toISOString(), p_now: now?.toISOString() ?? null },
+        { p_sid: sid, p_expires_at: expiresAt.toISOString() },
         ["created", "denied"],
       ),
   };

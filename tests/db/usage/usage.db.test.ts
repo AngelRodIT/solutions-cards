@@ -26,15 +26,20 @@ const status = cli("status").data;
 const endpoint: string = status.endpoint;
 assert.match(endpoint, /^http:\/\/(localhost|127\.0\.0\.1):\d+$/, "solo contra el backend local");
 
-// La CLI tarda segundos por consulta: solo escribe; las lecturas van por la Data API como service_role.
-const admin = (sql: string): Record<string, unknown>[] => cli("db", "query", sql);
+// `service_role` no lee ni escribe tablas: el administrador usa el psql del contenedor (la CLI tarda segundos).
+const container = `amplify_${status.project}`;
+const psql = (sql: string) =>
+  execFileSync(
+    "docker",
+    ["exec", container, "psql", "-U", "amplify_admin", "-d", "amplify", "-v", "ON_ERROR_STOP=1", "-tAc", sql],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  ).trim();
+const admin = (sql: string) => void psql(sql);
+const query = (sql: string): Record<string, unknown>[] =>
+  JSON.parse(psql(`select coalesce(json_agg(q), '[]') from (${sql}) q`));
 const server = createClient(endpoint, { awsCredentialsProvider: defaultChainCredentialsProvider("test") });
 
-async function select(table: string): Promise<Record<string, unknown>[]> {
-  const { data, error } = await server.from(table).select("*");
-  assert.equal(error, null);
-  return data as Record<string, unknown>[];
-}
+const select = async (table: string) => query(`select * from public.${table}`);
 const store = createBackendUsageStore(endpoint);
 const logs: UsageLogEntry[] = [];
 const secret = "test-only-secret-".padEnd(48, "x");
@@ -78,7 +83,18 @@ async function committed() {
 
 const row = async (id: string) => (await reservations()).find((r) => r.id === id)!;
 
-const reserve = (input: ReserveInput, now?: Date) => store.reserve(input, now);
+const reserve = (input: ReserveInput) => store.reserve(input);
+
+// Fechas de prueba: solo el administrador alcanza la función interna con reloj.
+function reserveAt(input: ReserveInput, instant: string) {
+  const { identity, operation, idempotencyKey, provider, region, model, maxUnits } = input;
+  const values = [identity.kind, identity.id, operation, idempotencyKey, provider, region, model];
+  const literals = [...values, JSON.stringify(maxUnits), instant].map((v) => `'${v.replaceAll("'", "''")}'`);
+  return JSON.parse(psql(`select public.usage_reserve_at(${literals.join(", ")})`)) as {
+    outcome: string;
+    reason?: string;
+  };
+}
 
 async function createdId(overrides: Partial<ReservationRequest> = {}) {
   const result = await reserve(request(overrides));
@@ -98,7 +114,7 @@ function tally(results: { outcome: string; reason?: string }[]) {
 let originalLimits: Record<string, unknown>;
 
 before(() => {
-  originalLimits = admin("select * from public.usage_limits")[0]!;
+  originalLimits = query("select * from public.usage_limits")[0]!;
   admin(
     `with d as (delete from public.usage_tariffs where provider = 'test-provider' and model <> 'test-model')
      insert into public.usage_tariffs (provider, region, model, unit, version, price_microusd_per_million, source, verified_at)
@@ -145,11 +161,19 @@ describe("1. tablas y funciones solo del servidor", () => {
         p_max_units: MAX,
       },
     ],
+    [
+      "usage_reserve_at",
+      {
+        p_identity_kind: "guest", p_identity_id: "a".repeat(22), p_operation: "tutor.review",
+        p_idempotency_key: "clave-de-prueba", p_provider: TARIFF.provider, p_region: TARIFF.region,
+        p_model: TARIFF.model, p_max_units: MAX, p_now: "2027-02-01T00:00:00Z",
+      },
+    ],
     ["usage_transition", { p_id: randomUUID(), p_to: "released", p_evidence: "not_sent" }],
     ["usage_register_guest_session", { p_sid: "a".repeat(22), p_expires_at: "2027-01-10T00:00:00Z" }],
   ];
 
-  async function assertNoAccess(client: ReturnType<typeof createClient>, httpStatus: 401 | 403) {
+  async function assertNoTableAccess(client: ReturnType<typeof createClient>, httpStatus: 401 | 403) {
     for (const table of TABLES) {
       const [column, value] = {
         usage_limits: ["singleton", "true"],
@@ -169,6 +193,10 @@ describe("1. tablas y funciones solo del servidor", () => {
         assert.equal(data, null);
       }
     }
+  }
+
+  async function assertNoAccess(client: ReturnType<typeof createClient>, httpStatus: 401 | 403) {
+    await assertNoTableAccess(client, httpStatus);
     for (const [name, args] of RPCS) {
       const { error, status } = await client.rpc(name, args);
       assert.equal(error?.code, "42501", `${name} debería denegar`);
@@ -195,15 +223,74 @@ describe("1. tablas y funciones solo del servidor", () => {
     }
   });
 
-  test("service_role no puede cambiar topes ni tarifas, ni borrar consumo", async () => {
+  test("service_role no lee ni escribe ninguna tabla", async () => {
+    await assertNoTableAccess(server, 403);
+  });
+
+  test("service_role no puede reescribir un costo, bajar una reserva ni insertar filas", async () => {
+    const reconciled = await createdId();
+    await store.transition(reconciled, { to: "reconciled", actualUnits: { input_token: 10, output_token: 5 } });
+    const open = await createdId();
+    const before = await reservations();
     for (const attempt of [
-      server.from("usage_limits").update({ global_limit_microusd: 1 }).eq("singleton", true),
-      server.from("usage_tariffs").insert({ provider: "x", region: "x", model: "x", unit: "x", version: 1 }),
-      server.from("usage_reservations").delete().eq("state", "reserved"),
-      server.from("usage_guest_sessions").delete().eq("sid", "x"),
+      server.from("usage_reservations").update({ actual_microusd: 0 }).eq("id", reconciled),
+      server.from("usage_reservations").update({ reserved_microusd: 1 }).eq("id", open),
+      server.from("usage_reservations").insert({
+        identity_kind: "guest", identity_id: "a".repeat(22), operation: "x", idempotency_key: "directa-1",
+        provider: "x", region: "x", model: "x", max_units: {}, prices: {}, reserved_microusd: 1,
+        usage_day: "2027-01-01", created_at: "2027-01-01T00:00:00Z", updated_at: "2027-01-01T00:00:00Z",
+      } as never),
+      server.from("usage_guest_sessions").insert({
+        sid: "a".repeat(22), created_at: "2027-01-01T00:00:00Z", expires_at: "2027-01-02T00:00:00Z",
+      } as never),
+      server.from("usage_limits").update({ singleton: true } as never).eq("singleton", true),
     ]) {
       assert.equal((await attempt).error?.code, "42501");
     }
+    assert.deepEqual(await reservations(), before);
+    assert.deepEqual(await select("usage_guest_sessions"), []);
+  });
+
+  test("catálogo de permisos: ningún rol toca tablas y solo service_role ejecuta las funciones públicas", () => {
+    const tables = query(
+      `select r.role, c.relname, p.privilege from pg_class c
+       cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
+       cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(privilege)
+       where c.relnamespace = 'public'::regnamespace and c.relname like 'usage%' and c.relkind = 'r'
+         and (has_table_privilege(r.role, c.oid, p.privilege)
+           or (p.privilege in ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES') and has_any_column_privilege(r.role, c.oid, p.privilege)))`,
+    );
+    assert.deepEqual(tables, []);
+
+    const functions = query(
+      `select n.nspname || '.' || p.proname as name, p.prosecdef as definer, array_to_string(p.proconfig, ',') as config,
+         has_function_privilege('anon', p.oid, 'execute') as anon,
+         has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
+         has_function_privilege('service_role', p.oid, 'execute')
+           as server
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname like 'usage%'
+       order by 1`,
+    );
+    const exposed = { definer: true, config: 'search_path=""', anon: false, authenticated: false, server: true };
+    assert.deepEqual(functions, [
+      { name: "public.usage_register_guest_session", ...exposed },
+      { name: "public.usage_reserve", ...exposed },
+      { name: "public.usage_reserve_at", definer: false, config: 'search_path=""', anon: false, authenticated: false, server: false },
+      { name: "public.usage_transition", ...exposed },
+    ]);
+  });
+
+  test("el servidor no puede pasar un reloj a la base de datos", async () => {
+    const direct = await server.rpc("usage_reserve_at", RPCS[1]![1]);
+    assert.equal(direct.error?.code, "42501");
+    const { error } = await server.rpc("usage_reserve", {
+      p_identity_kind: "guest", p_identity_id: "a".repeat(22), p_operation: "tutor.review",
+      p_idempotency_key: "reloj-falso", p_provider: TARIFF.provider, p_region: TARIFF.region,
+      p_model: TARIFF.model, p_max_units: MAX, p_now: "2027-02-01T00:00:00Z",
+    });
+    assert.ok(error);
+    assert.deepEqual(await reservations(), []);
   });
 });
 
@@ -355,6 +442,28 @@ describe("5. costo real superior a lo reservado", () => {
     assert.deepEqual(tally([await reserve(request())]), { global_limit: 1 });
   });
 
+  test("1000000000 unidades se contabilizan completas", async () => {
+    const result = await usage.withReservation(request(), async () => ({
+      value: "ok",
+      units: { input_token: 1_000_000_000, output_token: 1_000_000_000 },
+    }));
+    assert.equal(result.status, "completed");
+    assert.equal((result as { settlement: string }).settlement, "reconciled");
+    assert.equal((result as { costMicroUsd: number }).costMicroUsd, 3_000_000_000);
+    assert.equal(await committed(), 3_000_000_000);
+    assert.deepEqual(tally([await reserve(request())]), { global_limit: 1 });
+  });
+
+  test("todas las unidades a cero concilian con costo cero", async () => {
+    const result = await usage.withReservation(request(), async () => ({
+      value: "ok",
+      units: { input_token: 0, output_token: 0 },
+    }));
+    assert.equal((result as { settlement: string }).settlement, "reconciled");
+    assert.equal((result as { costMicroUsd: number }).costMicroUsd, 0);
+    assert.equal(await committed(), 0);
+  });
+
   test("redondea hacia arriba en microdólares enteros", async () => {
     admin(
       `insert into public.usage_tariffs (provider, region, model, unit, version, price_microusd_per_million, source, verified_at)
@@ -366,11 +475,10 @@ describe("5. costo real superior a lo reservado", () => {
 });
 
 describe("6. periodo con reloj inyectado", () => {
-  test("se reserva el 12 de febrero de 2027 inclusive y no después", async () => {
-    const last = await reserve(request(), new Date("2027-02-12T23:59:59.999Z"));
-    assert.equal(last.outcome, "created");
+  test("se reserva el 12 de febrero de 2027 inclusive y no después", () => {
+    assert.equal(reserveAt(request(), "2027-02-12T23:59:59.999Z").outcome, "created");
     for (const instant of ["2027-02-13T00:00:00Z", "2027-03-01T00:00:00Z", "2030-01-01T00:00:00Z"]) {
-      assert.deepEqual(await reserve(request(), new Date(instant)), { outcome: "denied", reason: "period_closed" });
+      assert.deepEqual(reserveAt(request(), instant), { outcome: "denied", reason: "period_closed" });
     }
   });
 
@@ -378,14 +486,8 @@ describe("6. periodo con reloj inyectado", () => {
     limits({ global: 200, daily: 100 });
     assert.equal((await reserve(request())).outcome, "created");
     assert.deepEqual(tally([await reserve(request())]), { daily_limit: 1 });
-    assert.equal((await reserve(request(), new Date("2027-01-20T12:00:00Z"))).outcome, "created");
-    assert.deepEqual(tally([await reserve(request(), new Date("2027-02-05T12:00:00Z"))]), { global_limit: 1 });
-  });
-
-  test("el reloj inyectado no puede retroceder", async () => {
-    const { id } = (await reserve(request(), new Date("2020-01-01T00:00:00Z"))) as { id: string };
-    const createdAt = Date.parse(String((await row(id)).created_at));
-    assert.ok(Math.abs(Date.now() - createdAt) < 60_000);
+    assert.equal(reserveAt(request(), "2027-01-20T12:00:00Z").outcome, "created");
+    assert.deepEqual(tally([reserveAt(request(), "2027-02-05T12:00:00Z")]), { global_limit: 1 });
   });
 });
 
@@ -422,6 +524,10 @@ describe("7. tarifas y fallos", () => {
       assert.equal(await reason({ maxUnits: { input_token, output_token: 1 } }), "invalid_request");
     }
     assert.equal(await reason({ idempotencyKey: "persona@example.test" }), "invalid_request");
+    // La base de datos valida igual, aunque se salte la validación de la aplicación.
+    for (const bad of [{ maxUnits: { input_token: 0, output_token: 1 } }, { idempotencyKey: "persona@example.test" }]) {
+      assert.deepEqual(await reserve(request(bad)), { outcome: "denied", reason: "invalid_request" });
+    }
     assert.equal(await committed(), 0);
   });
 
@@ -499,6 +605,26 @@ describe("10. withReservation con un proveedor falso", () => {
     const body = (await response.json()) as { text: string; units: Record<string, number> };
     return { value: body.text, units: body.units };
   };
+
+  test("una respuesta tardía se concilia desde pendiente con las unidades reales", async () => {
+    hits = 0;
+    const late: ProviderCall<string> = async () => {
+      // Ignora el aborto: el proveedor ya había aceptado la petición.
+      const response = await fetch(`${url}/hang`, { method: "POST" });
+      const body = (await response.json()) as { text: string; units: Record<string, number> };
+      return { value: body.text, units: { input_token: 500, output_token: 500 } };
+    };
+    const shared = request({ timeoutMs: 300 });
+    const result = await usage.withReservation(shared, late);
+    assert.equal(result.status, "unknown");
+    const id = (result as { reservationId: string }).reservationId;
+    assert.equal((await row(id)).state, "pending");
+
+    assert.equal(await (result as { lateSettlement: Promise<string> }).lateSettlement, "reconciled");
+    assert.equal((await row(id)).actual_microusd, 1500);
+    assert.equal(await committed(), 1500);
+    assert.equal(hits, 1);
+  });
 
   const cases = [
     { mode: "ok", status: "completed", state: "reconciled", total: 60 },

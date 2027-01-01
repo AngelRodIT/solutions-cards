@@ -256,3 +256,114 @@ describe("withReservation", () => {
     assert.deepEqual(logs[1], { event: "reconciled", operation: "tutor.review", reservationId: "reserva-1", units: UNITS, costMicroUsd: 40 });
   });
 });
+
+describe("respuesta tardía", () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (cause: unknown) => void;
+    const promise = new Promise<T>((ok, fail) => {
+      resolve = ok;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+
+  test("concilia desde pendiente cuando el proveedor termina después, sin repetir la llamada", async () => {
+    const { usage, calls, transitions } = setup();
+    const answer = deferred<{ value: string; units: Record<string, number> }>();
+    let executions = 0;
+    const result = await usage.withReservation(request({ timeoutMs: 10 }), () => {
+      executions += 1;
+      return answer.promise;
+    });
+    assert.equal(result.status, "unknown");
+    assert.deepEqual(calls, ["reserve", "pending"]);
+
+    answer.resolve({ value: "tarde", units: { input_token: 900, output_token: 900 } });
+    await flush();
+    assert.deepEqual(calls, ["reserve", "pending", "reconciled"]);
+    assert.deepEqual(transitions[1], { to: "reconciled", actualUnits: { input_token: 900, output_token: 900 } });
+    assert.equal(executions, 1);
+  });
+
+  test("un error tardío, también ProviderNotExecutedError, la deja pendiente", async () => {
+    for (const cause of [new Error("corte"), new ProviderNotExecutedError("not_sent")]) {
+      const { usage, calls } = setup();
+      const answer = deferred<never>();
+      const result = await usage.withReservation(request({ timeoutMs: 10 }), () => answer.promise);
+      assert.equal(result.status, "unknown");
+      answer.reject(cause);
+      await flush();
+      assert.deepEqual(calls, ["reserve", "pending"]);
+    }
+  });
+});
+
+describe("la petición se copia una sola vez", () => {
+  test("cambiarla durante la reserva no altera lo reservado, lo llamado ni lo registrado", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const reserved: unknown[] = [];
+    const { usage, logs } = setup({
+      async reserve(input) {
+        await gate;
+        reserved.push(structuredClone({ model: input.model, maxUnits: input.maxUnits }));
+        return { outcome: "created", id: "reserva-1", state: "reserved", reserved_microusd: 100 };
+      },
+    });
+    const mutable = request({ maxUnits: { input_token: 10, output_token: 5 } });
+    const received: unknown[] = [];
+    const running = usage.withReservation(mutable, async (context) => {
+      const { request: sent } = context as unknown as { request?: { model: string; maxUnits: object } };
+      received.push(sent && structuredClone({ model: sent.model, maxUnits: sent.maxUnits }));
+      return { value: "ok", units: { input_token: 1, output_token: 1 } };
+    });
+    (mutable.maxUnits as Record<string, number>).input_token = 999_999;
+    mutable.maxUnits = { input_token: 5_000_000, output_token: 5_000_000 };
+    mutable.model = "otro-modelo";
+    mutable.operation = "otra.operacion";
+    release();
+    await running;
+
+    const original = { model: "modelo", maxUnits: { input_token: 10, output_token: 5 } };
+    assert.deepEqual(reserved, [original]);
+    assert.deepEqual(received, [original]);
+    assert.deepEqual(logs[0], { event: "reserved", operation: "tutor.review", reservationId: "reserva-1", units: original.maxUnits });
+  });
+
+  test("unidades con nombre o valor no válidos no se reservan ni se registran", async () => {
+    const invalid: Record<string, unknown>[] = [
+      { "persona@example.test": 1 },
+      { input_token: "CV secreto" },
+      { input_token: 0 },
+      { input_token: 1.5 },
+    ];
+    for (const maxUnits of invalid) {
+      const { usage, calls, logs } = setup();
+      const result = await usage.withReservation(request({ maxUnits: maxUnits as Record<string, number> }), never);
+      assert.deepEqual(result, { status: "denied", reason: "invalid_request" });
+      assert.deepEqual(calls, []);
+      assert.ok(!JSON.stringify(logs).includes("persona@"));
+    }
+  });
+
+  test("unidades no válidas del proveedor dejan la reserva pendiente y fuera del registro", async () => {
+    for (const units of [
+      { input_token: "CV secreto", output_token: 1 },
+      { "persona@example.test": 1 },
+      { input_token: -1, output_token: 1 },
+      undefined,
+    ]) {
+      const { usage, calls, logs } = setup();
+      const result = await usage.withReservation(request(), async () => ({
+        value: "ok",
+        units: units as unknown as Record<string, number>,
+      }));
+      assert.equal((result as { settlement: string }).settlement, "pending");
+      assert.deepEqual(calls, ["reserve", "pending"]);
+      assert.ok(!JSON.stringify(logs).includes("secreto") && !JSON.stringify(logs).includes("persona@"));
+    }
+  });
+});

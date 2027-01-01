@@ -11,6 +11,7 @@ export {
   type ProviderCall,
   type ReservationRequest,
   type ReservationResult,
+  type ReservedCall,
 } from "./service.ts";
 export type { Units } from "./store.ts";
 

@@ -1,4 +1,4 @@
--- Control de consumo (issue #7). Uso exclusivo del servidor: solo service_role.
+-- Control de consumo (issue #7). Uso exclusivo del servidor.
 -- Los importes son enteros en microdólares (1 USD = 1000000).
 
 create table public.usage_limits (
@@ -77,17 +77,14 @@ alter table public.usage_tariffs enable row level security;
 alter table public.usage_reservations enable row level security;
 alter table public.usage_guest_sessions enable row level security;
 
+-- Ningún rol de la API lee ni escribe estas tablas: el servidor (service_role) solo ejecuta las funciones públicas.
 revoke all on public.usage_limits, public.usage_tariffs, public.usage_reservations, public.usage_guest_sessions
   from public, anon, authenticated, service_role;
+revoke all on sequence public.usage_tariffs_id_seq from public, anon, authenticated, service_role;
 
-grant select on public.usage_limits, public.usage_tariffs to service_role;
--- "select ... for update" exige permiso de UPDATE en alguna columna; esta no permite cambiar los topes.
-grant update (singleton) on public.usage_limits to service_role;
-grant select, insert, update on public.usage_reservations to service_role;
-grant select, insert on public.usage_guest_sessions to service_role;
-
--- p_now solo puede adelantar el reloj (para pruebas): nunca sirve para esquivar el cierre del periodo.
-create function public.usage_reserve(
+-- Función interna, sin execute para ningún rol de la API: p_now solo existe aquí, para que el
+-- administrador pruebe fechas. No va en un esquema aparte porque "local reset" solo vacía public.
+create function public.usage_reserve_at(
   p_identity_kind text,
   p_identity_id text,
   p_operation text,
@@ -109,9 +106,9 @@ declare
   v_prices jsonb;
   v_unverified boolean;
   v_amount bigint;
-  v_global bigint;
-  v_identity bigint;
-  v_daily bigint;
+  v_global numeric;
+  v_identity numeric;
+  v_daily numeric;
   v_id uuid;
 begin
   if p_identity_kind is null or p_identity_kind not in ('guest', 'account')
@@ -137,7 +134,8 @@ begin
     return pg_catalog.jsonb_build_object('outcome', 'denied', 'reason', 'not_configured');
   end if;
 
-  v_now := greatest(pg_catalog.clock_timestamp(), p_now);
+  -- El reloj se lee después del cerrojo.
+  v_now := coalesce(p_now, pg_catalog.clock_timestamp());
   v_day := (v_now at time zone 'UTC')::date;
 
   select * into v_existing from public.usage_reservations r
@@ -219,6 +217,26 @@ begin
 end;
 $$;
 
+-- SECURITY DEFINER a propósito: estas tablas no guardan datos de personas, y así ninguna escritura
+-- puede saltarse el cerrojo, los topes ni las transiciones, ni siquiera desde service_role.
+create function public.usage_reserve(
+  p_identity_kind text,
+  p_identity_id text,
+  p_operation text,
+  p_idempotency_key text,
+  p_provider text,
+  p_region text,
+  p_model text,
+  p_max_units jsonb
+) returns jsonb
+language sql
+security definer
+set search_path = ''
+as $$
+  select public.usage_reserve_at(
+    p_identity_kind, p_identity_id, p_operation, p_idempotency_key, p_provider, p_region, p_model, p_max_units);
+$$;
+
 -- Transiciones: reserved -> reconciled | released | pending; pending -> reconciled | released.
 -- Repetir una transición ya aplicada con los mismos datos no cambia nada.
 create function public.usage_transition(
@@ -228,6 +246,7 @@ create function public.usage_transition(
   p_evidence text default null
 ) returns jsonb
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -247,7 +266,7 @@ begin
     end if;
     if exists (
         select 1 from pg_catalog.jsonb_each(p_actual_units) u
-        where pg_catalog.jsonb_typeof(u.value) <> 'number' or u.value::text !~ '^(0|[1-9][0-9]{0,8})$'
+        where pg_catalog.jsonb_typeof(u.value) <> 'number' or u.value::text !~ '^(0|[1-9][0-9]{0,11})$'
       )
       or (select pg_catalog.array_agg(k order by k) from pg_catalog.jsonb_object_keys(v_row.prices) k)
         is distinct from (select pg_catalog.array_agg(k order by k) from pg_catalog.jsonb_object_keys(p_actual_units) k)
@@ -303,10 +322,10 @@ $$;
 
 create function public.usage_register_guest_session(
   p_sid text,
-  p_expires_at timestamptz,
-  p_now timestamptz default null
+  p_expires_at timestamptz
 ) returns jsonb
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -317,7 +336,7 @@ begin
   if not found then
     return pg_catalog.jsonb_build_object('outcome', 'denied', 'reason', 'not_configured');
   end if;
-  v_now := greatest(pg_catalog.clock_timestamp(), p_now);
+  v_now := pg_catalog.clock_timestamp();
 
   if (select pg_catalog.count(*) from public.usage_guest_sessions where created_at > v_now - interval '1 hour')
       >= v_limits.guest_sessions_per_hour
@@ -332,12 +351,15 @@ begin
 end;
 $$;
 
-revoke all on function public.usage_reserve(text, text, text, text, text, text, text, jsonb, timestamptz),
+revoke all on function public.usage_reserve_at(text, text, text, text, text, text, text, jsonb, timestamptz)
+  from public, anon, authenticated, service_role;
+
+revoke all on function public.usage_reserve(text, text, text, text, text, text, text, jsonb),
   public.usage_transition(uuid, text, jsonb, text),
-  public.usage_register_guest_session(text, timestamptz, timestamptz)
+  public.usage_register_guest_session(text, timestamptz)
   from public, anon, authenticated;
 
-grant execute on function public.usage_reserve(text, text, text, text, text, text, text, jsonb, timestamptz),
+grant execute on function public.usage_reserve(text, text, text, text, text, text, text, jsonb),
   public.usage_transition(uuid, text, jsonb, text),
-  public.usage_register_guest_session(text, timestamptz, timestamptz)
+  public.usage_register_guest_session(text, timestamptz)
   to service_role;
