@@ -5,11 +5,13 @@
  */
 
 // Las repeticiones van acotadas: sin tope, un texto largo se recorre al cuadrado.
-const EMAIL_RE = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,10}\b/i;
+// El dominio admite cualquier longitud, también el superior.
+const EMAIL_RE =
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.(?:xn--[A-Z0-9-]{2,}|[A-Z]{2,})\b/i;
 
 // Correo partido por un salto de línea o espacio dentro del dominio (ej. "omar.velez@exam ple.org")
 const SPLIT_EMAIL_RE =
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9-]{1,63}(?:\s{1,3}[A-Z0-9-]{1,63}){1,4}\.[A-Z]{2,10}\b/i;
+  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9-]{1,63}(?:\s{1,3}[A-Z0-9-]{1,63}){1,4}\.[A-Z]{2,}\b/i;
 
 const URL_RE =
   /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*/i;
@@ -26,7 +28,6 @@ const PURE_PROFILE_LINK_FILLER_RE =
 // Señales más estrictas para lo que se rescata de una línea con dirección web:
 // ante la duda se omite la frase entera, que la persona puede recuperar.
 const YEAR_RANGE_RE = /\b(?:19|20)\d{2}\s*[-–—a/]\s*(?:19|20)\d{2}\b/g;
-const LOOSE_PHONE_RE = /(?:\d[\s().\-]{0,2}){7,}/;
 // Una arroba, escrita con el signo o con palabras
 const AT_SIGN_RE = /[@＠﹫]|\barroba\b|[[({<]\s*(?:at|arroba)\s*[\])}>]/i;
 // Usuario con arroba, lo rodee el signo que lo rodee
@@ -121,6 +122,82 @@ const STANDALONE_PHONE_RE =
 
 const THOUSANDS_NUMBER_RE = /^\d{1,3}(?:\.\d{3}){2,}$/;
 const DATE_RANGE_RE = /^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/;
+
+// Dígitos unidos por los separadores de un teléfono, también los de Unicode.
+const DIGIT_RUN_RE =
+  /\+?\(?\d(?:[\p{Zs}\t\u200B-\u200D\u2060\uFEFF().\-\u2010-\u2015\u2212]{0,5}\d)*/gu;
+// Lo que tiene forma de otra cosa. Las miradas atrás evitan empezar a medias.
+const DATE_RE =
+  /(?<!\d)(?:(?:19|20)\d{2}([-. ])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-. ])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})(?!\d)/g;
+const YEAR_SPAN_RE =
+  /(?<!\d)(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+(?!\d)/g;
+const IP_RE =
+  /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g;
+const DOTTED_RE = /(?<![\d.])\d+(?:\.\d+){2,}(?![\d.])/g;
+const THOUSANDS_RE = /(?<![\d.])\d{1,3}(?:\.\d{3})+(?!\d|\.\d)/g;
+const VERSION_LEAD_RE = /(?:\bv|\bversi[oó]n|\bversion|\bver\.|\bbuild|\brelease) ?$/i;
+
+function isPhoneRun(run: string, before: string, minDigits: number): boolean {
+  let rest = run
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/[\p{Zs}\t\u200B-\u200D\u2060\uFEFF]+/gu, " ");
+  // Con «+» delante no es fecha, ni versión, ni cantidad.
+  if (!/^\(?\+/.test(rest)) {
+    if (VERSION_LEAD_RE.test(before)) {
+      // Una versión lleva puntos: «v5512345678» sigue siendo un número.
+      rest = rest.replace(/^\d+(?:\.\d+)+/, " ");
+    }
+    rest = rest
+      .replace(DATE_RE, " ")
+      .replace(YEAR_SPAN_RE, " ")
+      .replace(IP_RE, " ")
+      // Con puntos y un grupo de una cifra tras el primero: una versión.
+      .replace(DOTTED_RE, (token) =>
+        token.split(".").slice(1).some((group) => group.length === 1)
+          ? " "
+          : token,
+      )
+      .replace(THOUSANDS_RE, " ");
+  }
+  const digits = rest.replace(/\D/g, "").length;
+  // Más de quince con separadores son varios números seguidos.
+  return digits >= minDigits && (digits <= 15 || /\d\D+\d/.test(rest));
+}
+
+/** Posiciones de lo que parece un teléfono, esté donde esté. */
+function findPhoneRuns(
+  text: string,
+  minDigits = 8,
+): readonly (readonly [number, number])[] {
+  // Las cifras de ancho completo cuentan igual.
+  const normalized = text.normalize("NFKC");
+  const source = normalized.length === text.length ? normalized : text;
+  return [...source.matchAll(DIGIT_RUN_RE)]
+    .filter((match) =>
+      isPhoneRun(
+        match[0],
+        source.slice(Math.max(0, match.index - 12), match.index),
+        minDigits,
+      ),
+    )
+    .map((match) => [match.index, match.index + match[0].length] as const);
+}
+
+/** Un número partido por «. » sigue siendo una sola frase. */
+function splitSentences(text: string): string[] {
+  const phones = findPhoneRuns(text);
+  const sentences: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/(?<=[.!?])\s+/g)) {
+    if (phones.some(([from, to]) => match.index > from && match.index < to)) {
+      continue;
+    }
+    sentences.push(text.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  sentences.push(text.slice(start));
+  return sentences.map((part) => part.trim()).filter((part) => part.length > 0);
+}
 
 export function containsEmail(text: string): boolean {
   return EMAIL_RE.test(text) || SPLIT_EMAIL_RE.test(text);
@@ -226,8 +303,24 @@ function hasContactSignal(text: string): boolean {
     SOCIAL_MENTION_RE.test(text) ||
     SIGNED_ACCOUNT_RE.test(text) ||
     (PLATFORM_MENTION_RE.test(text) && HANDLE_SHAPE_RE.test(text)) ||
-    LOOSE_PHONE_RE.test(text.replace(YEAR_RANGE_RE, " "))
+    findPhoneRuns(text.replace(YEAR_RANGE_RE, " "), 7).length > 0
   );
+}
+
+/** Las cifras de una dirección web van con la dirección, no son un teléfono. */
+function hasPhoneRun(text: string): boolean {
+  const withoutUrls = text
+    .replace(new RegExp(URL_RE.source, "gi"), " ")
+    .replace(new RegExp(BARE_DOMAIN_PATH_RE.source, "gi"), " ");
+  return findPhoneRuns(withoutUrls).length > 0;
+}
+
+/**
+ * Lo que el filtro retira. Es más estricto que `isContactInfoLine`: ante un
+ * número largo prefiere omitir la frase y que la persona la recupere.
+ */
+function mustBeRemoved(text: string): boolean {
+  return isContactInfoLine(text) || hasPhoneRun(text);
 }
 
 export interface ContactStripResult {
@@ -249,7 +342,7 @@ export function stripContactFragments(text: string): ContactStripResult {
   if (isDoubtfulContactLine(trimmed)) {
     return { keptFragments: [], keptText: "", omittedFragments: [trimmed] };
   }
-  if (!isContactInfoLine(trimmed)) {
+  if (!mustBeRemoved(trimmed)) {
     return {
       keptFragments: [trimmed],
       keptText: trimmed,
@@ -264,7 +357,7 @@ export function stripContactFragments(text: string): ContactStripResult {
   // Un paréntesis con contacto sale entero y deja intacto lo que lo rodea.
   const body = trimmed
     .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string) => {
-      if (!isContactInfoLine(inner) && !hasContactCue(inner)) {
+      if (!mustBeRemoved(inner) && !hasContactCue(inner)) {
         return match;
       }
       omittedFragments.push(inner.trim());
@@ -283,13 +376,10 @@ export function stripContactFragments(text: string): ContactStripResult {
   };
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
-  const sentences = body
-    .split(/(?<=[.!?])\s+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const sentences = splitSentences(body);
 
   for (const sentence of sentences) {
-    if (!isContactInfoLine(sentence)) {
+    if (!mustBeRemoved(sentence)) {
       keep(sentence);
       continue;
     }
@@ -302,7 +392,7 @@ export function stripContactFragments(text: string): ContactStripResult {
         .filter((seg) => seg.length > 0);
 
       for (const seg of segments) {
-        if (isContactInfoLine(seg)) {
+        if (mustBeRemoved(seg)) {
           omittedFragments.push(seg);
         } else {
           keep(seg);
@@ -365,7 +455,7 @@ export function stripContactFragments(text: string): ContactStripResult {
         normalizedUseful.length >= 18 &&
         meaningfulWords.length >= 3 &&
         !PURE_PROFILE_LINK_FILLER_RE.test(normalizedUseful) &&
-        !isContactInfoLine(normalizedUseful) &&
+        !mustBeRemoved(normalizedUseful) &&
         !hasContactSignal(normalizedUseful)
       ) {
         keptFragments.push(normalizedUseful);
