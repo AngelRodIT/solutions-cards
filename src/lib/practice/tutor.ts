@@ -3,6 +3,7 @@ import { FACT_IDS } from "./sample-case.ts";
 import type {
   AttemptCorrection,
   AttemptReview,
+  CaseId,
   CommunicatedIdea,
   FactVersionRef,
   PracticeFact,
@@ -14,6 +15,7 @@ export const SIMULATED_TUTOR_DISCLAIMER =
   "Revisión de ejemplo, sin evaluación automática";
 
 export interface PrepareQuestionInput {
+  readonly caseId?: CaseId;
   readonly skill: SkillSlug;
   readonly targetRole: string;
   readonly confirmedFacts: readonly PracticeFact[];
@@ -23,6 +25,7 @@ export interface PrepareQuestionInput {
 }
 
 export interface ReviewAttemptInput {
+  readonly caseId?: CaseId;
   readonly question: PreparedQuestion;
   readonly confirmedFacts: readonly PracticeFact[];
   readonly text: string;
@@ -48,6 +51,21 @@ interface CuratedFactSegment {
   readonly sentenceEn: string;
   readonly keywordsEn: readonly string[];
   readonly evidenceRule: EvidenceRule;
+}
+
+const SAMPLE_FACT_ID_SET = new Set<string>(Object.values(FACT_IDS));
+
+function isSampleCaseInput(
+  caseId: CaseId | undefined,
+  facts: readonly PracticeFact[],
+): boolean {
+  if (caseId === "custom") {
+    return false;
+  }
+  if (caseId === "daniela-rios") {
+    return true;
+  }
+  return facts.some((fact) => SAMPLE_FACT_ID_SET.has(fact.id));
 }
 
 function buildCuratedFactSegment(
@@ -155,7 +173,18 @@ function selectFactsForQuestion(
   skill: SkillSlug,
   turnKind: TurnKind,
   confirmed: readonly PracticeFact[],
+  isSampleCase: boolean,
 ): readonly PracticeFact[] {
+  if (!isSampleCase) {
+    if (confirmed.length <= 3) {
+      return confirmed;
+    }
+    if (turnKind === "transferencia") {
+      return confirmed.slice(-2);
+    }
+    return confirmed.slice(0, 3);
+  }
+
   const byId = new Map(confirmed.map((fact) => [fact.id, fact]));
   const pick = (ids: readonly string[]): PracticeFact[] => {
     const selected: PracticeFact[] = [];
@@ -202,6 +231,7 @@ function buildQuestionMetadata(
   skill: SkillSlug,
   turnKind: TurnKind,
   seenQuestionIds: readonly string[],
+  isSampleCase: boolean,
 ): {
   readonly id: string;
   readonly intent: string;
@@ -232,6 +262,17 @@ function buildQuestionMetadata(
     }
     case "explicar-proyecto": {
       if (isTransfer) {
+        if (!isSampleCase) {
+          const candidateId = seenQuestionIds.includes("proyecto-transfer-custom")
+            ? "proyecto-transfer-custom-2"
+            : "proyecto-transfer-custom";
+          return {
+            id: candidateId,
+            intent: "explicar-reto-tecnico",
+            promptEn: "What technical challenge did you face in that project?",
+            promptEs: "¿Qué reto técnico enfrentaste en ese proyecto?",
+          };
+        }
         const candidateId = seenQuestionIds.includes("proyecto-transfer")
           ? "proyecto-transfer-2"
           : "proyecto-transfer";
@@ -296,6 +337,7 @@ function findEvidenceFragment(
 function detectKnownCorrections(
   text: string,
   confirmed: readonly PracticeFact[],
+  isSampleCase: boolean,
 ): readonly AttemptCorrection[] {
   const corrections: AttemptCorrection[] = [];
 
@@ -342,30 +384,32 @@ function detectKnownCorrections(
     });
   }
 
-  const responseFact = confirmed.find(
-    (fact) => fact.id === FACT_IDS.responseTime,
-  );
-  if (responseFact !== undefined) {
-    if (
-      responseFact.text.trim() === "El equipo redujo el tiempo de respuesta." &&
-      /\bI reduced response time\b/i.test(text)
-    ) {
-      corrections.push({
-        before: "I reduced response time",
-        after: "The team reduced response time",
-        reason:
-          "Confirmaste que el logro fue del equipo. Ajusta el sujeto para respetar tus hechos.",
-      });
-    } else if (
-      responseFact.text.trim() === "Reduje el tiempo de respuesta." &&
-      /\bthe team reduced response time\b/i.test(text)
-    ) {
-      corrections.push({
-        before: "The team reduced response time",
-        after: "I reduced response time",
-        reason:
-          "Confirmaste que el resultado fue tuyo. Usa «I» para atribuirte ese logro.",
-      });
+  if (isSampleCase) {
+    const responseFact = confirmed.find(
+      (fact) => fact.id === FACT_IDS.responseTime,
+    );
+    if (responseFact !== undefined) {
+      if (
+        responseFact.text.trim() === "El equipo redujo el tiempo de respuesta." &&
+        /\bI reduced response time\b/i.test(text)
+      ) {
+        corrections.push({
+          before: "I reduced response time",
+          after: "The team reduced response time",
+          reason:
+            "Confirmaste que el logro fue del equipo. Ajusta el sujeto para respetar tus hechos.",
+        });
+      } else if (
+        responseFact.text.trim() === "Reduje el tiempo de respuesta." &&
+        /\bthe team reduced response time\b/i.test(text)
+      ) {
+        corrections.push({
+          before: "The team reduced response time",
+          after: "I reduced response time",
+          reason:
+            "Confirmaste que el resultado fue tuyo. Usa «I» para atribuirte ese logro.",
+        });
+      }
     }
   }
 
@@ -375,7 +419,17 @@ function detectKnownCorrections(
 function buildNextTurnTip(
   question: PreparedQuestion,
   confirmed: readonly PracticeFact[],
+  isSampleCase: boolean,
 ): string {
+  if (!isSampleCase) {
+    if (question.turnKind === "transferencia") {
+      return "Conecta el reto que elegiste con tu acción concreta usando frases cortas basadas en tus hechos confirmados.";
+    }
+    return question.skill === "presentarse"
+      ? "Empieza por tu rol actual y conecta uno de tus hechos confirmados en frases breves."
+      : "Explica qué problema había, qué hiciste tú y qué cambió usando tus hechos confirmados.";
+  }
+
   const responseFact = confirmed.find(
     (fact) => fact.id === FACT_IDS.responseTime,
   );
@@ -406,17 +460,19 @@ export const simulatedTextTutor: TextTutor = {
 
   prepareQuestion(input: PrepareQuestionInput): PreparedQuestion {
     const confirmed = onlyConfirmedFacts(input.confirmedFacts);
+    const sampleCase = isSampleCaseInput(input.caseId, confirmed);
     const chosenFacts = selectFactsForQuestion(
       input.skill,
       input.turnKind,
       confirmed,
+      sampleCase,
     );
 
     const curatedSegments: CuratedFactSegment[] = [];
     const untranslatedFacts: string[] = [];
 
     for (const fact of chosenFacts) {
-      const curated = buildCuratedFactSegment(fact);
+      const curated = sampleCase ? buildCuratedFactSegment(fact) : null;
       if (curated !== null) {
         curatedSegments.push(curated);
       } else {
@@ -428,6 +484,7 @@ export const simulatedTextTutor: TextTutor = {
       input.skill,
       input.turnKind,
       input.seenQuestionIds,
+      sampleCase,
     );
 
     const sourceFactVersions: readonly FactVersionRef[] = chosenFacts.map(
@@ -457,8 +514,13 @@ export const simulatedTextTutor: TextTutor = {
 
   reviewAttempt(input: ReviewAttemptInput): AttemptReview {
     const confirmed = onlyConfirmedFacts(input.confirmedFacts);
+    const sampleCase = isSampleCaseInput(input.caseId, confirmed);
     const originalText = input.text.trim();
-    const corrections = detectKnownCorrections(originalText, confirmed);
+    const corrections = detectKnownCorrections(
+      originalText,
+      confirmed,
+      sampleCase,
+    );
 
     const usedFactIds = new Set(
       input.question.sourceFactVersions.map((ref) => ref.factId),
@@ -466,20 +528,22 @@ export const simulatedTextTutor: TextTutor = {
     const relevantFacts = confirmed.filter((fact) => usedFactIds.has(fact.id));
     const communicatedIdeas: CommunicatedIdea[] = [];
 
-    for (const fact of relevantFacts) {
-      const segment = buildCuratedFactSegment(fact);
-      if (segment === null) {
-        continue;
-      }
-      const evidenceFragment = findEvidenceFragment(
-        originalText,
-        segment.evidenceRule,
-      );
-      if (evidenceFragment !== undefined) {
-        communicatedIdeas.push({
-          idea: fact.text,
-          evidenceFragment,
-        });
+    if (sampleCase) {
+      for (const fact of relevantFacts) {
+        const segment = buildCuratedFactSegment(fact);
+        if (segment === null) {
+          continue;
+        }
+        const evidenceFragment = findEvidenceFragment(
+          originalText,
+          segment.evidenceRule,
+        );
+        if (evidenceFragment !== undefined) {
+          communicatedIdeas.push({
+            idea: fact.text,
+            evidenceFragment,
+          });
+        }
       }
     }
 
@@ -491,9 +555,9 @@ export const simulatedTextTutor: TextTutor = {
       originalText,
       communicatedIdeas,
       corrections,
-      referenceSentenceEn: input.question.fullSentenceEn,
+      referenceSentenceEn: sampleCase ? input.question.fullSentenceEn : "",
       untranslatedFacts: input.question.untranslatedFacts,
-      nextTurnTip: buildNextTurnTip(input.question, confirmed),
+      nextTurnTip: buildNextTurnTip(input.question, confirmed, sampleCase),
     };
   },
 };

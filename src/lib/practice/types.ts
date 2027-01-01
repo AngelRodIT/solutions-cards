@@ -2,6 +2,14 @@ import type { SkillSlug, SupportLevelId } from "../skills.ts";
 
 export type PracticeModality = "escrito";
 
+export type CaseId = "daniela-rios" | "custom";
+
+export type PreparationSourceKind =
+  | "none"
+  | "sample-pdf"
+  | "uploaded-pdf"
+  | "sin-cv";
+
 export type FactStatus = "confirmado" | "pendiente" | "descartado";
 
 export type AmbiguousDecision = "pendiente" | "yo" | "equipo" | "descartar";
@@ -14,6 +22,8 @@ export type Clock = () => Date;
 
 export type AppRoute =
   | "/"
+  | "/objetivo"
+  | "/sin-cv"
   | "/hechos"
   | "/habilidad"
   | "/practica"
@@ -21,14 +31,22 @@ export type AppRoute =
   | "/resultado"
   | "/progreso";
 
+export interface CvPageText {
+  readonly pageNumber: number;
+  readonly text: string;
+}
+
 export interface PracticeFact {
   readonly id: string;
   readonly text: string;
   readonly defaultText: string;
   readonly sourceRef: string;
+  readonly sourcePage?: number;
+  readonly sourceExcerpt: string;
   readonly status: FactStatus;
   readonly editable: boolean;
   readonly ambiguous: boolean;
+  readonly attribution?: AmbiguousDecision;
   readonly version: number;
 }
 
@@ -175,12 +193,16 @@ export type PracticeStep =
   | ProximoRepasoStep;
 
 export interface GuestPracticeState {
-  readonly caseId: "daniela-rios";
+  readonly caseId: CaseId;
+  readonly sourceKind: PreparationSourceKind;
   readonly personName: string;
   readonly personRole: string;
   readonly targetRole: string;
+  readonly vacancyText: string;
   readonly cvFileName: string;
   readonly cvExcerpt: string;
+  readonly cvPages: readonly CvPageText[];
+  readonly guidedAnswers: readonly [string, string, string];
   readonly facts: readonly PracticeFact[];
   readonly ambiguousDecision: AmbiguousDecision;
   readonly factsVersion: number;
@@ -195,9 +217,67 @@ export interface GuestPracticeState {
 export type GuestAction =
   | { readonly type: "START_GUEST_CASE"; readonly preferredSkill?: SkillSlug }
   | {
+      readonly type: "SWITCH_TO_SAMPLE_CASE";
+      readonly preferredSkill?: SkillSlug;
+      readonly confirmReplaceWork?: boolean;
+    }
+  | {
+      readonly type: "UPDATE_VACANCY";
+      readonly vacancyText: string;
+    }
+  | {
+      readonly type: "LOAD_CV_PREPARATION";
+      readonly fileName: string;
+      readonly pages: readonly CvPageText[];
+      readonly confirmReplaceWork?: boolean;
+    }
+  | {
+      readonly type: "UPDATE_CV_PAGE_TEXT";
+      readonly pageNumber: number;
+      readonly text: string;
+    }
+  | {
+      readonly type: "PROPOSE_FACTS_FROM_CV";
+      readonly confirmReplaceWork?: boolean;
+    }
+  | {
+      readonly type: "UPDATE_GUIDED_ANSWER";
+      readonly index: 0 | 1 | 2;
+      readonly text: string;
+    }
+  | {
+      readonly type: "SUBMIT_GUIDED_ANSWERS";
+      readonly confirmReplaceWork?: boolean;
+    }
+  | {
       readonly type: "DECIDE_AMBIGUOUS_FACT";
       readonly decision: ResolvedAmbiguousDecision;
       readonly discardActiveDraft?: boolean;
+    }
+  | {
+      readonly type: "DECIDE_FACT_ATTRIBUTION";
+      readonly factId: string;
+      readonly decision: ResolvedAmbiguousDecision;
+      readonly discardActiveDraft?: boolean;
+    }
+  | {
+      readonly type: "CONFIRM_FACT";
+      readonly factId: string;
+      readonly discardActiveDraft?: boolean;
+    }
+  | {
+      readonly type: "DISCARD_FACT";
+      readonly factId: string;
+      readonly discardActiveDraft?: boolean;
+    }
+  | {
+      readonly type: "RESTORE_FACT";
+      readonly factId: string;
+    }
+  | {
+      readonly type: "ADD_CUSTOM_FACT";
+      readonly text: string;
+      readonly confirmImmediately?: boolean;
     }
   | {
       readonly type: "EDIT_FACT";
@@ -221,10 +301,15 @@ export type GuestAction =
 
 export type InvalidTransitionReason =
   | "facts_incomplete"
+  | "fact_not_found"
   | "fact_not_editable"
+  | "fact_requires_attribution"
   | "empty_fact"
   | "unchanged_fact"
   | "active_draft_exists"
+  | "active_work_exists"
+  | "no_cv_text"
+  | "empty_guided_answers"
   | "invalid_step"
   | "empty_attempt"
   | "duplicate_submission"

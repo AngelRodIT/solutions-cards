@@ -1,21 +1,24 @@
 import { isSkillSlug } from "../skills.ts";
-import { createInitialGuestState } from "./sample-case.ts";
+import { createEmptyGuestState } from "./sample-case.ts";
 import { isValidIsoCalendarDate } from "./schedule.ts";
 import { isSupportLevelId } from "./support.ts";
 import type {
   AmbiguousDecision,
   AttemptReview,
+  CvPageText,
   GuestPracticeState,
   NextReviewItem,
   PracticeAttempt,
   PracticeFact,
   PracticeStep,
+  PreparationSourceKind,
   PreparedQuestion,
   TurnKind,
 } from "./types.ts";
 
 export const GUEST_STORAGE_KEY = "solutions-cards.guest-session";
-export const GUEST_SCHEMA_VERSION = 1 as const;
+export const GUEST_SCHEMA_VERSION = 2 as const;
+const LEGACY_V1_SCHEMA_VERSION = 1 as const;
 const STORAGE_PROBE_KEY = "solutions-cards.__storage_probe__";
 
 export interface StorageLike {
@@ -31,7 +34,11 @@ export interface PersistedGuestEnvelope {
 
 export type DeserializeResult =
   | { readonly status: "empty"; readonly state: GuestPracticeState }
-  | { readonly status: "ok"; readonly state: GuestPracticeState }
+  | {
+      readonly status: "ok";
+      readonly state: GuestPracticeState;
+      readonly migratedFromVersion?: 1;
+    }
   | {
       readonly status: "incompatible_version";
       readonly foundVersion: unknown;
@@ -64,13 +71,57 @@ function isAmbiguousDecision(value: unknown): value is AmbiguousDecision {
   );
 }
 
+function isPreparationSourceKind(value: unknown): value is PreparationSourceKind {
+  return (
+    value === "none" ||
+    value === "sample-pdf" ||
+    value === "uploaded-pdf" ||
+    value === "sin-cv"
+  );
+}
+
 function isTurnKind(value: unknown): value is TurnKind {
   return (
     value === "intento" || value === "reintento" || value === "transferencia"
   );
 }
 
-function isPracticeFact(value: unknown): value is PracticeFact {
+function isCvPageText(value: unknown): value is CvPageText {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.pageNumber === "number" &&
+    Number.isInteger(value.pageNumber) &&
+    value.pageNumber >= 1 &&
+    typeof value.text === "string"
+  );
+}
+
+function isGuidedAnswersTuple(
+  value: unknown,
+): value is readonly [string, string, string] {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    typeof value[0] === "string" &&
+    typeof value[1] === "string" &&
+    typeof value[2] === "string"
+  );
+}
+
+interface V1PracticeFact {
+  readonly id: string;
+  readonly text: string;
+  readonly defaultText: string;
+  readonly sourceRef: string;
+  readonly status: "confirmado" | "pendiente" | "descartado";
+  readonly editable: boolean;
+  readonly ambiguous: boolean;
+  readonly version: number;
+}
+
+function isV1PracticeFact(value: unknown): value is V1PracticeFact {
   if (!isRecord(value)) {
     return false;
   }
@@ -88,6 +139,21 @@ function isPracticeFact(value: unknown): value is PracticeFact {
     typeof value.version === "number" &&
     Number.isInteger(value.version) &&
     value.version >= 1
+  );
+}
+
+function isV2PracticeFact(value: unknown): value is PracticeFact {
+  if (!isV1PracticeFact(value)) {
+    return false;
+  }
+  const record = value as unknown as Record<string, unknown>;
+  return (
+    typeof record.sourceExcerpt === "string" &&
+    (record.sourcePage === undefined ||
+      (typeof record.sourcePage === "number" &&
+        Number.isInteger(record.sourcePage) &&
+        record.sourcePage >= 1)) &&
+    (record.attribution === undefined || isAmbiguousDecision(record.attribution))
   );
 }
 
@@ -237,7 +303,40 @@ function isPracticeStep(value: unknown): value is PracticeStep {
   }
 }
 
-function isGuestPracticeState(value: unknown): value is GuestPracticeState {
+function isValidNextReviewsMap(value: unknown): boolean {
+  if (!isRecord(value)) {
+    return false;
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) {
+      continue;
+    }
+    if (!isSkillSlug(key) || !isNextReviewItem(item)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface V1GuestPracticeState {
+  readonly caseId: "daniela-rios";
+  readonly personName: string;
+  readonly personRole: string;
+  readonly targetRole: string;
+  readonly cvFileName: string;
+  readonly cvExcerpt: string;
+  readonly facts: readonly V1PracticeFact[];
+  readonly ambiguousDecision: AmbiguousDecision;
+  readonly factsVersion: number;
+  readonly phrasesInvalidatedNotice: boolean;
+  readonly step: PracticeStep;
+  readonly attempts: readonly PracticeAttempt[];
+  readonly nextReviews: Readonly<Partial<Record<string, NextReviewItem>>>;
+  readonly processedSubmissionIds: readonly string[];
+  readonly turnCounter: number;
+}
+
+function isV1GuestPracticeState(value: unknown): value is V1GuestPracticeState {
   if (!isRecord(value)) {
     return false;
   }
@@ -250,7 +349,7 @@ function isGuestPracticeState(value: unknown): value is GuestPracticeState {
     typeof value.cvFileName !== "string" ||
     typeof value.cvExcerpt !== "string" ||
     !Array.isArray(value.facts) ||
-    !value.facts.every(isPracticeFact) ||
+    !value.facts.every(isV1PracticeFact) ||
     !isAmbiguousDecision(value.ambiguousDecision) ||
     typeof value.factsVersion !== "number" ||
     !Number.isInteger(value.factsVersion) ||
@@ -259,7 +358,7 @@ function isGuestPracticeState(value: unknown): value is GuestPracticeState {
     !isPracticeStep(value.step) ||
     !Array.isArray(value.attempts) ||
     !value.attempts.every(isPracticeAttempt) ||
-    !isRecord(value.nextReviews) ||
+    !isValidNextReviewsMap(value.nextReviews) ||
     !isStringArray(value.processedSubmissionIds) ||
     typeof value.turnCounter !== "number" ||
     !Number.isInteger(value.turnCounter) ||
@@ -275,13 +374,82 @@ function isGuestPracticeState(value: unknown): value is GuestPracticeState {
     return false;
   }
 
-  for (const [key, item] of Object.entries(value.nextReviews)) {
-    if (item === undefined) {
-      continue;
-    }
-    if (!isSkillSlug(key) || !isNextReviewItem(item)) {
-      return false;
-    }
+  return true;
+}
+
+function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
+  const migratedFacts: readonly PracticeFact[] = v1.facts.map((fact) => ({
+    ...fact,
+    sourcePage: 1,
+    sourceExcerpt: fact.defaultText,
+    attribution: fact.ambiguous ? v1.ambiguousDecision : undefined,
+  }));
+
+  return {
+    caseId: "daniela-rios",
+    sourceKind: "sample-pdf",
+    personName: v1.personName,
+    personRole: v1.personRole,
+    targetRole: v1.targetRole,
+    vacancyText: v1.targetRole,
+    cvFileName: v1.cvFileName,
+    cvExcerpt: v1.cvExcerpt,
+    cvPages: v1.cvExcerpt.length > 0 ? [{ pageNumber: 1, text: v1.cvExcerpt }] : [],
+    guidedAnswers: ["", "", ""],
+    facts: migratedFacts,
+    ambiguousDecision: v1.ambiguousDecision,
+    factsVersion: v1.factsVersion,
+    phrasesInvalidatedNotice: v1.phrasesInvalidatedNotice,
+    step: v1.step,
+    attempts: v1.attempts,
+    nextReviews: v1.nextReviews as GuestPracticeState["nextReviews"],
+    processedSubmissionIds: v1.processedSubmissionIds,
+    turnCounter: v1.turnCounter,
+  };
+}
+
+function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  if (
+    (value.caseId !== "daniela-rios" && value.caseId !== "custom") ||
+    !isPreparationSourceKind(value.sourceKind) ||
+    typeof value.personName !== "string" ||
+    typeof value.personRole !== "string" ||
+    typeof value.targetRole !== "string" ||
+    typeof value.vacancyText !== "string" ||
+    typeof value.cvFileName !== "string" ||
+    typeof value.cvExcerpt !== "string" ||
+    !Array.isArray(value.cvPages) ||
+    !value.cvPages.every(isCvPageText) ||
+    !isGuidedAnswersTuple(value.guidedAnswers) ||
+    !Array.isArray(value.facts) ||
+    !value.facts.every(isV2PracticeFact) ||
+    !isAmbiguousDecision(value.ambiguousDecision) ||
+    typeof value.factsVersion !== "number" ||
+    !Number.isInteger(value.factsVersion) ||
+    value.factsVersion < 1 ||
+    typeof value.phrasesInvalidatedNotice !== "boolean" ||
+    !isPracticeStep(value.step) ||
+    !Array.isArray(value.attempts) ||
+    !value.attempts.every(isPracticeAttempt) ||
+    !isValidNextReviewsMap(value.nextReviews) ||
+    !isStringArray(value.processedSubmissionIds) ||
+    typeof value.turnCounter !== "number" ||
+    !Number.isInteger(value.turnCounter) ||
+    value.turnCounter < 0
+  ) {
+    return false;
+  }
+
+  if (
+    value.caseId === "daniela-rios" &&
+    value.ambiguousDecision === "pendiente" &&
+    value.step.kind !== "hechos"
+  ) {
+    return false;
   }
 
   return true;
@@ -312,7 +480,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
   if (raw === null || raw.trim().length === 0) {
     return {
       status: "empty",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
@@ -323,7 +491,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     return {
       status: "corrupt",
       reason: "invalid_json",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
@@ -331,7 +499,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     return {
       status: "corrupt",
       reason: "invalid_envelope",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
@@ -339,7 +507,22 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     return {
       status: "corrupt",
       reason: "missing_schema_version",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
+    };
+  }
+
+  if (parsed.schemaVersion === LEGACY_V1_SCHEMA_VERSION) {
+    if (!isV1GuestPracticeState(parsed.state)) {
+      return {
+        status: "corrupt",
+        reason: "invalid_v1_state_shape",
+        state: createEmptyGuestState(),
+      };
+    }
+    return {
+      status: "ok",
+      migratedFromVersion: 1,
+      state: migrateV1ToV2(parsed.state),
     };
   }
 
@@ -347,15 +530,15 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     return {
       status: "incompatible_version",
       foundVersion: parsed.schemaVersion,
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
-  if (!isGuestPracticeState(parsed.state)) {
+  if (!isV2GuestPracticeState(parsed.state)) {
     return {
       status: "corrupt",
       reason: "invalid_state_shape",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
@@ -369,7 +552,7 @@ export function loadGuestState(storage: StorageLike | null): DeserializeResult {
   if (storage === null) {
     return {
       status: "empty",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 
@@ -379,7 +562,7 @@ export function loadGuestState(storage: StorageLike | null): DeserializeResult {
     return {
       status: "corrupt",
       reason: "storage_read_error",
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
     };
   }
 }

@@ -1,0 +1,669 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import {
+  MAX_CV_FILE_SIZE_BYTES,
+  MAX_CV_PAGES,
+  MAX_VACANCY_LENGTH,
+  deriveTargetRoleLabel,
+  detectCollaborationCue,
+  extractCvFromBytes,
+  hasPdfSignature,
+  isContactInfoLine,
+  proposeFactsFromCvPages,
+  proposeFactsFromGuidedAnswers,
+  reconstructPageReadingOrder,
+  type PdfTextItem,
+} from "../src/lib/cv/index.ts";
+import {
+  GUEST_SCHEMA_VERSION,
+  GUEST_STORAGE_KEY,
+  SIMULATED_TUTOR_DISCLAIMER,
+  canProceedFromFacts,
+  clearGuestState,
+  createEmptyGuestState,
+  createInitialGuestState,
+  deserializeGuestState,
+  getConfirmedFacts,
+  loadGuestState,
+  saveGuestState,
+  transitionGuestState,
+  type Clock,
+  type GuestPracticeState,
+  type StorageLike,
+} from "../src/lib/practice/index.ts";
+
+const FIXTURES_DIR = resolve(process.cwd(), "tests/fixtures/cv");
+
+function loadFixtureBytes(name: string): Uint8Array {
+  return new Uint8Array(readFileSync(resolve(FIXTURES_DIR, name)));
+}
+
+function createMemoryStorage(): StorageLike {
+  const store = new Map<string, string>();
+  return {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => {
+      store.set(key, value);
+    },
+    removeItem: (key) => {
+      store.delete(key);
+    },
+  };
+}
+
+function fixedClock(iso: string): Clock {
+  return () => new Date(iso);
+}
+
+test("extrae PDF real de una columna (2 páginas) con referencias de página, exclusión de contacto y colaboración", async () => {
+  const bytes = loadFixtureBytes("cv-una-columna.pdf");
+  const result = await extractCvFromBytes(bytes, "cv-una-columna.pdf");
+
+  assert.equal(result.ok, true);
+  if (!result.ok) {
+    return;
+  }
+
+  assert.equal(result.pageCount, 2);
+  assert.equal(result.pages.length, 2);
+  assert.equal(result.pages[0]?.pageNumber, 1);
+  assert.equal(result.pages[1]?.pageNumber, 2);
+  assert.match(
+    result.pages[0]?.text ?? "",
+    /Diseñé el módulo de inventario en TypeScript y PostgreSQL desde 2022\./,
+  );
+  assert.match(
+    result.pages[1]?.text ?? "",
+    /Implementé alertas de latencia y tableros de monitoreo/,
+  );
+
+  const proposed = proposeFactsFromCvPages(result.pages, result.fileName);
+  assert.equal(proposed.length, 6);
+
+  // Conserva página y fragmento literal
+  const page2Facts = proposed.filter((fact) => fact.sourcePage === 2);
+  assert.equal(page2Facts.length, 2);
+  for (const fact of proposed) {
+    assert.equal(fact.text, fact.sourceExcerpt);
+    assert.equal(
+      fact.sourceRef,
+      `cv-una-columna.pdf · pág. ${fact.sourcePage}`,
+    );
+  }
+
+  // Excluye correo, teléfono, enlace y dirección evidente
+  const joinedFacts = proposed.map((f) => f.text).join("\n");
+  assert.equal(joinedFacts.includes("mateo.salgado@ejemplo.invalid"), false);
+  assert.equal(joinedFacts.includes("+52 55 0199 4421"), false);
+  assert.equal(joinedFacts.includes("linkedin.com"), false);
+  assert.equal(joinedFacts.includes("Av. Reforma 450"), false);
+
+  // Detecta colaboración en español e inglés
+  const participeFact = proposed.find((f) => f.text.includes("Participé"));
+  const colaboreFact = proposed.find((f) => f.text.includes("Colaboré"));
+  const contributedFact = proposed.find((f) => f.text.includes("Contributed"));
+  const soloFact = proposed.find((f) => f.text.includes("Diseñé el módulo"));
+
+  assert.equal(participeFact?.ambiguous, true);
+  assert.equal(colaboreFact?.ambiguous, true);
+  assert.equal(contributedFact?.ambiguous, true);
+  assert.equal(soloFact?.ambiguous, false);
+});
+
+test("extrae PDF real de dos columnas en orden natural sin mezclar columnas y filtrando contacto", async () => {
+  const bytes = loadFixtureBytes("cv-dos-columnas.pdf");
+  const result = await extractCvFromBytes(bytes, "cv-dos-columnas.pdf");
+
+  assert.equal(result.ok, true);
+  if (!result.ok) {
+    return;
+  }
+
+  assert.equal(result.pageCount, 1);
+  assert.ok(result.warnings.some((w) => w.includes("varias columnas")));
+
+  const text = result.pages[0]?.text ?? "";
+  const idxLeft1 = text.indexOf(
+    "Construí pipelines de datos diarios con Python y SQL.",
+  );
+  const idxLeft2 = text.indexOf(
+    "Documenté el catálogo de métricas para el área comercial.",
+  );
+  const idxRight1 = text.indexOf(
+    "Orquesté la ingesta de eventos financieros con Apache Airflow desde 2023.",
+  );
+  const idxRight2 = text.indexOf(
+    "Apoyé la reducción de costos de almacenamiento en el lago de datos.",
+  );
+
+  assert.ok(idxLeft1 >= 0, "Debe reconstruir frase completa de columna izquierda");
+  assert.ok(idxLeft2 > idxLeft1, "Orden vertical correcto en columna izquierda");
+  assert.ok(
+    idxRight1 > idxLeft2,
+    "Toda la columna izquierda debe aparecer antes que la columna derecha",
+  );
+  assert.ok(idxRight2 > idxRight1, "Orden vertical correcto en columna derecha");
+
+  const proposed = proposeFactsFromCvPages(result.pages, result.fileName);
+  assert.equal(proposed.length, 5);
+  const joined = proposed.map((f) => f.text).join("\n");
+  assert.equal(joined.includes("sofia.mendoza@ejemplo.invalid"), false);
+  assert.equal(joined.includes("+34 600 000 123"), false);
+  assert.equal(joined.includes("github.com"), false);
+  assert.equal(joined.includes("Calle Mayor 24"), false);
+
+  const apoyeFact = proposed.find((f) => f.text.includes("Apoyé"));
+  assert.equal(apoyeFact?.ambiguous, true);
+});
+
+test("reconstructPageReadingOrder separa un flujo intercalado de dos columnas y conserva el encabezado ancho", () => {
+  // Simula el peor orden posible en el stream PDF: líneas izquierda y derecha intercaladas en la misma Y
+  const interleaved: readonly PdfTextItem[] = [
+    { str: "Nombre Apellido · Arquitectura de Software", x: 40, y: 780, width: 420, height: 16 },
+    { str: "Izquierda línea 1 completa.", x: 40, y: 700, width: 180, height: 11 },
+    { str: "Derecha línea 1 completa.", x: 290, y: 700, width: 200, height: 11 },
+    { str: "Izquierda línea 2 completa.", x: 40, y: 680, width: 180, height: 11 },
+    { str: "Derecha línea 2 completa.", x: 290, y: 680, width: 200, height: 11 },
+    { str: "Izquierda línea 3 completa.", x: 40, y: 660, width: 180, height: 11 },
+    { str: "Derecha línea 3 completa.", x: 290, y: 660, width: 200, height: 11 },
+  ];
+
+  const ordered = reconstructPageReadingOrder(interleaved, 595);
+  assert.equal(ordered.columnsDetected, 2);
+
+  const lines = ordered.text.split("\n");
+  assert.deepEqual(lines, [
+    "Nombre Apellido · Arquitectura de Software",
+    "Izquierda línea 1 completa.",
+    "Izquierda línea 2 completa.",
+    "Izquierda línea 3 completa.",
+    "Derecha línea 1 completa.",
+    "Derecha línea 2 completa.",
+    "Derecha línea 3 completa.",
+  ]);
+});
+
+test("clasifica errores reales en fixtures: no-PDF, dañado, protegido, sin texto, >10 páginas, >5 MiB, cancelación y timeout", async () => {
+  // 1. No es PDF (aunque tenga extensión .pdf)
+  const notPdfBytes = loadFixtureBytes("no-es-pdf.pdf");
+  assert.equal(hasPdfSignature(notPdfBytes), false);
+  const notPdfRes = await extractCvFromBytes(notPdfBytes, "no-es-pdf.pdf");
+  assert.equal(notPdfRes.ok, false);
+  if (!notPdfRes.ok) {
+    assert.equal(notPdfRes.error.code, "not_a_pdf");
+  }
+
+  // 2. PDF dañado (tiene firma %PDF- pero estructura rota)
+  const corruptedBytes = loadFixtureBytes("cv-danado.pdf");
+  assert.equal(hasPdfSignature(corruptedBytes), true);
+  const corruptedRes = await extractCvFromBytes(corruptedBytes, "cv-danado.pdf");
+  assert.equal(corruptedRes.ok, false);
+  if (!corruptedRes.ok) {
+    assert.equal(corruptedRes.error.code, "corrupted");
+  }
+
+  // 3. PDF protegido con contraseña
+  const protectedRes = await extractCvFromBytes(
+    loadFixtureBytes("cv-protegido.pdf"),
+    "cv-protegido.pdf",
+  );
+  assert.equal(protectedRes.ok, false);
+  if (!protectedRes.ok) {
+    assert.equal(protectedRes.error.code, "protected");
+  }
+
+  // 4. PDF escaneado / sin texto seleccionable (sin OCR, no se trata como CV válido)
+  const scannedRes = await extractCvFromBytes(
+    loadFixtureBytes("cv-sin-texto.pdf"),
+    "cv-sin-texto.pdf",
+  );
+  assert.equal(scannedRes.ok, false);
+  if (!scannedRes.ok) {
+    assert.equal(scannedRes.error.code, "no_extractable_text");
+  }
+
+  // 5. Más de 10 páginas
+  const elevenPagesRes = await extractCvFromBytes(
+    loadFixtureBytes("cv-once-paginas.pdf"),
+    "cv-once-paginas.pdf",
+  );
+  assert.equal(elevenPagesRes.ok, false);
+  if (!elevenPagesRes.ok) {
+    assert.equal(elevenPagesRes.error.code, "too_many_pages");
+    assert.equal(elevenPagesRes.error.pageCount, 11);
+    assert.ok(elevenPagesRes.error.pageCount! > MAX_CV_PAGES);
+  }
+
+  // 6. Más de 5 MiB (constante única)
+  const oversized = new Uint8Array(MAX_CV_FILE_SIZE_BYTES + 1);
+  oversized.set([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37], 0);
+  const oversizedRes = await extractCvFromBytes(oversized, "grande.pdf");
+  assert.equal(oversizedRes.ok, false);
+  if (!oversizedRes.ok) {
+    assert.equal(oversizedRes.error.code, "file_too_large");
+  }
+
+  // 7. Cancelación con AbortSignal
+  const controller = new AbortController();
+  controller.abort();
+  const cancelledRes = await extractCvFromBytes(
+    loadFixtureBytes("cv-una-columna.pdf"),
+    "cv-una-columna.pdf",
+    { signal: controller.signal },
+  );
+  assert.equal(cancelledRes.ok, false);
+  if (!cancelledRes.ok) {
+    assert.equal(cancelledRes.error.code, "cancelled");
+  }
+
+  // 8. Timeout acotado
+  const timeoutRes = await extractCvFromBytes(
+    loadFixtureBytes("cv-una-columna.pdf"),
+    "cv-una-columna.pdf",
+    { timeoutMs: 0 },
+  );
+  assert.equal(timeoutRes.ok, false);
+  if (!timeoutRes.ok) {
+    assert.equal(timeoutRes.error.code, "timeout");
+  }
+});
+
+test("filtra datos de contacto y detecta señales de colaboración en español e inglés", () => {
+  // Contactos excluidos
+  assert.equal(isContactInfoLine("ana.dev@ejemplo.com"), true);
+  assert.equal(isContactInfoLine("+52 55 1234 5678"), true);
+  assert.equal(isContactInfoLine("Tel: (555) 234-5678"), true);
+  assert.equal(isContactInfoLine("https://github.com/usuario-demo"), true);
+  assert.equal(isContactInfoLine("linkedin.com/in/usuario-demo"), true);
+  assert.equal(isContactInfoLine("Calle Falsa 123, Col. Centro, CP 06000"), true);
+  assert.equal(isContactInfoLine("Av. Insurgentes Sur 800, Piso 4"), true);
+
+  // Experiencia técnica NO debe filtrarse como contacto
+  assert.equal(
+    isContactInfoLine("Desarrollé una API REST en Go entre 2021-2024 con 99.9% de disponibilidad."),
+    false,
+  );
+
+  // Colaboración detectada
+  assert.ok(detectCollaborationCue("Participé en la migración a Kubernetes."));
+  assert.ok(detectCollaborationCue("Colaboré con diseño para lanzar el checkout."));
+  assert.ok(detectCollaborationCue("Apoyé el soporte de incidentes críticos."));
+  assert.ok(detectCollaborationCue("Contributed to the internal CLI tooling."));
+  assert.ok(detectCollaborationCue("Helped onboard three junior engineers."));
+  assert.ok(detectCollaborationCue("We migrated the billing pipeline to Rust."));
+
+  // Acción individual sin colaboración
+  assert.equal(
+    detectCollaborationCue("Automaticé las pruebas de regresión en GitHub Actions."),
+    undefined,
+  );
+});
+
+test("ningún hecho propuesto de CV o sin-CV se confirma automáticamente y exige acción explícita", async () => {
+  const bytes = loadFixtureBytes("cv-una-columna.pdf");
+  const extracted = await extractCvFromBytes(bytes, "cv-una-columna.pdf");
+  assert.equal(extracted.ok, true);
+  if (!extracted.ok) {
+    return;
+  }
+
+  const loaded = transitionGuestState(createEmptyGuestState(), {
+    type: "LOAD_CV_PREPARATION",
+    fileName: extracted.fileName,
+    pages: extracted.pages,
+  });
+  assert.equal(loaded.valid, true);
+  assert.equal(loaded.state.caseId, "custom");
+  assert.equal(loaded.state.facts.length, 6);
+  assert.equal(getConfirmedFacts(loaded.state.facts).length, 0);
+  assert.equal(canProceedFromFacts(loaded.state), false);
+
+  // No se puede saltar a habilidades ni practicar sin confirmar
+  const blockedSkill = transitionGuestState(loaded.state, {
+    type: "SELECT_SKILL",
+    skill: "presentarse",
+  });
+  assert.equal(blockedSkill.valid, false);
+  assert.equal(blockedSkill.reason, "facts_incomplete");
+
+  // Un hecho ambiguo no puede confirmarse genéricamente sin decidir yo/equipo
+  const ambiguousFact = loaded.state.facts.find((f) => f.ambiguous);
+  assert.ok(ambiguousFact);
+  const blockedGenericConfirm = transitionGuestState(loaded.state, {
+    type: "CONFIRM_FACT",
+    factId: ambiguousFact.id,
+  });
+  assert.equal(blockedGenericConfirm.valid, false);
+  assert.equal(blockedGenericConfirm.reason, "fact_requires_attribution");
+
+  // Al decidir atribución en hecho ambiguo, sí pasa a confirmado conservando texto literal
+  const decided = transitionGuestState(loaded.state, {
+    type: "DECIDE_FACT_ATTRIBUTION",
+    factId: ambiguousFact.id,
+    decision: "equipo",
+  });
+  assert.equal(decided.valid, true);
+  const updatedAmbiguous = decided.state.facts.find(
+    (f) => f.id === ambiguousFact.id,
+  );
+  assert.equal(updatedAmbiguous?.status, "confirmado");
+  assert.equal(updatedAmbiguous?.attribution, "equipo");
+  assert.equal(updatedAmbiguous?.text, ambiguousFact.sourceExcerpt);
+  assert.equal(canProceedFromFacts(decided.state), true);
+
+  // Sin CV: tres preguntas guiadas en español también crean hechos pendientes
+  const guidedProposed = proposeFactsFromGuidedAnswers([
+    "Trabajo como ingeniero QA desde 2022.",
+    "Colaboré en la automatización de pruebas móviles.",
+    "Reduje los falsos positivos de la suite nocturna.",
+  ]);
+  assert.equal(guidedProposed.length, 3);
+  assert.equal(guidedProposed[1]?.ambiguous, true);
+
+  let noCvState = createEmptyGuestState();
+  noCvState = transitionGuestState(noCvState, {
+    type: "UPDATE_GUIDED_ANSWER",
+    index: 0,
+    text: "Trabajo como ingeniero QA desde 2022.",
+  }).state;
+  noCvState = transitionGuestState(noCvState, {
+    type: "UPDATE_GUIDED_ANSWER",
+    index: 1,
+    text: "Colaboré en la automatización de pruebas móviles.",
+  }).state;
+  const submittedNoCv = transitionGuestState(noCvState, {
+    type: "SUBMIT_GUIDED_ANSWERS",
+  });
+  assert.equal(submittedNoCv.valid, true);
+  assert.equal(submittedNoCv.state.sourceKind, "sin-cv");
+  assert.equal(submittedNoCv.state.facts.length, 2);
+  assert.equal(getConfirmedFacts(submittedNoCv.state.facts).length, 0);
+  assert.equal(canProceedFromFacts(submittedNoCv.state), false);
+});
+
+test("separa completamente preparación propia y caso de Daniela: jamás se mezclan frases ni preguntas", async () => {
+  const clock = fixedClock("2026-06-15T16:00:00.000Z");
+  const bytes = loadFixtureBytes("cv-una-columna.pdf");
+  const extracted = await extractCvFromBytes(bytes, "cv-una-columna.pdf");
+  assert.equal(extracted.ok, true);
+  if (!extracted.ok) {
+    return;
+  }
+
+  // Vacante larga pegada (truncada a MAX_VACANCY_LENGTH y con etiqueta resumida)
+  const longVacancy = `Senior Platform Engineer (Remoto)\n\n${"Requisitos de infraestructura y observabilidad. ".repeat(200)}`;
+  let state: GuestPracticeState = createEmptyGuestState();
+  state = transitionGuestState(
+    state,
+    { type: "UPDATE_VACANCY", vacancyText: longVacancy },
+    { clock },
+  ).state;
+  assert.equal(state.vacancyText.length, MAX_VACANCY_LENGTH);
+  assert.equal(state.targetRole, "Senior Platform Engineer (Remoto)");
+  assert.equal(
+    deriveTargetRoleLabel("A".repeat(150)).length <= 120,
+    true,
+  );
+
+  // Subir el primer PDF tras escribir la vacante NO la pierde ni pide confirmación innecesaria
+  const loaded = transitionGuestState(
+    state,
+    {
+      type: "LOAD_CV_PREPARATION",
+      fileName: extracted.fileName,
+      pages: extracted.pages,
+    },
+    { clock },
+  );
+  assert.equal(loaded.valid, true);
+  assert.equal(loaded.state.targetRole, "Senior Platform Engineer (Remoto)");
+  assert.equal(loaded.state.vacancyText.length, MAX_VACANCY_LENGTH);
+  state = loaded.state;
+
+  // Confirma solo un hecho propio (los demás quedan pendientes y no deben aparecer)
+  const firstRegular = state.facts.find((f) => !f.ambiguous)!;
+  state = transitionGuestState(
+    state,
+    { type: "CONFIRM_FACT", factId: firstRegular.id },
+    { clock },
+  ).state;
+
+  // Completa el recorrido completo de "explicar-proyecto" con hechos propios
+  state = transitionGuestState(
+    state,
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "intento");
+  assert.equal(state.step.currentSupport, "sin-pistas");
+  assert.equal(state.step.maxSupportSeen, "sin-pistas");
+  assert.equal(state.step.question.fullSentenceEn, "");
+  assert.deepEqual(state.step.question.keywordsEn, []);
+  assert.deepEqual(state.step.question.untranslatedFacts, [firstRegular.text]);
+
+  // Intento 1 -> Revisión -> Reintento -> Revisión -> Transferencia -> Revisión -> Resultado
+  state = transitionGuestState(
+    state,
+    {
+      type: "UPDATE_DRAFT",
+      draft: "I designed the inventory module in TypeScript.",
+    },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "intento");
+  state = transitionGuestState(
+    state,
+    { type: "SUBMIT_ATTEMPT", submissionId: state.step.turnId },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "revision");
+  assert.equal(state.step.attempt.review.disclaimer, SIMULATED_TUTOR_DISCLAIMER);
+  assert.equal(state.step.attempt.review.referenceSentenceEn, "");
+
+  state = transitionGuestState(state, { type: "START_RETRY" }, { clock }).state;
+  assert.equal(state.step.kind, "reintento");
+  assert.equal(state.step.currentSupport, "sin-pistas");
+  state = transitionGuestState(
+    state,
+    {
+      type: "UPDATE_DRAFT",
+      draft: "I designed the inventory module in TypeScript and PostgreSQL.",
+    },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "reintento");
+  state = transitionGuestState(
+    state,
+    { type: "SUBMIT_ATTEMPT", submissionId: state.step.turnId },
+    { clock },
+  ).state;
+
+  state = transitionGuestState(
+    state,
+    { type: "START_TRANSFER" },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "transferencia");
+  // Jamás pregunta por "slow queries" de Daniela en una preparación propia
+  assert.equal(
+    state.step.question.promptEn.toLowerCase().includes("slow queries"),
+    false,
+  );
+
+  state = transitionGuestState(
+    state,
+    {
+      type: "UPDATE_DRAFT",
+      draft: "The hardest part was keeping inventory data consistent.",
+    },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "transferencia");
+  state = transitionGuestState(
+    state,
+    { type: "SUBMIT_ATTEMPT", submissionId: state.step.turnId },
+    { clock },
+  ).state;
+  state = transitionGuestState(
+    state,
+    { type: "COMPLETE_PRACTICE" },
+    { clock },
+  ).state;
+  assert.equal(state.step.kind, "proximo-repaso");
+
+  // Ningún texto de Daniela existe en todo el estado serializado propio
+  const serializedCustom = JSON.stringify(state).toLowerCase();
+  for (const forbidden of [
+    "daniela",
+    "monolith",
+    "payments service",
+    "node.js api",
+    "slow queries",
+    "tiempo de respuesta",
+  ]) {
+    assert.equal(
+      serializedCustom.includes(forbidden),
+      false,
+      `La preparación propia no debe contener «${forbidden}»`,
+    );
+  }
+
+  // Cambiar a Daniela exige confirmación explícita para no perder trabajo
+  const blockedSwitch = transitionGuestState(
+    state,
+    { type: "SWITCH_TO_SAMPLE_CASE" },
+    { clock },
+  );
+  assert.equal(blockedSwitch.valid, false);
+  assert.equal(blockedSwitch.reason, "active_work_exists");
+  assert.equal(blockedSwitch.state.caseId, "custom");
+
+  // Subir otro PDF también exige confirmación explícita
+  const blockedReplace = transitionGuestState(
+    state,
+    {
+      type: "LOAD_CV_PREPARATION",
+      fileName: "otro.pdf",
+      pages: [{ pageNumber: 1, text: "Automaticé pipelines de despliegue en la nube." }],
+    },
+    { clock },
+  );
+  assert.equal(blockedReplace.valid, false);
+  assert.equal(blockedReplace.reason, "active_work_exists");
+
+  // Con confirmación explícita cambia a Daniela sin arrastrar ningún dato del usuario
+  const switchedToSample = transitionGuestState(
+    state,
+    { type: "SWITCH_TO_SAMPLE_CASE", confirmReplaceWork: true },
+    { clock },
+  );
+  assert.equal(switchedToSample.valid, true);
+  assert.equal(switchedToSample.state.caseId, "daniela-rios");
+  const serializedSample = JSON.stringify(switchedToSample.state).toLowerCase();
+  assert.equal(serializedSample.includes("mateo"), false);
+  assert.equal(serializedSample.includes("inventario"), false);
+  assert.equal(serializedSample.includes("senior platform engineer"), false);
+});
+
+test("esquema v2 migra datos reales de v1 sin pérdida y «Borrar mis datos» elimina también lo nuevo", () => {
+  assert.equal(GUEST_SCHEMA_VERSION, 2);
+
+  // Construye un payload exacto con la forma de esquema versión 1 (P1)
+  const v1Sample = createInitialGuestState();
+  const v1Envelope = {
+    schemaVersion: 1,
+    state: {
+      caseId: "daniela-rios",
+      personName: v1Sample.personName,
+      personRole: v1Sample.personRole,
+      targetRole: v1Sample.targetRole,
+      cvFileName: v1Sample.cvFileName,
+      cvExcerpt: v1Sample.cvExcerpt,
+      facts: v1Sample.facts.map((f) => ({
+        id: f.id,
+        text:
+          f.id === "response-time"
+            ? "Reduje el tiempo de respuesta."
+            : f.text,
+        defaultText: f.defaultText,
+        sourceRef: f.sourceRef,
+        status: "confirmado",
+        editable: f.editable,
+        ambiguous: f.ambiguous,
+        version: f.id === "response-time" ? 2 : 1,
+      })),
+      ambiguousDecision: "yo",
+      factsVersion: 2,
+      phrasesInvalidatedNotice: false,
+      step: { kind: "pregunta" },
+      attempts: [],
+      nextReviews: {
+        presentarse: {
+          skill: "presentarse",
+          dueDate: "2026-02-01",
+          scheduledAt: "2026-01-31T18:00:00.000Z",
+          modality: "escrito",
+          recommendedSupport: "palabras-clave",
+          lastAttemptId: "attempt-1-turn-1",
+          factsVersion: 2,
+        },
+      },
+      processedSubmissionIds: ["turn-1"],
+      turnCounter: 1,
+    },
+  };
+
+  const migrated = deserializeGuestState(JSON.stringify(v1Envelope));
+  assert.equal(migrated.status, "ok");
+  if (migrated.status !== "ok") {
+    return;
+  }
+  assert.equal(migrated.migratedFromVersion, 1);
+  assert.equal(migrated.state.caseId, "daniela-rios");
+  assert.equal(migrated.state.sourceKind, "sample-pdf");
+  assert.equal(migrated.state.ambiguousDecision, "yo");
+  assert.equal(migrated.state.factsVersion, 2);
+  assert.equal(migrated.state.vacancyText, v1Sample.targetRole);
+  assert.equal(migrated.state.cvPages.length, 1);
+  assert.equal(migrated.state.step.kind, "pregunta");
+  assert.equal(migrated.state.nextReviews.presentarse?.dueDate, "2026-02-01");
+  assert.deepEqual(migrated.state.processedSubmissionIds, ["turn-1"]);
+
+  // Guardar en v2 y borrar elimina CV, vacante, respuestas guiadas y hechos
+  const storage = createMemoryStorage();
+  let custom = createEmptyGuestState();
+  custom = transitionGuestState(custom, {
+    type: "UPDATE_VACANCY",
+    vacancyText: "Staff Frontend Engineer",
+  }).state;
+  custom = transitionGuestState(custom, {
+    type: "UPDATE_GUIDED_ANSWER",
+    index: 0,
+    text: "Construí una librería de componentes accesibles.",
+  }).state;
+  custom = transitionGuestState(custom, {
+    type: "LOAD_CV_PREPARATION",
+    fileName: "mi-cv.pdf",
+    pages: [{ pageNumber: 1, text: "Construí una librería de componentes accesibles en React." }],
+    confirmReplaceWork: true,
+  }).state;
+
+  assert.equal(saveGuestState(storage, custom), true);
+  const reloaded = loadGuestState(storage);
+  assert.equal(reloaded.status, "ok");
+  assert.equal(reloaded.state.cvFileName, "mi-cv.pdf");
+  assert.equal(reloaded.state.vacancyText, "Staff Frontend Engineer");
+
+  const clearedState = transitionGuestState(reloaded.state, {
+    type: "CLEAR_ALL_DATA",
+  }).state;
+  assert.equal(clearGuestState(storage), true);
+  assert.equal(storage.getItem(GUEST_STORAGE_KEY), null);
+  assert.equal(clearedState.cvFileName, "");
+  assert.equal(clearedState.vacancyText, "");
+  assert.deepEqual(clearedState.cvPages, []);
+  assert.deepEqual(clearedState.guidedAnswers, ["", "", ""]);
+  assert.deepEqual(clearedState.facts, []);
+});

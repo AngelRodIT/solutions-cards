@@ -1,7 +1,23 @@
 import {
+  detectCollaborationCue,
+  proposeFactsFromCvPages,
+  proposeFactsFromGuidedAnswers,
+} from "../cv/facts.ts";
+import {
+  MAX_CV_TEXT_LENGTH,
+  MAX_GUIDED_ANSWER_LENGTH,
+} from "../cv/limits.ts";
+import {
+  deriveTargetRoleLabel,
+  normalizeVacancyText,
+  sanitizeDisplayFileName,
+} from "../cv/validation.ts";
+import {
+  DANIELA_CASE,
   FACT_IDS,
   MAX_DRAFT_LENGTH,
   MAX_FACT_LENGTH,
+  createEmptyGuestState,
   createInitialGuestState,
   resolveAmbiguousFactText,
 } from "./sample-case.ts";
@@ -12,6 +28,7 @@ import type {
   ActiveAttemptStep,
   AppRoute,
   Clock,
+  CvPageText,
   GuestAction,
   GuestPracticeState,
   InvalidTransitionReason,
@@ -37,10 +54,13 @@ export function getConfirmedFacts(
 }
 
 export function canProceedFromFacts(state: GuestPracticeState): boolean {
-  return (
-    state.ambiguousDecision !== "pendiente" &&
-    getConfirmedFacts(state.facts).length > 0
-  );
+  if (state.caseId === "daniela-rios") {
+    return (
+      state.ambiguousDecision !== "pendiente" &&
+      getConfirmedFacts(state.facts).length > 0
+    );
+  }
+  return getConfirmedFacts(state.facts).length > 0;
 }
 
 export function isActiveAttemptStep(
@@ -55,6 +75,64 @@ export function isActiveAttemptStep(
 
 export function hasActiveDraft(state: GuestPracticeState): boolean {
   return isActiveAttemptStep(state.step) && state.step.draft.trim().length > 0;
+}
+
+/**
+ * Indica si cambiar entre el caso de ejemplo y datos propios (o iniciar sin CV)
+ * haría perder trabajo o datos introducidos por la persona.
+ */
+export function hasUserWorkToLose(state: GuestPracticeState): boolean {
+  if (
+    hasActiveDraft(state) ||
+    state.attempts.length > 0 ||
+    Object.keys(state.nextReviews).length > 0
+  ) {
+    return true;
+  }
+
+  if (state.caseId === "custom") {
+    return (
+      state.cvPages.length > 0 ||
+      state.facts.length > 0 ||
+      state.vacancyText.trim().length > 0 ||
+      state.guidedAnswers.some((answer) => answer.trim().length > 0)
+    );
+  }
+
+  // En el caso de ejemplo, solo se considera trabajo si la persona ya modificó algo
+  return (
+    state.factsVersion > 1 ||
+    state.ambiguousDecision !== "pendiente" ||
+    state.vacancyText.trim() !== DANIELA_CASE.targetRole
+  );
+}
+
+/**
+ * Indica si cargar otro PDF reemplazaría un CV previo, hechos, respuestas sin CV
+ * o trabajo en curso. No bloquea si la persona solo escribió la vacante antes de subir su primer PDF.
+ */
+export function hasWorkToLoseOnReplaceCv(state: GuestPracticeState): boolean {
+  if (
+    hasActiveDraft(state) ||
+    state.attempts.length > 0 ||
+    Object.keys(state.nextReviews).length > 0
+  ) {
+    return true;
+  }
+
+  if (state.caseId === "custom") {
+    return (
+      state.cvPages.length > 0 ||
+      state.facts.length > 0 ||
+      state.guidedAnswers.some((answer) => answer.trim().length > 0)
+    );
+  }
+
+  return (
+    state.factsVersion > 1 ||
+    state.ambiguousDecision !== "pendiente" ||
+    state.vacancyText.trim() !== DANIELA_CASE.targetRole
+  );
 }
 
 export function isQuestionValidForFacts(
@@ -131,6 +209,8 @@ export function resolveAccessibleRoute(
 ): AppRoute {
   switch (requested) {
     case "/":
+    case "/objetivo":
+    case "/sin-cv":
     case "/hechos":
     case "/progreso":
       return requested;
@@ -193,6 +273,32 @@ function shouldInvalidateStepForFactChange(
   }
 }
 
+function buildPendingPracticeFactsFromProposed(
+  proposed: ReturnType<typeof proposeFactsFromCvPages>,
+): readonly PracticeFact[] {
+  return proposed.map((item) => ({
+    id: item.id,
+    text: item.text,
+    defaultText: item.text,
+    sourceRef: item.sourceRef,
+    sourcePage: item.sourcePage,
+    sourceExcerpt: item.sourceExcerpt,
+    status: "pendiente" as const,
+    editable: true,
+    ambiguous: item.ambiguous,
+    attribution: item.ambiguous ? ("pendiente" as const) : undefined,
+    version: 1,
+  }));
+}
+
+function joinCvPagesExcerpt(pages: readonly CvPageText[]): string {
+  return pages
+    .filter((page) => page.text.trim().length > 0)
+    .map((page) => page.text.trim())
+    .join("\n\n")
+    .slice(0, MAX_CV_TEXT_LENGTH);
+}
+
 export function transitionGuestState(
   state: GuestPracticeState,
   action: GuestAction,
@@ -210,6 +316,196 @@ export function transitionGuestState(
         });
       }
       return valid(state);
+    }
+
+    case "SWITCH_TO_SAMPLE_CASE": {
+      if (state.caseId === "daniela-rios" && !hasUserWorkToLose(state)) {
+        if (action.preferredSkill !== undefined && !canProceedFromFacts(state)) {
+          return valid({
+            ...state,
+            step: { kind: "hechos", preferredSkill: action.preferredSkill },
+          });
+        }
+        return valid(state);
+      }
+
+      if (hasUserWorkToLose(state) && action.confirmReplaceWork !== true) {
+        return invalid(state, "active_work_exists");
+      }
+
+      const freshSample = createInitialGuestState();
+      return valid({
+        ...freshSample,
+        step:
+          action.preferredSkill !== undefined
+            ? { kind: "hechos", preferredSkill: action.preferredSkill }
+            : { kind: "hechos" },
+      });
+    }
+
+    case "UPDATE_VACANCY": {
+      const normalized = normalizeVacancyText(action.vacancyText);
+      const targetRole = deriveTargetRoleLabel(normalized);
+      if (normalized === state.vacancyText && targetRole === state.targetRole) {
+        return valid(state);
+      }
+      return valid({
+        ...state,
+        vacancyText: normalized,
+        targetRole,
+      });
+    }
+
+    case "LOAD_CV_PREPARATION": {
+      const cleanedPages: CvPageText[] = action.pages.map((page, index) => ({
+        pageNumber:
+          Number.isInteger(page.pageNumber) && page.pageNumber >= 1
+            ? page.pageNumber
+            : index + 1,
+        text: page.text.slice(0, MAX_CV_TEXT_LENGTH),
+      }));
+
+      const fullExcerpt = joinCvPagesExcerpt(cleanedPages);
+      if (fullExcerpt.trim().length === 0) {
+        return invalid(state, "no_cv_text");
+      }
+
+      if (
+        hasWorkToLoseOnReplaceCv(state) &&
+        action.confirmReplaceWork !== true
+      ) {
+        return invalid(state, "active_work_exists");
+      }
+
+      const safeFileName = sanitizeDisplayFileName(action.fileName);
+      const preservedVacancy =
+        state.caseId === "custom" ? state.vacancyText : "";
+      const preservedTargetRole =
+        state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
+      const proposed = proposeFactsFromCvPages(cleanedPages, safeFileName);
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+
+      return valid({
+        ...createEmptyGuestState(),
+        caseId: "custom",
+        sourceKind: "uploaded-pdf",
+        targetRole: preservedTargetRole,
+        vacancyText: preservedVacancy,
+        cvFileName: safeFileName,
+        cvExcerpt: fullExcerpt,
+        cvPages: cleanedPages,
+        facts: nextFacts,
+        factsVersion: 1,
+        step: { kind: "hechos" },
+      });
+    }
+
+    case "UPDATE_CV_PAGE_TEXT": {
+      if (state.caseId !== "custom" || state.cvPages.length === 0) {
+        return invalid(state, "no_cv_text");
+      }
+      const nextPages = state.cvPages.map((page) =>
+        page.pageNumber === action.pageNumber
+          ? { ...page, text: action.text.slice(0, MAX_CV_TEXT_LENGTH) }
+          : page,
+      );
+      return valid({
+        ...state,
+        cvPages: nextPages,
+        cvExcerpt: joinCvPagesExcerpt(nextPages),
+      });
+    }
+
+    case "PROPOSE_FACTS_FROM_CV": {
+      if (state.caseId !== "custom" || state.cvPages.length === 0) {
+        return invalid(state, "no_cv_text");
+      }
+      const fullExcerpt = joinCvPagesExcerpt(state.cvPages);
+      if (fullExcerpt.trim().length === 0) {
+        return invalid(state, "no_cv_text");
+      }
+
+      const hasConfirmedOrPractice =
+        getConfirmedFacts(state.facts).length > 0 ||
+        hasActiveDraft(state) ||
+        state.attempts.length > 0 ||
+        state.factsVersion > 1;
+
+      if (hasConfirmedOrPractice && action.confirmReplaceWork !== true) {
+        return invalid(state, "active_work_exists");
+      }
+
+      const proposed = proposeFactsFromCvPages(state.cvPages, state.cvFileName);
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+      const hadActivePractice =
+        isActiveAttemptStep(state.step) || state.step.kind === "revision";
+
+      return valid({
+        ...state,
+        cvExcerpt: fullExcerpt,
+        facts: nextFacts,
+        factsVersion: state.factsVersion + 1,
+        phrasesInvalidatedNotice:
+          hadActivePractice || state.phrasesInvalidatedNotice,
+        step: { kind: "hechos" },
+      });
+    }
+
+    case "UPDATE_GUIDED_ANSWER": {
+      const nextAnswers: [string, string, string] = [
+        state.guidedAnswers[0],
+        state.guidedAnswers[1],
+        state.guidedAnswers[2],
+      ];
+      nextAnswers[action.index] = action.text.slice(0, MAX_GUIDED_ANSWER_LENGTH);
+      return valid({
+        ...state,
+        guidedAnswers: nextAnswers,
+      });
+    }
+
+    case "SUBMIT_GUIDED_ANSWERS": {
+      const proposed = proposeFactsFromGuidedAnswers(state.guidedAnswers);
+      if (proposed.length === 0) {
+        return invalid(state, "empty_guided_answers");
+      }
+
+      const hasReplacingWork =
+        hasActiveDraft(state) ||
+        state.attempts.length > 0 ||
+        Object.keys(state.nextReviews).length > 0 ||
+        (state.caseId === "custom" &&
+          (state.cvPages.length > 0 || state.facts.length > 0)) ||
+        (state.caseId === "daniela-rios" && hasUserWorkToLose(state));
+
+      if (hasReplacingWork && action.confirmReplaceWork !== true) {
+        return invalid(state, "active_work_exists");
+      }
+
+      const preservedVacancy =
+        state.caseId === "custom" ? state.vacancyText : "";
+      const preservedTargetRole =
+        state.caseId === "custom" ? deriveTargetRoleLabel(preservedVacancy) : "";
+      const nextFacts = buildPendingPracticeFactsFromProposed(proposed);
+      const excerpt = state.guidedAnswers
+        .map((ans) => ans.trim())
+        .filter((ans) => ans.length > 0)
+        .join("\n\n");
+
+      return valid({
+        ...createEmptyGuestState(),
+        caseId: "custom",
+        sourceKind: "sin-cv",
+        targetRole: preservedTargetRole,
+        vacancyText: preservedVacancy,
+        cvFileName: "",
+        cvExcerpt: excerpt,
+        cvPages: [],
+        guidedAnswers: state.guidedAnswers,
+        facts: nextFacts,
+        factsVersion: 1,
+        step: { kind: "hechos" },
+      });
     }
 
     case "DECIDE_AMBIGUOUS_FACT": {
@@ -243,6 +539,7 @@ export function transitionGuestState(
             action.decision === "descartar"
               ? ("descartado" as const)
               : ("confirmado" as const),
+          attribution: action.decision,
           version: fact.version + 1,
         };
       });
@@ -255,6 +552,220 @@ export function transitionGuestState(
         phrasesInvalidatedNotice:
           invalidated || state.phrasesInvalidatedNotice,
         step: invalidated ? { kind: "hechos" } : state.step,
+      });
+    }
+
+    case "DECIDE_FACT_ATTRIBUTION": {
+      if (
+        state.caseId === "daniela-rios" &&
+        action.factId === FACT_IDS.responseTime
+      ) {
+        return transitionGuestState(
+          state,
+          {
+            type: "DECIDE_AMBIGUOUS_FACT",
+            decision: action.decision,
+            discardActiveDraft: action.discardActiveDraft,
+          },
+          deps,
+        );
+      }
+
+      const target = state.facts.find((fact) => fact.id === action.factId);
+      if (target === undefined) {
+        return invalid(state, "fact_not_found");
+      }
+
+      const nextStatus =
+        action.decision === "descartar"
+          ? ("descartado" as const)
+          : ("confirmado" as const);
+
+      if (target.attribution === action.decision && target.status === nextStatus) {
+        return valid(state);
+      }
+
+      const invalidated = shouldInvalidateStepForFactChange(
+        state.step,
+        action.factId,
+        false,
+      );
+
+      if (
+        invalidated &&
+        hasActiveDraft(state) &&
+        action.discardActiveDraft !== true
+      ) {
+        return invalid(state, "active_draft_exists");
+      }
+
+      const nextFacts = state.facts.map((fact) =>
+        fact.id === action.factId
+          ? {
+              ...fact,
+              status: nextStatus,
+              attribution: action.decision,
+              version: fact.version + 1,
+            }
+          : fact,
+      );
+
+      return valid({
+        ...state,
+        facts: nextFacts,
+        factsVersion: state.factsVersion + 1,
+        phrasesInvalidatedNotice:
+          invalidated || state.phrasesInvalidatedNotice,
+        step: invalidated ? { kind: "hechos" } : state.step,
+      });
+    }
+
+    case "CONFIRM_FACT": {
+      const target = state.facts.find((fact) => fact.id === action.factId);
+      if (target === undefined) {
+        return invalid(state, "fact_not_found");
+      }
+      if (
+        target.ambiguous &&
+        (target.attribution === undefined ||
+          target.attribution === "pendiente" ||
+          target.attribution === "descartar")
+      ) {
+        return invalid(state, "fact_requires_attribution");
+      }
+      if (target.status === "confirmado") {
+        return valid(state);
+      }
+
+      const nextFacts = state.facts.map((fact) =>
+        fact.id === action.factId
+          ? {
+              ...fact,
+              status: "confirmado" as const,
+              version: fact.version + 1,
+            }
+          : fact,
+      );
+
+      return valid({
+        ...state,
+        facts: nextFacts,
+        factsVersion: state.factsVersion + 1,
+      });
+    }
+
+    case "DISCARD_FACT": {
+      const target = state.facts.find((fact) => fact.id === action.factId);
+      if (target === undefined) {
+        return invalid(state, "fact_not_found");
+      }
+
+      if (
+        state.caseId === "daniela-rios" &&
+        action.factId === FACT_IDS.responseTime
+      ) {
+        return transitionGuestState(
+          state,
+          {
+            type: "DECIDE_AMBIGUOUS_FACT",
+            decision: "descartar",
+            discardActiveDraft: action.discardActiveDraft,
+          },
+          deps,
+        );
+      }
+
+      if (target.status === "descartado") {
+        return valid(state);
+      }
+
+      const invalidated = shouldInvalidateStepForFactChange(
+        state.step,
+        action.factId,
+        false,
+      );
+
+      if (
+        invalidated &&
+        hasActiveDraft(state) &&
+        action.discardActiveDraft !== true
+      ) {
+        return invalid(state, "active_draft_exists");
+      }
+
+      const nextFacts = state.facts.map((fact) =>
+        fact.id === action.factId
+          ? {
+              ...fact,
+              status: "descartado" as const,
+              attribution: fact.ambiguous ? ("descartar" as const) : fact.attribution,
+              version: fact.version + 1,
+            }
+          : fact,
+      );
+
+      return valid({
+        ...state,
+        facts: nextFacts,
+        factsVersion: state.factsVersion + 1,
+        phrasesInvalidatedNotice:
+          invalidated || state.phrasesInvalidatedNotice,
+        step: invalidated ? { kind: "hechos" } : state.step,
+      });
+    }
+
+    case "RESTORE_FACT": {
+      const target = state.facts.find((fact) => fact.id === action.factId);
+      if (target === undefined) {
+        return invalid(state, "fact_not_found");
+      }
+      if (target.status !== "descartado") {
+        return valid(state);
+      }
+
+      const nextFacts = state.facts.map((fact) =>
+        fact.id === action.factId
+          ? {
+              ...fact,
+              status: "pendiente" as const,
+              attribution: fact.ambiguous ? ("pendiente" as const) : fact.attribution,
+              version: fact.version + 1,
+            }
+          : fact,
+      );
+
+      return valid({
+        ...state,
+        facts: nextFacts,
+        factsVersion: state.factsVersion + 1,
+      });
+    }
+
+    case "ADD_CUSTOM_FACT": {
+      const trimmed = action.text.trim().slice(0, MAX_FACT_LENGTH);
+      if (trimmed.length === 0) {
+        return invalid(state, "empty_fact");
+      }
+      const isAmbiguous = detectCollaborationCue(trimmed) !== undefined;
+      const newFactId = `manual-${state.factsVersion}-${state.facts.length + 1}`;
+      const shouldConfirm = action.confirmImmediately === true && !isAmbiguous;
+      const newFact: PracticeFact = {
+        id: newFactId,
+        text: trimmed,
+        defaultText: trimmed,
+        sourceRef: "Añadido manualmente",
+        sourceExcerpt: trimmed,
+        status: shouldConfirm ? "confirmado" : "pendiente",
+        editable: true,
+        ambiguous: isAmbiguous,
+        attribution: isAmbiguous ? "pendiente" : undefined,
+        version: 1,
+      };
+
+      return valid({
+        ...state,
+        facts: [...state.facts, newFact],
+        factsVersion: state.factsVersion + 1,
       });
     }
 
@@ -337,6 +848,7 @@ export function transitionGuestState(
 
       const nextTurnCounter = state.turnCounter + 1;
       const question = tutor.prepareQuestion({
+        caseId: state.caseId,
         skill: action.skill,
         targetRole: state.targetRole,
         confirmedFacts: getConfirmedFacts(state.facts),
@@ -427,6 +939,7 @@ export function transitionGuestState(
 
       const confirmedFacts = getConfirmedFacts(state.facts);
       const review = tutor.reviewAttempt({
+        caseId: state.caseId,
         question: state.step.question,
         confirmedFacts,
         text: trimmedDraft,
@@ -484,6 +997,7 @@ export function transitionGuestState(
 
       const nextTurnCounter = state.turnCounter + 1;
       const question = tutor.prepareQuestion({
+        caseId: state.caseId,
         skill: state.step.skill,
         targetRole: state.targetRole,
         confirmedFacts: getConfirmedFacts(state.facts),
@@ -529,6 +1043,7 @@ export function transitionGuestState(
 
       const nextTurnCounter = state.turnCounter + 1;
       const question = tutor.prepareQuestion({
+        caseId: state.caseId,
         skill: state.step.skill,
         targetRole: state.targetRole,
         confirmedFacts: getConfirmedFacts(state.facts),
@@ -589,7 +1104,7 @@ export function transitionGuestState(
     }
 
     case "CLEAR_ALL_DATA": {
-      return valid(createInitialGuestState());
+      return valid(createEmptyGuestState());
     }
 
     default: {
