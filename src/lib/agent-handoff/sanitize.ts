@@ -76,23 +76,25 @@ function isRoleOrTech(part: string): boolean {
   return NOT_NAME_WORDS.has(foldAccents(part));
 }
 
+// Siglas que tras una partícula nombran un área («de SAP»), además de las ya listadas.
+const COMMON_ACRONYMS = new Set(
+  "sap erp crm rrhh rh api apis ml ia ai seo gcp ci cd iot etl html css php tic ibm".split(" "),
+);
+
 /** Las palabras con forma de nombre, hasta la primera que no lo sea. */
 function leadingName(phrase: string): string[] {
   const names: string[] = [];
   let bridged = false;
-  let inCapitals = false;
   for (const part of words(phrase)) {
     if (NAME_PARTICLES.has(foldAccents(part))) {
       bridged = true;
       continue;
     }
-    const capitals = part.length > 1 && !/\p{Ll}/u.test(part);
-    // Tras una partícula, unas mayúsculas son siglas («de QA»), salvo en un nombre todo en mayúsculas.
-    if (isRoleOrTech(part) || (bridged && capitals && !inCapitals)) {
+    // Tras una partícula, unas mayúsculas siguen el nombre («del RÍO») salvo sigla conocida.
+    if (isRoleOrTech(part) || (bridged && COMMON_ACRONYMS.has(foldAccents(part)))) {
       break;
     }
     names.push(part);
-    inCapitals = capitals;
     bridged = false;
   }
   return names;
