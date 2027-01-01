@@ -40,7 +40,8 @@ const NOT_NAME_WORDS = new Set([
     "infraestructura infrastructure platform plataforma solutions soluciones site reliability " +
     "machine learning desarrollo development aplicaciones applications objetivo trayectoria " +
     "laboral informacion personal personales historial trabajo work history career objective " +
-    "freelance licenciado licenciada autodidacta"
+    "freelance licenciado licenciada autodidacta soy hola yo automation business intelligence " +
+    "release marketing community qa ux ui sre dba bi it ti cto ceo pm po"
   ).split(" "),
 ]);
 
@@ -69,38 +70,44 @@ function looksLikeName(segment: string): string[] {
 }
 
 const LABELLED_NAME_RE =
-  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b(?:[Ss]oy|SOY))\s+((?:\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|y)\s+)*\p{Lu}[\p{L}\p{M}'’-]*){0,4})/gu;
+  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b(?:[Ss]oy|SOY))\s+((?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|las|los|y|da|das|do|dos|van|von)\s+)*(?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)){0,7})/gu;
 
 function isRoleOrTech(part: string): boolean {
   return NOT_NAME_WORDS.has(foldAccents(part));
 }
 
-function labelledNames(text: string): string[] {
-  const found: string[] = [];
-  for (const match of text.matchAll(LABELLED_NAME_RE)) {
-    const afterSoy = /^soy\b/i.test(match[0]);
-    // Tras «Soy», lo que sigue a «y» suele ser otra cosa («Soy Ana y Scrum Master»).
-    const phrase = match[1] ?? "";
-    const parts = words(
-      afterSoy ? (phrase.split(/\s+y\s+/)[0] ?? "") : phrase,
-    ).filter((part) => !NAME_PARTICLES.has(foldAccents(part)));
-    if (afterSoy) {
-      // Una sola palabra de puesto hace puesto toda la frase. Las siglas sueltas o
-      // mezcladas («UX Researcher») tampoco son nombres.
-      const lower = parts.map((part) => /\p{Ll}/u.test(part));
-      const acronym =
-        (parts.length === 1 && !lower[0]) ||
-        (lower.includes(true) &&
-          parts.some((part, i) => !lower[i] && part.length > 1));
-      if (!acronym && !parts.some(isRoleOrTech)) {
-        found.push(...parts);
-      }
+/** Las palabras con forma de nombre, hasta la primera que no lo sea. */
+function leadingName(phrase: string): string[] {
+  const names: string[] = [];
+  let bridged = false;
+  let inCapitals = false;
+  for (const part of words(phrase)) {
+    if (NAME_PARTICLES.has(foldAccents(part))) {
+      bridged = true;
       continue;
     }
-    const end = parts.findIndex(isRoleOrTech);
-    found.push(...(end === -1 ? parts : parts.slice(0, end)));
+    const capitals = part.length > 1 && !/\p{Ll}/u.test(part);
+    // Tras una partícula, unas mayúsculas son siglas («de QA»), salvo en un nombre todo en mayúsculas.
+    if (isRoleOrTech(part) || (bridged && capitals && !inCapitals)) {
+      break;
+    }
+    names.push(part);
+    inCapitals = capitals;
+    bridged = false;
   }
-  return found;
+  return names;
+}
+
+function labelledNames(text: string): string[] {
+  return [...text.matchAll(LABELLED_NAME_RE)].flatMap((match) => {
+    const names = leadingName(match[1] ?? "");
+    // Tras «Soy», unas mayúsculas sueltas son siglas, no un nombre.
+    const acronym =
+      /^soy\b/i.test(match[0]) &&
+      names.length === 1 &&
+      !/\p{Ll}/u.test(names[0]!);
+    return acronym ? [] : names;
+  });
 }
 
 const HEADER_SEPARATOR_RE = /\s*[|·•]\s*/;
@@ -207,6 +214,12 @@ export function detectNameTokens(
   return tokens;
 }
 
+// Entre dos palabras de un nombre solo caben espacios y partículas.
+const NAME_GAP_RE = new RegExp(
+  `^\\s+(?:(?:${[...NAME_PARTICLES].join("|")})\\s+)*$`,
+  "iu",
+);
+
 function redactNames(text: string, tokens: ReadonlySet<string>): string {
   if (tokens.size === 0) {
     return text;
@@ -235,7 +248,7 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
     const previous = run.at(-1);
     if (previous !== undefined) {
       const gap = text.slice(previous.index + previous[0].length, match.index);
-      if (!/^\s+(?:(?:de|del|la|y)\s+)*$/iu.test(gap)) {
+      if (!NAME_GAP_RE.test(gap)) {
         flush();
       }
     }
