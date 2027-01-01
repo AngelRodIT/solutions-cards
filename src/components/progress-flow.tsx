@@ -4,10 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   canProceedFromFacts,
-  describeReviewDayLabel,
+  formatElapsedDaysEs,
+  formatIntervalDaysEs,
   formatReviewDateEs,
+  formatReviewDateShortEs,
+  getSupportLabel,
+  listEvaluatedReviews,
   summarizeAttemptFactVersions,
-  type NextReviewItem,
+  summarizeWrittenProgress,
+  toLocalIsoDate,
+  type EvaluatedReview,
+  type PracticeAttempt,
   type TurnKind,
 } from "@/lib/practice";
 import { findSkillBySlug, type SkillSlug } from "@/lib/skills";
@@ -15,17 +22,18 @@ import { useStartSkill } from "./cycle-guard";
 import { DeleteDataControl } from "./delete-data-control";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
+import styles from "./progress.module.css";
 import { RouteHeading } from "./route-heading";
 import { SupportMeter } from "./support-meter";
 
 function shortTurnLabel(turnKind: TurnKind): string {
   switch (turnKind) {
     case "intento":
-      return "Intento 1";
+      return "Intento 1 · práctica inmediata";
     case "reintento":
-      return "Reintento";
+      return "Reintento · práctica inmediata";
     case "transferencia":
-      return "Pregunta nueva";
+      return "Pregunta nueva · transferencia";
     default: {
       const _exhaustive: never = turnKind;
       return _exhaustive;
@@ -33,19 +41,119 @@ function shortTurnLabel(turnKind: TurnKind): string {
   }
 }
 
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function formatAttemptDate(createdAt: string): string {
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) {
+    return "";
+  }
+  return formatReviewDateShortEs(toLocalIsoDate(parsed));
+}
+
+function nextIntervalHintEs(evaluated: EvaluatedReview): string {
+  if (evaluated.nextMilestoneDays === 3) {
+    return "Si en otro día respondes la pregunta nueva sin pistas, pasará a 3 días.";
+  }
+  if (evaluated.nextMilestoneDays === 7) {
+    return "Si en otro día respondes la pregunta nueva sin pistas, pasará a 7 días.";
+  }
+  return "Intervalo máximo de 7 días alcanzado. Si necesitas frase completa, vuelve a 1 día.";
+}
+
+function renderHeading(
+  hasProgress: boolean,
+  primaryReview: EvaluatedReview | undefined,
+) {
+  if (!hasProgress) {
+    return (
+      <>
+        Aún no hay <em>repasos.</em>
+      </>
+    );
+  }
+  if (primaryReview === undefined) {
+    return (
+      <>
+        Tu avance <em>escrito.</em>
+      </>
+    );
+  }
+  if (
+    primaryReview.dueState === "overdue" ||
+    primaryReview.dueState === "due_today"
+  ) {
+    return (
+      <>
+        Repasa <em>hoy.</em>
+      </>
+    );
+  }
+  if (primaryReview.dueState === "due_tomorrow") {
+    return (
+      <>
+        Vuelve <em>mañana.</em>
+      </>
+    );
+  }
+  return (
+    <>
+      Vuelve en <em>{formatElapsedDaysEs(primaryReview.daysUntilDue)}.</em>
+    </>
+  );
+}
+
+function AttemptRow({
+  attempt,
+  currentFactsVersion,
+}: {
+  readonly attempt: PracticeAttempt;
+  readonly currentFactsVersion: number;
+}) {
+  const skill = findSkillBySlug(attempt.skill);
+  const dateLabel = formatAttemptDate(attempt.createdAt);
+
+  return (
+    <div className="attempt">
+      <span>
+        {dateLabel.length > 0 && (
+          <span className={styles.attemptDate}>{dateLabel}</span>
+        )}
+        <b>{skill?.title ?? attempt.skill}</b>
+        {attempt.factsVersion !== currentFactsVersion && (
+          <span className="tag standby">Hechos anteriores</span>
+        )}
+        <span className={`small ${styles.attemptKind}`}>
+          {shortTurnLabel(attempt.turnKind)}
+        </span>
+      </span>
+      <SupportMeter level={attempt.maxSupportSeen} />
+      <span className="small">Escrito</span>
+    </div>
+  );
+}
+
 export function ProgressFlow() {
   const router = useRouter();
   const { hydrated, state, deletedNotice } = useGuestPractice();
   const { startSkill, abandonPanel } = useStartSkill();
 
-  const scheduledReviews: NextReviewItem[] = Object.values(
-    state.nextReviews,
-  ).filter((item): item is NextReviewItem => item !== undefined);
+  const now = new Date();
+  const evaluatedReviews = hydrated
+    ? listEvaluatedReviews(state.nextReviews, now, state.attempts)
+    : [];
+  const primaryReview = evaluatedReviews[0];
+  const secondaryReviews = evaluatedReviews.slice(1);
 
   const writtenAttempts = [...state.attempts].reverse();
+  const recentAttempts = writtenAttempts.slice(0, 6);
+  const olderAttempts = writtenAttempts.slice(6);
+
   const hasProgress =
-    hydrated && (writtenAttempts.length > 0 || scheduledReviews.length > 0);
-  const now = new Date();
+    hydrated && (writtenAttempts.length > 0 || evaluatedReviews.length > 0);
+  const progress = summarizeWrittenProgress(state.attempts, state.factsVersion);
   const versions = summarizeAttemptFactVersions(
     state.attempts,
     state.factsVersion,
@@ -63,25 +171,11 @@ export function ProgressFlow() {
     <div className="layout">
       <section className="intro">
         <div className="kicker">Progreso · Sin cuenta</div>
-        <RouteHeading>
-          {!hasProgress ? (
-            <>
-              Aún no hay <em>repasos.</em>
-            </>
-          ) : scheduledReviews.length > 0 ? (
-            <>
-              Vuelve <em>mañana.</em>
-            </>
-          ) : (
-            <>
-              Tu avance <em>escrito.</em>
-            </>
-          )}
-        </RouteHeading>
+        <RouteHeading>{renderHeading(hasProgress, primaryReview)}</RouteHeading>
         <p className="lead">
           {!hasProgress
-            ? "Termina una práctica escrita y te mostraremos la fecha de tu próximo repaso para el día siguiente."
-            : "Tu avance vive solo en este navegador. Cada habilidad completada programa su próximo repaso para el día siguiente."}
+            ? "Termina una práctica escrita y calcularemos tus repasos de 1, 3 y 7 días al abrir o cerrar cada sesión."
+            : "Repasa dentro de 1, 3 y 7 días. El calendario se calcula al abrir o terminar cada sesión, sin tareas programadas."}
         </p>
 
         <IllustrationArt kind="calendar" />
@@ -134,42 +228,93 @@ export function ProgressFlow() {
               <div className="rule">
                 <h3>Práctica oral</h3>
                 <p className="small">
-                  La voz aún no está disponible. Puedes completar todo el
-                  recorrido por escrito.
+                  Sin mediciones. La voz aún no está disponible; puedes
+                  completar todo el recorrido por escrito.
                 </p>
               </div>
             </>
           ) : (
             <>
-              <h2>Próximo repaso</h2>
-              {scheduledReviews.length > 0 ? (
+              <h2>Próximos repasos</h2>
+              {primaryReview !== undefined ? (
                 <div className="stack">
-                  {scheduledReviews.map((review) => {
-                    const skill = findSkillBySlug(review.skill);
+                  <div className="note yellow">
+                    <div className="between">
+                      <h3>
+                        {findSkillBySlug(primaryReview.review.skill)?.title ??
+                          primaryReview.review.skill}
+                      </h3>
+                      <b>{primaryReview.dayLabel}</b>
+                    </div>
+                    <div className={styles.reviewMeta}>
+                      <span className="tag">
+                        Intervalo · {formatIntervalDaysEs(primaryReview.intervalDays)}
+                      </span>
+                      <span className="tag">
+                        Apoyo sugerido ·{" "}
+                        {getSupportLabel(primaryReview.review.recommendedSupport)}
+                      </span>
+                      <span className="tag">Escrito</span>
+                    </div>
+                    <p>
+                      {primaryReview.statusSummaryEs} · Fecha programada:{" "}
+                      {formatReviewDateEs(primaryReview.review.dueDate)}.{" "}
+                      {nextIntervalHintEs(primaryReview)}
+                    </p>
+                    {primaryReview.review.factsVersion !== state.factsVersion && (
+                      <p className="small">
+                        Tus hechos cambiaron desde esa práctica. Al repasar
+                        empezarás con la ayuda actualizada.
+                      </p>
+                    )}
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() =>
+                          handlePracticeSkill(primaryReview.review.skill)
+                        }
+                      >
+                        Practicar ahora <ArrowIcon />
+                      </button>
+                    </div>
+                  </div>
+
+                  {secondaryReviews.map((evaluated) => {
+                    const skill = findSkillBySlug(evaluated.review.skill);
                     return (
-                      <div className="note yellow" key={review.skill}>
-                        <div className="between">
-                          <h3>{skill?.title ?? review.skill}</h3>
-                          <b>{describeReviewDayLabel(review.dueDate, now)}</b>
-                        </div>
-                        <p>
-                          Fecha programada: {formatReviewDateEs(review.dueDate)}{" "}
-                          · Modalidad escrita.
-                        </p>
-                        {review.factsVersion !== state.factsVersion && (
+                      <div
+                        className={styles.reviewRow}
+                        key={evaluated.review.skill}
+                      >
+                        <div className={styles.reviewRowInfo}>
+                          <div className="between">
+                            <b>{evaluated.dayLabel}</b>
+                            <span>{skill?.title ?? evaluated.review.skill}</span>
+                          </div>
                           <p className="small">
-                            Tus hechos cambiaron desde esa práctica.
+                            {evaluated.statusSummaryEs} · Intervalo de{" "}
+                            {formatIntervalDaysEs(evaluated.intervalDays)} ·
+                            Apoyo sugerido:{" "}
+                            {getSupportLabel(evaluated.review.recommendedSupport)}{" "}
+                            · Escrito
                           </p>
-                        )}
-                        <div className="actions">
-                          <button
-                            type="button"
-                            className="primary"
-                            onClick={() => handlePracticeSkill(review.skill)}
-                          >
-                            Practicar ahora <ArrowIcon />
-                          </button>
+                          {evaluated.review.factsVersion !==
+                            state.factsVersion && (
+                            <p className="small">
+                              Tus hechos cambiaron desde esa práctica.
+                            </p>
+                          )}
                         </div>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() =>
+                            handlePracticeSkill(evaluated.review.skill)
+                          }
+                        >
+                          Practicar ahora
+                        </button>
                       </div>
                     );
                   })}
@@ -177,49 +322,113 @@ export function ProgressFlow() {
               ) : (
                 <p className="small">
                   Termina los tres pasos de una habilidad para programar tu
-                  próximo repaso para el día siguiente.
+                  próximo repaso de 1, 3 o 7 días.
                 </p>
               )}
 
-              <div className="rule between">
-                <h2>Práctica escrita</h2>
-                <span className="good">
-                  {writtenAttempts.length}{" "}
-                  {writtenAttempts.length === 1 ? "intento" : "intentos"}
-                </span>
-              </div>
+              <div className="rule stack">
+                <div className="between">
+                  <h2>Práctica escrita</h2>
+                  <span className="good">
+                    {plural(progress.totalAttempts, "intento", "intentos")}
+                  </span>
+                </div>
 
-              <div>
-                {writtenAttempts.slice(0, 6).map((attempt) => {
-                  const skill = findSkillBySlug(attempt.skill);
-                  return (
-                    <div className="attempt" key={attempt.id}>
-                      <span>
-                        <b>{skill?.title ?? attempt.skill}</b> ·{" "}
-                        {shortTurnLabel(attempt.turnKind)}
-                        {attempt.factsVersion !== state.factsVersion && (
-                          <span className="tag standby">Hechos anteriores</span>
-                        )}
-                      </span>
-                      <SupportMeter level={attempt.maxSupportSeen} />
-                      <span className="small">Escrito</span>
+                <div
+                  className={styles.evidenceGrid}
+                  aria-label="Evidencia escrita separada por tipo"
+                >
+                  <div className={styles.evidenceCard}>
+                    <span className={styles.evidenceLabel}>
+                      Práctica inmediata
+                    </span>
+                    <strong className={styles.evidenceValue}>
+                      {plural(progress.immediateCount, "intento", "intentos")}
+                    </strong>
+                    <p className="small">
+                      Primer intento y reintento sobre la misma pregunta en
+                      modalidad escrita.
+                    </p>
+                  </div>
+
+                  <div className={styles.evidenceCard}>
+                    <span className={styles.evidenceLabel}>Transferencia</span>
+                    <strong className={styles.evidenceValue}>
+                      {plural(
+                        progress.transferCount,
+                        "pregunta nueva",
+                        "preguntas nuevas",
+                      )}
+                    </strong>
+                    <p className="small">
+                      Intención distinta con tus mismos hechos confirmados.
+                    </p>
+                  </div>
+
+                  <div className={styles.evidenceCard}>
+                    <span className={styles.evidenceLabel}>
+                      Retención en días reales
+                    </span>
+                    <strong className={styles.evidenceValue}>
+                      {progress.retention.status === "comprobada"
+                        ? plural(
+                            progress.retention.returnDaysCount,
+                            "retorno en día distinto",
+                            "retornos en días distintos",
+                          )
+                        : "Sin comprobar todavía"}
+                    </strong>
+                    <p className="small">
+                      {progress.retention.status === "comprobada"
+                        ? `Último retorno tras ${formatElapsedDaysEs(progress.retention.lastGapDays ?? 1)}${progress.retention.latestSupport !== null ? ` · ${getSupportLabel(progress.retention.latestSupport)}` : ""}.`
+                        : progress.sameDayRepeatCount > 0
+                          ? "Repetir el mismo día cuenta como práctica inmediata, no como retención tras días reales."
+                          : "Se comprueba al volver en otro día natural."}
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  {recentAttempts.map((attempt) => (
+                    <AttemptRow
+                      key={attempt.id}
+                      attempt={attempt}
+                      currentFactsVersion={state.factsVersion}
+                    />
+                  ))}
+                </div>
+
+                {olderAttempts.length > 0 && (
+                  <details>
+                    <summary>
+                      Ver {plural(olderAttempts.length, "intento anterior", "intentos anteriores")}
+                    </summary>
+                    <div>
+                      {olderAttempts.map((attempt) => (
+                        <AttemptRow
+                          key={attempt.id}
+                          attempt={attempt}
+                          currentFactsVersion={state.factsVersion}
+                        />
+                      ))}
                     </div>
-                  );
-                })}
-              </div>
+                  </details>
+                )}
 
-              {versions.hasOutdatedAttempts && (
-                <p className="note small" role="note">
-                  Los intentos con «Hechos anteriores» usaron otra versión de
-                  tus hechos y no son comparables con los nuevos.
-                </p>
-              )}
+                {versions.hasOutdatedAttempts && (
+                  <p className="note small" role="note">
+                    Los intentos con «Hechos anteriores» usaron otra versión de
+                    tus hechos y no son comparables con los nuevos.
+                  </p>
+                )}
+              </div>
 
               <div className="rule">
                 <h3>Práctica oral</h3>
                 <p className="small">
-                  La voz aún no está disponible. Esta fase registra únicamente
-                  intentos escritos.
+                  Sin mediciones. La voz aún no está disponible. Esta fase
+                  registra únicamente práctica escrita y no asigna notas ni
+                  niveles de idioma.
                 </p>
               </div>
             </>

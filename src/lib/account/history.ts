@@ -13,6 +13,7 @@ import {
   hasWorkToLoseOnReplaceCv,
   isSupportLevelId,
   isValidIsoCalendarDate,
+  resolveReviewIntervalDays,
   serializeGuestState,
   simulatedTextTutor,
   type AmbiguousDecision,
@@ -550,9 +551,31 @@ export function guestStateFromHistory(history: SavedHistory): GuestPracticeState
   }));
 
   const nextReviews: Partial<Record<SkillSlug, NextReviewItem>> = {};
+  const attemptById = new Map(attempts.map((attempt) => [attempt.id, attempt]));
   for (const review of history.repasos) {
     const lastAttemptId = localIds.get(review.intentoId);
     if (lastAttemptId === undefined) return null;
+    const lastAttempt = attemptById.get(lastAttemptId);
+    const appliedAttemptIds = attempts
+      .filter(
+        (attempt) =>
+          attempt.skill === review.habilidad &&
+          (attempt.id === lastAttemptId ||
+            (attempt.turnKind === "transferencia" &&
+              lastAttempt !== undefined &&
+              attempt.createdAt <= lastAttempt.createdAt)),
+      )
+      .map((attempt) => attempt.id);
+    const intervalDays = resolveReviewIntervalDays(
+      {
+        skill: review.habilidad,
+        dueDate: review.fecha,
+        scheduledAt: review.programadoEn,
+        recommendedSupport: review.apoyoRecomendado,
+        lastAttemptId,
+      },
+      attempts,
+    );
     nextReviews[review.habilidad] = {
       skill: review.habilidad,
       dueDate: review.fecha,
@@ -561,6 +584,8 @@ export function guestStateFromHistory(history: SavedHistory): GuestPracticeState
       recommendedSupport: review.apoyoRecomendado,
       lastAttemptId,
       factsVersion: review.versionHechos,
+      intervalDays,
+      appliedAttemptIds,
     };
   }
 

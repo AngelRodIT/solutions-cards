@@ -1,7 +1,11 @@
 import { MAX_CV_PAGES } from "../cv/limits.ts";
 import { isSkillSlug, type SkillSlug } from "../skills.ts";
 import { DANIELA_CASE, createEmptyGuestState } from "./sample-case.ts";
-import { isValidIsoCalendarDate } from "./schedule.ts";
+import {
+  isReviewIntervalDays,
+  isReviewProgressionOutcome,
+  isValidIsoCalendarDate,
+} from "./schedule.ts";
 import { isSupportLevelId } from "./support.ts";
 import type {
   AmbiguousDecision,
@@ -316,6 +320,13 @@ function isNextReviewItem(value: unknown): value is NextReviewItem {
     isNonEmptyString(value.lastAttemptId) &&
     typeof value.factsVersion === "number" &&
     Number.isInteger(value.factsVersion) &&
+    (value.intervalDays === undefined ||
+      isReviewIntervalDays(value.intervalDays)) &&
+    (value.progression === undefined ||
+      isReviewProgressionOutcome(value.progression)) &&
+    (value.appliedAttemptIds === undefined ||
+      (isStringArray(value.appliedAttemptIds) &&
+        value.appliedAttemptIds.every((id) => id.length > 0))) &&
     (value.legacyWithoutAttempt === undefined ||
       typeof value.legacyWithoutAttempt === "boolean")
   );
@@ -657,6 +668,21 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
       (last !== undefined && last.skill !== review.skill)
     ) {
       return "incoherent_next_review";
+    }
+    if (review.appliedAttemptIds !== undefined) {
+      const uniqueApplied = new Set(review.appliedAttemptIds);
+      if (uniqueApplied.size !== review.appliedAttemptIds.length) {
+        return "incoherent_next_review";
+      }
+      if (
+        review.legacyWithoutAttempt !== true &&
+        (!uniqueApplied.has(review.lastAttemptId) ||
+          review.appliedAttemptIds.some(
+            (id) => attempts.get(id)?.skill !== review.skill,
+          ))
+      ) {
+        return "incoherent_next_review";
+      }
     }
   }
 

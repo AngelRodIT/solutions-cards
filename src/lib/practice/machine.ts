@@ -22,7 +22,7 @@ import {
   createInitialGuestState,
   resolveAmbiguousFactText,
 } from "./sample-case.ts";
-import { computeNextReviewDate, defaultClock } from "./schedule.ts";
+import { applyReviewAttempt, defaultClock } from "./schedule.ts";
 import { maxSupportLevel, nextReducedSupport } from "./support.ts";
 import { simulatedTextTutor, type TextTutor } from "./tutor.ts";
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
@@ -35,7 +35,6 @@ import type {
   GuestAction,
   GuestPracticeState,
   InvalidTransitionReason,
-  NextReviewItem,
   PracticeAttempt,
   PracticeFact,
   PracticeStep,
@@ -633,6 +632,49 @@ function joinCvPagesExcerpt(pages: readonly CvPageText[]): string {
     .map((page) => page.text.trim())
     .join("\n\n")
     .slice(0, MAX_CV_TEXT_LENGTH);
+}
+
+function safePrepareQuestion(
+  tutor: TextTutor,
+  input: Parameters<TextTutor["prepareQuestion"]>[0],
+): PreparedQuestion | null {
+  try {
+    const question = tutor.prepareQuestion(input);
+    if (
+      question === null ||
+      typeof question !== "object" ||
+      typeof question.id !== "string" ||
+      question.id.length === 0 ||
+      typeof question.promptEn !== "string" ||
+      question.promptEn.length === 0
+    ) {
+      return null;
+    }
+    return question;
+  } catch {
+    return null;
+  }
+}
+
+function safeReviewAttempt(
+  tutor: TextTutor,
+  input: Parameters<TextTutor["reviewAttempt"]>[0],
+): PracticeAttempt["review"] | null {
+  try {
+    const review = tutor.reviewAttempt(input);
+    if (
+      review === null ||
+      typeof review !== "object" ||
+      typeof review.originalText !== "string" ||
+      !Array.isArray(review.communicatedIdeas) ||
+      !Array.isArray(review.corrections)
+    ) {
+      return null;
+    }
+    return review;
+  } catch {
+    return null;
+  }
 }
 
 export function transitionGuestState(
@@ -1362,7 +1404,7 @@ export function transitionGuestState(
       }
 
       const nextTurnCounter = state.turnCounter + 1;
-      const question = tutor.prepareQuestion({
+      const question = safePrepareQuestion(tutor, {
         caseId: state.caseId,
         skill: action.skill,
         targetRole: state.targetRole,
@@ -1371,10 +1413,23 @@ export function transitionGuestState(
         turnKind: "intento",
         factsVersion: state.factsVersion,
       });
+      if (question === null) {
+        return invalid(state, "tutor_failed");
+      }
 
-      const initialSupport = hasHintForSupport(question, "frase-completa")
-        ? "frase-completa"
-        : "sin-pistas";
+      const scheduledReview = state.nextReviews[action.skill];
+      const recommendedForCurrentFacts =
+        scheduledReview !== undefined &&
+        scheduledReview.factsVersion === state.factsVersion
+          ? scheduledReview.recommendedSupport
+          : undefined;
+      const initialSupport: SupportLevelId =
+        recommendedForCurrentFacts !== undefined &&
+        hasHintForSupport(question, recommendedForCurrentFacts)
+          ? recommendedForCurrentFacts
+          : hasHintForSupport(question, "frase-completa")
+            ? "frase-completa"
+            : "sin-pistas";
 
       return valid({
         ...state,
@@ -1463,13 +1518,16 @@ export function transitionGuestState(
       }
 
       const confirmedFacts = getConfirmedFacts(state.facts);
-      const review = tutor.reviewAttempt({
+      const review = safeReviewAttempt(tutor, {
         caseId: state.caseId,
         question: state.step.question,
         confirmedFacts,
         text: trimmedDraft,
         supportUsed: state.step.maxSupportSeen,
       });
+      if (review === null) {
+        return invalid(state, "tutor_failed");
+      }
 
       const attemptId = `attempt-${state.attempts.length + 1}-${state.step.turnId}`;
       const attempt: PracticeAttempt = {
@@ -1521,7 +1579,7 @@ export function transitionGuestState(
       }
 
       const nextTurnCounter = state.turnCounter + 1;
-      const question = tutor.prepareQuestion({
+      const question = safePrepareQuestion(tutor, {
         caseId: state.caseId,
         skill: state.step.skill,
         targetRole: state.targetRole,
@@ -1530,6 +1588,9 @@ export function transitionGuestState(
         turnKind: "reintento",
         factsVersion: state.factsVersion,
       });
+      if (question === null) {
+        return invalid(state, "tutor_failed");
+      }
 
       const reduced = nextReducedSupport(state.step.attempt.maxSupportSeen);
       const nextSupport =
@@ -1567,7 +1628,7 @@ export function transitionGuestState(
       }
 
       const nextTurnCounter = state.turnCounter + 1;
-      const question = tutor.prepareQuestion({
+      const question = safePrepareQuestion(tutor, {
         caseId: state.caseId,
         skill: state.step.skill,
         targetRole: state.targetRole,
@@ -1576,6 +1637,9 @@ export function transitionGuestState(
         turnKind: "transferencia",
         factsVersion: state.factsVersion,
       });
+      if (question === null) {
+        return invalid(state, "tutor_failed");
+      }
 
       return valid({
         ...state,
@@ -1603,15 +1667,16 @@ export function transitionGuestState(
       }
 
       const now = clock();
-      const nextReview: NextReviewItem = {
-        skill: state.step.skill,
-        dueDate: computeNextReviewDate(now),
-        scheduledAt: now.toISOString(),
-        modality: "escrito",
-        recommendedSupport: "palabras-clave",
-        lastAttemptId: state.step.attempt.id,
+      const { review: nextReview, applied } = applyReviewAttempt({
+        previousReview: state.nextReviews[state.step.skill],
+        attempt: state.step.attempt,
+        now,
         factsVersion: state.factsVersion,
-      };
+        priorAttempts: state.attempts,
+      });
+      if (!applied) {
+        return invalid(state, "duplicate_submission");
+      }
 
       return valid({
         ...state,

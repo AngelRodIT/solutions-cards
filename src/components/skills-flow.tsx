@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   canProceedFromFacts,
+  evaluateScheduledReview,
+  formatIntervalDaysEs,
   getRouteForStep,
   hasActiveDraft,
   isActiveAttemptStep,
@@ -13,6 +15,7 @@ import { V1_SKILLS, findSkillBySlug } from "@/lib/skills";
 import { useStartSkill } from "./cycle-guard";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
+import styles from "./progress.module.css";
 import { RouteHeading } from "./route-heading";
 
 export function SkillsFlow() {
@@ -98,32 +101,57 @@ export function SkillsFlow() {
           {abandonPanel}
 
           <div>
-            {V1_SKILLS.map((skill, index) => (
-              <div
-                key={skill.slug}
-                className={index === 0 ? "stack" : "stack skill-divider"}
-              >
-                <h2>{skill.title}</h2>
-                <p className="phrase" lang="en">
-                  {skill.promptEn}
-                </p>
-                <p className="small">{skill.shortSummary}</p>
-                <div>
-                  <button
-                    type="button"
-                    className={
-                      skill.slug === "explicar-proyecto"
-                        ? "primary"
-                        : "secondary"
-                    }
-                    onClick={() => startSkill(skill.slug)}
-                  >
-                    {skill.actionLabel}
-                    {skill.slug === "explicar-proyecto" && <ArrowIcon />}
-                  </button>
+            {V1_SKILLS.map((skill, index) => {
+              const review = hydrated ? state.nextReviews[skill.slug] : undefined;
+              const evaluated =
+                review !== undefined
+                  ? evaluateScheduledReview(review, new Date(), state.attempts)
+                  : null;
+              return (
+                <div
+                  key={skill.slug}
+                  className={index === 0 ? "stack" : "stack skill-divider"}
+                >
+                  <h2>{skill.title}</h2>
+                  <p className="phrase" lang="en">
+                    {skill.promptEn}
+                  </p>
+                  <p className="small">{skill.shortSummary}</p>
+                  {evaluated !== null && (
+                    <div className={styles.skillReviewHint}>
+                      <span
+                        className={
+                          evaluated.dueState === "overdue" ||
+                          evaluated.dueState === "due_today"
+                            ? "tag standby"
+                            : "tag"
+                        }
+                      >
+                        {evaluated.dayLabel}
+                      </span>
+                      <span className="small">
+                        {evaluated.statusSummaryEs} · Intervalo de{" "}
+                        {formatIntervalDaysEs(evaluated.intervalDays)} · Escrito
+                      </span>
+                    </div>
+                  )}
+                  <div>
+                    <button
+                      type="button"
+                      className={
+                        skill.slug === "explicar-proyecto"
+                          ? "primary"
+                          : "secondary"
+                      }
+                      onClick={() => startSkill(skill.slug)}
+                    >
+                      {skill.actionLabel}
+                      {skill.slug === "explicar-proyecto" && <ArrowIcon />}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
