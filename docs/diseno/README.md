@@ -24,17 +24,44 @@ Son prototipos con datos ficticios. No graban, no evalúan respuestas y no conec
 - La respuesta original queda intacta. Las correcciones aparecen debajo con su motivo.
 - Las sugerencias del agente propio empiezan sin seleccionar.
 
-## Qué falta en la base
+## Qué cubre la base
 
-Astra diseñó seis pantallas y solo la práctica escrita. Antes de darla por completa hay que llevar a su estilo:
+Ampliada el 31 de diciembre de 2026 en [#26](https://github.com/AngelRodIT/solutions-cards/issues/26). Son 34 rutas con datos de demo, peor caso y vacío, y una variante con la voz pendiente. El autor tiene las mismas pantallas en Figma, en escritorio y móvil.
 
-- Carga del CV y vacante, con el aviso de PDF escaneado.
-- Elección de habilidad, pregunta nueva y resultado.
-- Grabación, pronunciación y entonación. Siguen siendo parte del MVP, con Azure en standby.
-- Preparación del mensaje para el agente propio y errores al pegar el resumen.
-- Cuenta opcional y estados vacíos.
+| Función del MVP | Rutas del prototipo |
+| --- | --- |
+| CV en PDF y vacante | `#objetivo`, `#pdf-leyendo`, `#pdf-escaneado`, `#pdf-protegido`, `#pdf-danado`, `#pdf-limite`, `#sin-cv` |
+| Hechos confirmados y editables | `#hechos` |
+| Dos habilidades y tres apoyos | `#habilidad`, `#practica`, `#practica-escrita` |
+| Grabar, escuchar y enviar | `#practica-grabando`, `#practica-lista`, `#practica-analizando` |
+| Transcripción corregible y revisión | `#revision` |
+| Pronunciación y entonación | `#pronunciacion` y sus estados, `#pronunciacion-resultado` |
+| Avisos de voz | `#voz-silencio`, `#voz-ruido`, `#voz-idioma`, `#voz-servicio`, `#voz-limite`, `#voz-microfono` |
+| Resultado y repasos | `#resultado`, `#progreso` |
+| Agente propio ([#23](https://github.com/AngelRodIT/solutions-cards/issues/23)) | `#agente`, `#agente-pegar`, `#agente-error`, `#agente-revisar` |
+| Cuenta opcional | `#cuenta` |
 
-La propuesta inicial tiene una versión de todas ellas que sirve como referencia de contenido.
+`?voz=pendiente` muestra la app mientras Azure siga en standby. Es lo que debe construirse primero.
+
+## De dónde sale cada dato de voz
+
+El diseño solo muestra lo que [la documentación de Azure](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-pronunciation-assessment) describe. Es una guía para [#13](https://github.com/AngelRodIT/solutions-cards/issues/13), no una integración.
+
+| En pantalla | Dato de Azure |
+| --- | --- |
+| Palabra subrayada, «practícala» | `ErrorType: Mispronunciation` |
+| Palabra en recuadro o tachada | `Omission` o `Insertion`, con `EnableMiscue` |
+| «Pausa de más» y «falta una pausa» | Confianza de `UnexpectedBreak` y `MissingBreak`. Azure sugiere un umbral de 0,75 |
+| Tono | `Monotone`, sobre toda la frase. La documentación no da un umbral |
+| «Sin medir» | Campo ausente. No se sustituye por cero |
+| Silencio, ruido, idioma, servicio | `InitialSilenceTimeout`, `BabbleTimeout`, `NoMatch`, `Error` |
+| Límites de 1 minuto y 30 segundos | Audio corto por REST: 60 s para transcribir y 30 s para evaluar |
+
+- Azure no documenta una curva de tono ni si la voz sube o baja al final. La gráfica de entonación de la propuesta inicial no se puede construir con ese servicio.
+- La división en sílabas y los consejos son contenido de la app. La página de REST no documenta resultados por sílaba.
+- «Escuchar ejemplo» necesita síntesis de voz, que también sigue en standby.
+- Falta confirmar la retención del audio en Azure antes de publicar el texto de privacidad.
+- No se muestran puntuaciones ni niveles de inglés.
 
 ## Ideas para más adelante
 
@@ -45,6 +72,5 @@ Ninguna está aprobada todavía.
 | Recuperar la ayuda en una sola tarjeta, sin mostrar las demás | Opus |
 | Ver la frase en inglés que se dirá antes de confirmar un hecho | Opus |
 | Mostrar el progreso como tarjetas que pierden texto | Opus |
-| Cambiar entre voz y texto en la misma pantalla | Neon |
 | Probar en el inicio cómo desaparece la ayuda | Neon y Opus |
 | Mantener el hueco de las palabras que se retiran | Inicial, Opus y Neon |
