@@ -91,22 +91,19 @@ async function main() {
       );
       process.stdout.write(
         `Métricas 20 casos — falsas mostradas: ${summary.falseShownCount}, ` +
-          `revisiones inválidas con reintento: ${summary.invalidReviewsTriggeringRetry}, ` +
-          `referencias omitidas: ${summary.referencesOmitted}\n`,
+          `revisiones inválidas con reintento: ${summary.invalidReviewsTriggeringRetry}\n`,
       );
       process.stdout.write(
-        `Tabla ajuste (${ajusteTable.goodCount} buenas, ${ajusteTable.falseCount} falsas) — ` +
-          `falsas mostradas: ${ajusteTable.falseShown}/${ajusteTable.falseCount}, ` +
-          `inválidas con reintento: ${ajusteTable.invalidReviewsTriggeringRetry}, ` +
-          `referencias buenas omitidas: ${ajusteTable.goodReferencesOmitted}/${ajusteTable.goodCount} (${ajusteTable.goodReferencesOmittedRatePct}%), ` +
-          `ideas buenas perdidas: ${ajusteTable.goodIdeasLost}\n`,
+        `Tabla ajuste — ideas buenas aceptadas: ${ajusteTable.goodIdeasAccepted}/${ajusteTable.goodIdeasTotal} (${ajusteTable.goodIdeasAcceptedRatePct}%), ` +
+          `ideas falsas mostradas: ${ajusteTable.falseIdeasShown}/${ajusteTable.falseIdeasTotal} | ` +
+          `correcciones buenas aceptadas: ${ajusteTable.goodCorrectionsAccepted}/${ajusteTable.goodCorrectionsTotal} (${ajusteTable.goodCorrectionsAcceptedRatePct}%), ` +
+          `correcciones falsas mostradas: ${ajusteTable.falseCorrectionsShown}/${ajusteTable.falseCorrectionsTotal}\n`,
       );
       process.stdout.write(
-        `Tabla reservada (${reservadaTable.goodCount} buenas, ${reservadaTable.falseCount} falsas) — ` +
-          `falsas mostradas: ${reservadaTable.falseShown}/${reservadaTable.falseCount}, ` +
-          `inválidas con reintento: ${reservadaTable.invalidReviewsTriggeringRetry}, ` +
-          `referencias buenas omitidas: ${reservadaTable.goodReferencesOmitted}/${reservadaTable.goodCount} (${reservadaTable.goodReferencesOmittedRatePct}%), ` +
-          `ideas buenas perdidas: ${reservadaTable.goodIdeasLost}\n`,
+        `Tabla reservada — ideas buenas aceptadas: ${reservadaTable.goodIdeasAccepted}/${reservadaTable.goodIdeasTotal} (${reservadaTable.goodIdeasAcceptedRatePct}%), ` +
+          `ideas falsas mostradas: ${reservadaTable.falseIdeasShown}/${reservadaTable.falseIdeasTotal} | ` +
+          `correcciones buenas aceptadas: ${reservadaTable.goodCorrectionsAccepted}/${reservadaTable.goodCorrectionsTotal} (${reservadaTable.goodCorrectionsAcceptedRatePct}%), ` +
+          `correcciones falsas mostradas: ${reservadaTable.falseCorrectionsShown}/${reservadaTable.falseCorrectionsTotal}\n`,
       );
       process.stdout.write(
         `Formatos válidos: ${summary.validFormatCount}/${summary.sampleSize} | Reintentos: ${summary.retriesUsed}\n`,

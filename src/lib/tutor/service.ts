@@ -64,9 +64,6 @@ function translateReviewIds(
         }),
       ),
     ),
-    referenceFactIds: Object.freeze(
-      review.referenceFactIds.map((id) => modelIdToClientId.get(id) ?? id),
-    ),
   });
 }
 

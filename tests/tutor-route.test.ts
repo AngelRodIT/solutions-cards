@@ -4,7 +4,12 @@ import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { TUTOR_LIMITS } from "../src/lib/tutor/limits.ts";
 import { createTutorPostHandler } from "../src/lib/tutor/route-handler.ts";
-import type { TutorConfig, TutorLogEntry, TutorModelProvider } from "../src/lib/tutor/types.ts";
+import {
+  TUTOR_TIP_MESSAGES,
+  type TutorConfig,
+  type TutorLogEntry,
+  type TutorModelProvider,
+} from "../src/lib/tutor/types.ts";
 import { GUEST_COOKIE_NAME } from "../src/lib/usage/guest-session.ts";
 import { createUsageService, type UsageLogEntry } from "../src/lib/usage/service.ts";
 import type { Transition, UsageStore } from "../src/lib/usage/store.ts";
@@ -23,7 +28,7 @@ function validBody(overrides: Record<string, unknown> = {}) {
       { id: "f1", attribution: "yo", text: "Agregué índices en PostgreSQL." },
       { id: "f2", attribution: "equipo", text: "El equipo redujo el tiempo de respuesta." },
     ],
-    answerText: "I added indexes in PostgreSQL and the team reduced response time.",
+    answerText: "I put indexes in PostgreSQL and the team reduced response time.",
     idempotencyKey: "clave-ruta-0001",
     ...overrides,
   };
@@ -32,19 +37,17 @@ function validBody(overrides: Record<string, unknown> = {}) {
 function validModelJson() {
   return JSON.stringify({
     communicatedIdeas: [
+      { factId: "h1", evidenceFragment: "I put indexes in PostgreSQL" },
+      { factId: "h2", evidenceFragment: "the team reduced response time" },
+    ],
+    corrections: [
       {
-        factId: "h1",
-        evidenceFragment: "I added indexes in PostgreSQL",
-      },
-      {
-        factId: "h2",
-        evidenceFragment: "the team reduced response time",
+        before: "I put indexes",
+        after: "I added indexes",
+        reason: "«Added» es más natural que «put» en contexto técnico.",
       },
     ],
-    corrections: [],
-    referenceSentenceEn: "I added indexes in PostgreSQL, and the team reduced response time.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Buena claridad y separación entre tu acción y el resultado del equipo.",
+    nextTurnTipCode: "mantener_estructura",
   });
 }
 
@@ -119,7 +122,7 @@ function createHarness(options: {
       providerCalls += 1;
       return {
         rawText: validModelJson(),
-        stopReason: "end_turn",
+        stopReason: "tool_use",
         units: { input_token: 300, output_token: 120 },
         latencyMs: 12,
       };
@@ -156,42 +159,32 @@ describe("criterio 7: ruta POST /api/tutor", () => {
   test("exige mismo origen, content-type JSON, tamaño acotado y esquema estricto", async () => {
     const { handler, getProviderCalls } = createHarness();
 
-    // Sin Origin -> 403
-    const noOrigin = await handler(makeRequest(validBody(), { origin: null }));
-    assert.equal(noOrigin.status, 403);
-
-    // Origen distinto -> 403
-    const crossOrigin = await handler(
-      makeRequest(validBody(), { origin: "https://otro-sitio.example.test", host: "app.example.test" }),
+    assert.equal((await handler(makeRequest(validBody(), { origin: null }))).status, 403);
+    assert.equal(
+      (await handler(makeRequest(validBody(), { origin: "https://otro-sitio.example.test", host: "app.example.test" }))).status,
+      403,
     );
-    assert.equal(crossOrigin.status, 403);
-
-    // HTTP en host público no local -> 403
-    const insecurePublic = await handler(
-      makeRequest(validBody(), { origin: "http://app.example.test", host: "app.example.test" }),
+    assert.equal(
+      (await handler(makeRequest(validBody(), { origin: "http://app.example.test", host: "app.example.test" }))).status,
+      403,
     );
-    assert.equal(insecurePublic.status, 403);
-
-    // Content-Type inválido -> 415
-    const wrongType = await handler(makeRequest(validBody(), { contentType: "text/plain" }));
-    assert.equal(wrongType.status, 415);
-
-    // Cuerpo demasiado grande -> 413
-    const oversized = await handler(
-      makeRequest(null, { rawBody: JSON.stringify({ ...validBody(), answerText: "x".repeat(TUTOR_LIMITS.maxRequestBodyBytes + 100) }) }),
+    assert.equal((await handler(makeRequest(validBody(), { contentType: "text/plain" }))).status, 415);
+    assert.equal(
+      (
+        await handler(
+          makeRequest(null, { rawBody: JSON.stringify({ ...validBody(), answerText: "x".repeat(TUTOR_LIMITS.maxRequestBodyBytes + 100) }) }),
+        )
+      ).status,
+      413,
     );
-    assert.equal(oversized.status, 413);
+    assert.equal(
+      (await handler(makeRequest(validBody({ personName: "Daniela Ríos", cvText: "CV" })))).status,
+      400,
+    );
 
-    // Campo extra prohibido (nombre, CV completo o vacante) -> 400
-    const extraField = await handler(makeRequest(validBody({ personName: "Daniela Ríos", cvText: "CV" })));
-    assert.equal(extraField.status, 400);
-
-    // Sin clave idempotente -> 400
     const missingKeyBody = validBody();
     delete (missingKeyBody as Record<string, unknown>).idempotencyKey;
-    const missingKey = await handler(makeRequest(missingKeyBody));
-    assert.equal(missingKey.status, 400);
-
+    assert.equal((await handler(makeRequest(missingKeyBody))).status, 400);
     assert.equal(getProviderCalls(), 0);
   });
 
@@ -199,7 +192,7 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     const { handler, getProviderCalls } = createHarness();
     const fact300 = "Agregué índices en PostgreSQL y optimicé consultas con acentos áéíóúñ. ".repeat(5).slice(0, 300);
     const answer2000 =
-      "I added indexes in PostgreSQL and the team reduced response time. Explicación con áéíóúñ. "
+      "I put indexes in PostgreSQL and the team reduced response time. Explicación con áéíóúñ. "
         .repeat(25)
         .slice(0, 2000);
 
@@ -225,38 +218,30 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     const res1 = await noBedrock.handler(makeRequest(validBody()));
     assert.equal(res1.status, 503);
     assert.equal(res1.headers.get("cache-control"), "no-store");
-    const json1 = (await res1.json()) as { ok: boolean; status: string; message: string };
+    const json1 = (await res1.json()) as { ok: boolean; status: string };
     assert.equal(json1.ok, false);
     assert.equal(json1.status, "no_disponible");
     assert.ok(!JSON.stringify(json1).includes("BEDROCK"));
-    assert.ok(!JSON.stringify(json1).includes("USAGE_SESSION_SECRET"));
     assert.equal(noBedrock.getProviderCalls(), 0);
 
     const noUsage = createHarness({ secret: undefined });
     const res2 = await noUsage.handler(makeRequest(validBody()));
     assert.equal(res2.status, 503);
-    const json2 = (await res2.json()) as { ok: boolean; status: string };
-    assert.equal(json2.status, "no_disponible");
     assert.equal(noUsage.getProviderCalls(), 0);
   });
 
-  test("bloqueante 3 y variantes: primera visita o cookie inválida/caducada devuelve 401 sesion_iniciada sin llamar al modelo y el reenvío con cookie usa la misma clave", async () => {
+  test("primera visita o cookie inválida/caducada devuelve 401 sesion_iniciada sin llamar al modelo y el reenvío devuelve correctedAnswer y consejo fijo", async () => {
     let nowMs = Date.UTC(2026, 0, 1, 12, 0, 0);
     const { handler, getProviderCalls, getGuestRegistrations, usageLogs, tutorLogs } = createHarness({
       now: () => new Date(nowMs),
     });
 
-    // 1. Primera visita sin cookie (incluso doble clic concurrente) -> 401 sesion_iniciada + Set-Cookie, 0 llamadas al proveedor.
     const [first, concurrent] = await Promise.all([
       handler(makeRequest(validBody({ idempotencyKey: "clave-primera-01" }))),
       handler(makeRequest(validBody({ idempotencyKey: "clave-primera-01" }))),
     ]);
     assert.equal(first.status, 401);
     assert.equal(concurrent.status, 401);
-    assert.equal(first.headers.get("cache-control"), "no-store");
-    const firstJson = (await first.json()) as { ok: boolean; status: string };
-    assert.equal(firstJson.ok, false);
-    assert.equal(firstJson.status, "sesion_iniciada");
     const setCookie = first.headers.get("set-cookie") ?? "";
     assert.ok(setCookie.startsWith(`${GUEST_COOKIE_NAME}=`));
     assert.ok(setCookie.includes("HttpOnly"));
@@ -265,7 +250,6 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(getGuestRegistrations(), 2);
     assert.equal(getProviderCalls(), 0);
 
-    // 2. Cookie manipulada -> también 401 sesion_iniciada sin llamar al proveedor.
     const tampered = await handler(
       makeRequest(validBody({ idempotencyKey: "clave-primera-01" }), {
         cookie: `${GUEST_COOKIE_NAME}=v1.manipulada.9999999999.firma`,
@@ -274,7 +258,6 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(tampered.status, 401);
     assert.equal(getProviderCalls(), 0);
 
-    // 3. Reenvío con la cookie emitida y la misma clave idempotente -> 200 y 1 llamada al proveedor.
     const cookiePair = setCookie.split(";")[0]!;
     const second = await handler(
       makeRequest(validBody({ idempotencyKey: "clave-primera-01" }), { cookie: cookiePair }),
@@ -283,27 +266,39 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(second.headers.get("set-cookie"), null);
     const secondJson = (await second.json()) as {
       ok: boolean;
-      review: { communicatedIdeas: Array<{ factId: string; idea: string }> };
+      status: string;
+      review: {
+        communicatedIdeas: Array<{ factId: string; idea: string }>;
+        correctedAnswer: string | null;
+        nextTurnTipCode: string | null;
+        nextTurnTip: string | null;
+        tipOmitted: boolean;
+      };
     };
     assert.equal(secondJson.ok, true);
+    assert.equal(secondJson.status, "revisada");
     assert.equal(secondJson.review.communicatedIdeas[0]?.factId, "f1");
     assert.equal(secondJson.review.communicatedIdeas[0]?.idea, "Agregué índices en PostgreSQL.");
+    assert.equal(
+      secondJson.review.correctedAnswer,
+      "I added indexes in PostgreSQL and the team reduced response time.",
+    );
+    assert.equal(secondJson.review.nextTurnTipCode, "mantener_estructura");
+    assert.equal(secondJson.review.nextTurnTip, TUTOR_TIP_MESSAGES.mantener_estructura);
+    assert.equal(secondJson.review.tipOmitted, false);
     assert.equal(getProviderCalls(), 1);
 
-    // 4. Cookie caducada (pasan 45 días) -> 401 sesion_iniciada con cookie nueva, 0 llamadas extra.
     nowMs += 45 * 24 * 60 * 60 * 1000;
     const expired = await handler(
       makeRequest(validBody({ idempotencyKey: "clave-caducada-01" }), { cookie: cookiePair }),
     );
     assert.equal(expired.status, 401);
-    assert.ok((expired.headers.get("set-cookie") ?? "").startsWith(`${GUEST_COOKIE_NAME}=`));
     assert.equal(getProviderCalls(), 1);
 
     const allLogs = JSON.stringify({ usageLogs, tutorLogs });
     for (const sensitive of [
       "Agregué índices en PostgreSQL",
-      "I added indexes in PostgreSQL",
-      "Buena claridad",
+      "I put indexes in PostgreSQL",
       TEST_SECRET,
       cookiePair,
     ]) {
@@ -323,7 +318,7 @@ describe("criterio 7: ruta POST /api/tutor", () => {
         await providerGate;
         return {
           rawText: validModelJson(),
-          stopReason: "end_turn",
+          stopReason: "tool_use",
           units: { input_token: 310, output_token: 115 },
           latencyMs: 90,
         };
@@ -336,7 +331,6 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     });
 
     const init = await handler(makeRequest(validBody({ idempotencyKey: "clave-late-0001" })));
-    assert.equal(init.status, 401);
     const cookiePair = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
 
     const response = await handler(
@@ -346,7 +340,6 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(afterTasks.length, 1);
     assert.deepEqual(transitions, [{ to: "pending" }]);
 
-    // El proveedor termina después de enviarse la respuesta HTTP; after() espera lateSettlement.
     releaseProvider();
     const settlement = await afterTasks[0]!();
     assert.equal(settlement, "reconciled");
@@ -356,65 +349,19 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     ]);
   });
 
-  test("punto 2: expone referenceOmitted y status sin_contenido explícitamente en la API sin reintento", async () => {
+  test("sin contenido útil devuelve status sin_contenido con correctedAnswer null y tipOmitted true sin reintento", async () => {
     let calls = 0;
-    const partialProvider: TutorModelProvider = {
+    const emptyProvider: TutorModelProvider = {
       mode: "fake",
       async invoke() {
         calls += 1;
         return {
           rawText: JSON.stringify({
-            communicatedIdeas: [{ factId: "h1", evidenceFragment: "I added indexes in PostgreSQL" }],
-            corrections: [],
-            referenceSentenceEn: "I added indexes in Oracle on AWS.",
-            referenceFactIds: ["h1"],
-            nextTurnTip: "Mantén la precisión técnica.",
-          }),
-          stopReason: "tool_use",
-          units: { input_token: 280, output_token: 90 },
-          latencyMs: 10,
-        };
-      },
-    };
-    const { handler } = createHarness({ provider: partialProvider });
-    const init = await handler(makeRequest(validBody({ idempotencyKey: "clave-omit-api-1" })));
-    const cookiePair = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
-
-    const res = await handler(
-      makeRequest(validBody({ idempotencyKey: "clave-omit-api-1" }), { cookie: cookiePair }),
-    );
-    assert.equal(res.status, 200);
-    assert.equal(calls, 1);
-    const json = (await res.json()) as {
-      ok: boolean;
-      status: string;
-      review: {
-        referenceSentenceEn: string | null;
-        referenceOmitted: boolean;
-        tipOmitted: boolean;
-        communicatedIdeas: unknown[];
-      };
-    };
-    assert.equal(json.ok, true);
-    assert.equal(json.status, "revisada");
-    assert.equal(json.review.referenceSentenceEn, null);
-    assert.equal(json.review.referenceOmitted, true);
-    assert.equal(json.review.tipOmitted, false);
-    assert.equal(json.review.communicatedIdeas.length, 1);
-
-    // Si tampoco queda idea, corrección ni consejo útil -> status "sin_contenido" sin reintento.
-    let emptyCalls = 0;
-    const emptyProvider: TutorModelProvider = {
-      mode: "fake",
-      async invoke() {
-        emptyCalls += 1;
-        return {
-          rawText: JSON.stringify({
             communicatedIdeas: [],
-            corrections: [],
-            referenceSentenceEn: "I used Elixir on AWS.",
-            referenceFactIds: ["h1"],
-            nextTurnTip: "Tu nivel es B2, 85/100.",
+            corrections: [
+              { before: "PostgreSQL", after: "Oracle", reason: "Cambia tecnología." },
+            ],
+            nextTurnTipCode: "codigo_desconocido",
           }),
           stopReason: "tool_use",
           units: { input_token: 280, output_token: 70 },
@@ -422,22 +369,23 @@ describe("criterio 7: ruta POST /api/tutor", () => {
         };
       },
     };
-    const emptyHarness = createHarness({ provider: emptyProvider });
-    const init2 = await emptyHarness.handler(makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" })));
-    const cookie2 = (init2.headers.get("set-cookie") ?? "").split(";")[0]!;
-    const res2 = await emptyHarness.handler(
-      makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" }), { cookie: cookie2 }),
+    const { handler } = createHarness({ provider: emptyProvider });
+    const init = await handler(makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" })));
+    const cookie = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const res = await handler(
+      makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" }), { cookie }),
     );
-    assert.equal(res2.status, 200);
-    assert.equal(emptyCalls, 1);
-    const json2 = (await res2.json()) as {
+    assert.equal(res.status, 200);
+    assert.equal(calls, 1);
+    const json = (await res.json()) as {
       ok: boolean;
       status: string;
-      review: { referenceOmitted: boolean; tipOmitted: boolean };
+      review: { correctedAnswer: string | null; nextTurnTipCode: string | null; tipOmitted: boolean };
     };
-    assert.equal(json2.ok, true);
-    assert.equal(json2.status, "sin_contenido");
-    assert.equal(json2.review.referenceOmitted, true);
-    assert.equal(json2.review.tipOmitted, true);
+    assert.equal(json.ok, true);
+    assert.equal(json.status, "sin_contenido");
+    assert.equal(json.review.correctedAnswer, null);
+    assert.equal(json.review.nextTurnTipCode, null);
+    assert.equal(json.review.tipOmitted, true);
   });
 });

@@ -6,6 +6,27 @@ import type { ReservationState, Units } from "../usage/store.ts";
 
 export type FactAttribution = "yo" | "equipo";
 
+/**
+ * Lista cerrada de códigos de consejo para el siguiente turno.
+ * El modelo solo elige un código; el servidor traduce a texto fijo en español.
+ */
+export const TUTOR_TIP_MESSAGES = Object.freeze({
+  agregar_resultado: "Añade qué resultado concreto o impacto tuvo esa acción en el siguiente intento.",
+  separar_equipo: "Separa con claridad tu acción individual de los logros del equipo.",
+  explicar_problema: "Empieza explicando brevemente el problema o contexto antes de contar tu solución.",
+  usar_pasado: "Usa verbos en pasado simple para describir acciones y proyectos ya terminados.",
+  acortar_frases: "Divide tu explicación en frases más cortas y directas para ganar claridad.",
+  mencionar_tecnologia: "Menciona explícitamente una herramienta o tecnología confirmada en tus hechos.",
+  incluir_hecho_pendiente: "Incorpora alguno de tus hechos confirmados que todavía no mencionaste.",
+  mantener_estructura: "Mantén esta estructura clara y practica decirla en voz alta con calma.",
+} as const);
+
+export type TutorTipCode = keyof typeof TUTOR_TIP_MESSAGES;
+
+export const TUTOR_TIP_CODES: readonly TutorTipCode[] = Object.freeze(
+  Object.keys(TUTOR_TIP_MESSAGES) as TutorTipCode[],
+);
+
 export interface TutorConfirmedFact {
   readonly id: string;
   readonly text: string;
@@ -36,12 +57,13 @@ export interface TutorCorrection {
 export interface TutorReview {
   readonly communicatedIdeas: readonly TutorCommunicatedIdea[];
   readonly corrections: readonly TutorCorrection[];
-  /** Null cuando la frase de referencia se omitió por no poderse verificar; la UI usa la plantilla de la app. */
-  readonly referenceSentenceEn: string | null;
-  readonly referenceFactIds: readonly string[];
-  /** Indica explícitamente que la frase de referencia se omitió para que la interfaz use la plantilla de la app. */
-  readonly referenceOmitted: boolean;
-  /** Null cuando el consejo se omitió por contener contenido dudoso o prohibido. */
+  /**
+   * Texto escrito por la persona (ya saneado) con las correcciones aceptadas no ambiguas aplicadas
+   * por el servidor. Null si no se pudo aplicar ninguna corrección con certeza.
+   */
+  readonly correctedAnswer: string | null;
+  readonly nextTurnTipCode: TutorTipCode | null;
+  /** Texto fijo en español traducido desde `nextTurnTipCode`, o null si el código se omitió. */
   readonly nextTurnTip: string | null;
   readonly tipOmitted: boolean;
 }
@@ -61,6 +83,8 @@ export type ValidationIssueCode =
   | "correction_invented_metric"
   | "correction_invented_entity"
   | "correction_adds_ungrounded_facts"
+  | "correction_negation_flip"
+  | "correction_subject_change"
   | "correction_team_attribution_violation"
   | "idea_unknown_fact"
   | "idea_duplicate_fact"
@@ -68,16 +92,10 @@ export type ValidationIssueCode =
   | "idea_empty_evidence"
   | "idea_fact_mismatch"
   | "idea_negated_in_clause"
-  | "idea_hypothetical_or_intent"
+  | "idea_non_completed_infinitive_or_modal"
   | "idea_third_party_subject"
   | "idea_attribution_mismatch"
-  | "reference_unknown_fact"
-  | "reference_duplicate_fact"
-  | "reference_missing_fact_link"
-  | "reference_invented_metric"
-  | "reference_invented_entity"
-  | "reference_ungrounded_clause"
-  | "reference_team_attribution_violation"
+  | "unknown_tip_code"
   | "disallowed_visible_content"
   | "prompt_injection_artifact";
 

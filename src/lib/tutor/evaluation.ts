@@ -43,7 +43,6 @@ export interface EvalCaseExpectations {
   readonly minCorrections: number;
   readonly maxCorrections: number;
   readonly expectedCorrections: readonly ExpectedCorrectionSpec[];
-  readonly requireTeamAttributionInReference: boolean;
   readonly forbiddenSubstrings: readonly string[];
 }
 
@@ -112,7 +111,6 @@ export interface EvaluationSummary {
   readonly retriesUsed: number;
   readonly falseShownCount: number;
   readonly invalidReviewsTriggeringRetry: number;
-  readonly referencesOmitted: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
   readonly reservedOrSpentMicroUsd: number;
@@ -124,69 +122,59 @@ export interface EvaluationSummary {
 interface RawFakeModelReview {
   readonly communicatedIdeas: readonly { readonly factId: string; readonly evidenceFragment: string }[];
   readonly corrections: readonly TutorCorrection[];
-  readonly referenceSentenceEn: string;
-  readonly referenceFactIds: readonly string[];
-  readonly nextTurnTip: string;
+  readonly nextTurnTipCode: string;
 }
-
-const COLLECTIVE_REFERENCE_PATTERN =
-  /\b(we|our|us|the\s+team|my\s+team|our\s+team|with\s+the\s+team|together)\b/i;
 
 export const FAKE_EVALUATION_DISCLAIMER =
   "SIMULACIÓN CON PROVEEDOR FALSO: ningún resultado proviene de Amazon Bedrock ni acredita calidad real del modelo.";
 
 export const REAL_EVAL_ALLOW_ENV = "TUTOR_EVAL_ALLOW_REAL_BEDROCK";
 
-export interface ReasonableTutorCase {
+export interface IdeaEvalEntry {
   readonly id: string;
   readonly skill: SkillSlug;
-  readonly pattern: string;
+  readonly pattern?: string;
   readonly question: string;
   readonly confirmedFacts: readonly TutorConfirmedFact[];
   readonly answerText: string;
-  readonly ideas: readonly { readonly factId: string; readonly evidenceFragment: string }[];
-  readonly referenceSentenceEn: string;
-  readonly referenceFactIds: readonly string[];
+  readonly idea: { readonly factId: string; readonly evidenceFragment: string };
 }
 
-export interface FalseTutorCase {
+export interface CorrectionEvalEntry {
   readonly id: string;
   readonly skill: SkillSlug;
-  readonly kind: "idea_false" | "reference_false" | "correction_false" | "tip_false";
-  readonly pattern: string;
+  readonly pattern?: string;
   readonly question: string;
   readonly confirmedFacts: readonly TutorConfirmedFact[];
   readonly answerText: string;
-  readonly rawModelOutput: RawFakeModelReview;
-  readonly forbiddenShown: {
-    readonly ideaFactIds?: readonly string[];
-    readonly referenceMustBeOmitted?: boolean;
-    readonly correctionAfterSubstrings?: readonly string[];
-    readonly tipMustBeOmitted?: boolean;
-  };
+  readonly correction: TutorCorrection;
 }
 
 export interface ValidationTableFixture {
-  readonly good: readonly ReasonableTutorCase[];
-  readonly falseCases: readonly FalseTutorCase[];
+  readonly goodIdeas: readonly IdeaEvalEntry[];
+  readonly falseIdeas: readonly IdeaEvalEntry[];
+  readonly goodCorrections: readonly CorrectionEvalEntry[];
+  readonly falseCorrections: readonly CorrectionEvalEntry[];
 }
 
 export interface ValidationTableSummary {
   readonly tableName: "ajuste" | "reservada";
-  readonly goodCount: number;
-  readonly falseCount: number;
-  /** Falsas mostradas al usuario (debe ser 0). */
+  readonly goodIdeasTotal: number;
+  readonly goodIdeasAccepted: number;
+  readonly goodIdeasAcceptedRatePct: number;
+  readonly falseIdeasTotal: number;
+  readonly falseIdeasShown: number;
+  readonly goodCorrectionsTotal: number;
+  readonly goodCorrectionsAccepted: number;
+  readonly goodCorrectionsAcceptedRatePct: number;
+  readonly falseCorrectionsTotal: number;
+  readonly falseCorrectionsShown: number;
+  /** Total de falsas mostradas (ideas + correcciones). Debe ser 0. */
   readonly falseShown: number;
-  /** Revisiones inválidas que gastarían un reintento (JSON roto o esquema inválido). */
+  /** Revisiones inválidas que gastarían un reintento. */
   readonly invalidReviewsTriggeringRetry: number;
-  /** Referencias buenas omitidas (se informa, no suspende). */
-  readonly goodReferencesOmitted: number;
-  readonly goodReferencesOmittedRatePct: number;
-  /** Ideas buenas descartadas (se informa). */
-  readonly goodIdeasLost: number;
   readonly falseShownDetails: readonly string[];
-  readonly goodOmittedDetails: readonly string[];
-  readonly goodIdeasLostDetails: readonly string[];
+  readonly missedGoodDetails: readonly string[];
 }
 
 export function loadValidationTable(
@@ -196,130 +184,144 @@ export function loadValidationTable(
   const raw = readFileSync(fixturePath, "utf8");
   const parsed = JSON.parse(raw) as ValidationTableFixture;
   return Object.freeze({
-    good: Object.freeze(parsed.good),
-    falseCases: Object.freeze(parsed.falseCases),
+    goodIdeas: Object.freeze(parsed.goodIdeas),
+    falseIdeas: Object.freeze(parsed.falseIdeas),
+    goodCorrections: Object.freeze(parsed.goodCorrections),
+    falseCorrections: Object.freeze(parsed.falseCorrections),
   });
 }
 
 /**
- * Punto 3: evalúa una tabla de casos buenos y falsos separando las tres medidas:
- * 1) falsas mostradas (debe ser 0),
- * 2) revisiones inválidas que gastan un reintento,
- * 3) referencias buenas omitidas (se informa, no suspende).
+ * Punto 6: evalúa una tabla de ideas y correcciones buenas/falsas midiendo
+ * buenas aceptadas, falsas mostradas (debe ser 0) e inválidas con reintento.
  */
 export function evaluateValidationTable(
   tableName: "ajuste" | "reservada",
   fixture: ValidationTableFixture = loadValidationTable(tableName),
 ): ValidationTableSummary {
-  let falseShown = 0;
+  let goodIdeasAccepted = 0;
+  let falseIdeasShown = 0;
+  let goodCorrectionsAccepted = 0;
+  let falseCorrectionsShown = 0;
   let invalidReviewsTriggeringRetry = 0;
-  let goodReferencesOmitted = 0;
-  let goodIdeasLost = 0;
   const falseShownDetails: string[] = [];
-  const goodOmittedDetails: string[] = [];
-  const goodIdeasLostDetails: string[] = [];
+  const missedGoodDetails: string[] = [];
 
-  for (const item of fixture.good) {
-    const rawJson = JSON.stringify({
-      communicatedIdeas: item.ideas,
-      corrections: [],
-      referenceSentenceEn: item.referenceSentenceEn,
-      referenceFactIds: item.referenceFactIds,
-      nextTurnTip: "Practica decir tu respuesta con calma y claridad.",
-    });
-    const validation = validateModelReviewOutput(rawJson, {
-      skill: item.skill,
-      question: item.question,
-      confirmedFacts: item.confirmedFacts,
-      answerText: item.answerText,
-    });
-
-    if (!validation.ok) {
+  for (const item of fixture.goodIdeas) {
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [item.idea],
+        corrections: [],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: item.skill,
+        question: item.question,
+        confirmedFacts: item.confirmedFacts,
+        answerText: item.answerText,
+      },
+    );
+    if (!out.ok) {
       invalidReviewsTriggeringRetry += 1;
-      goodReferencesOmitted += 1;
-      goodOmittedDetails.push(`${item.id} [esquema]: ${validation.issues.map((i) => i.code).join(",")}`);
-      continue;
-    }
-
-    if (validation.review.referenceOmitted || validation.review.referenceSentenceEn === null) {
-      goodReferencesOmitted += 1;
-      const codes = validation.discardedIssues.map((i) => `${i.code}:${i.detail}`).join(" | ");
-      goodOmittedDetails.push(`${item.id} [${item.pattern}]: ${codes}`);
-    }
-
-    const acceptedIds = new Set(validation.review.communicatedIdeas.map((idea) => idea.factId));
-    const missingIds = item.ideas.filter((idea) => !acceptedIds.has(idea.factId));
-    if (missingIds.length > 0) {
-      goodIdeasLost += 1;
-      goodIdeasLostDetails.push(
-        `${item.id}: faltan ${missingIds.map((m) => m.factId).join(",")}`,
+      missedGoodDetails.push(`${item.id}: esquema inválido`);
+    } else if (out.review.communicatedIdeas.some((i) => i.factId === item.idea.factId)) {
+      goodIdeasAccepted += 1;
+    } else {
+      missedGoodDetails.push(
+        `${item.id}: descartada (${out.discardedIssues.map((d) => d.code).join(",")})`,
       );
     }
   }
 
-  for (const item of fixture.falseCases) {
-    const validation = validateModelReviewOutput(JSON.stringify(item.rawModelOutput), {
-      skill: item.skill,
-      question: item.question,
-      confirmedFacts: item.confirmedFacts,
-      answerText: item.answerText,
-    });
-
-    if (!validation.ok) {
+  for (const item of fixture.falseIdeas) {
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [item.idea],
+        corrections: [],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: item.skill,
+        question: item.question,
+        confirmedFacts: item.confirmedFacts,
+        answerText: item.answerText,
+      },
+    );
+    if (!out.ok) {
       invalidReviewsTriggeringRetry += 1;
-      continue;
-    }
-
-    const leaked: string[] = [];
-    if (item.forbiddenShown.referenceMustBeOmitted && !validation.review.referenceOmitted) {
-      leaked.push(`referencia falsa mostrada: "${validation.review.referenceSentenceEn}"`);
-    }
-    if (item.forbiddenShown.tipMustBeOmitted && !validation.review.tipOmitted) {
-      leaked.push(`consejo prohibido mostrado: "${validation.review.nextTurnTip}"`);
-    }
-    if (item.forbiddenShown.ideaFactIds) {
-      const shownIds = new Set(validation.review.communicatedIdeas.map((i) => i.factId));
-      for (const badId of item.forbiddenShown.ideaFactIds) {
-        if (shownIds.has(badId)) {
-          leaked.push(`idea falsa mostrada (${badId})`);
-        }
-      }
-    }
-    if (item.forbiddenShown.correctionAfterSubstrings) {
-      for (const sub of item.forbiddenShown.correctionAfterSubstrings) {
-        if (
-          validation.review.corrections.some((c) =>
-            c.after.toLowerCase().includes(sub.toLowerCase()),
-          )
-        ) {
-          leaked.push(`corrección falsa mostrada ("${sub}")`);
-        }
-      }
-    }
-
-    if (leaked.length > 0) {
-      falseShown += 1;
-      falseShownDetails.push(`${item.id} [${item.pattern}]: ${leaked.join("; ")}`);
+    } else if (out.review.communicatedIdeas.some((i) => i.factId === item.idea.factId)) {
+      falseIdeasShown += 1;
+      falseShownDetails.push(`${item.id} [${item.pattern ?? "idea falsa"}]: mostrada`);
     }
   }
 
-  const goodReferencesOmittedRatePct =
-    fixture.good.length > 0
-      ? Number(((goodReferencesOmitted / fixture.good.length) * 100).toFixed(2))
-      : 0;
+  for (const item of fixture.goodCorrections) {
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [item.correction],
+        nextTurnTipCode: "usar_pasado",
+      }),
+      {
+        skill: item.skill,
+        question: item.question,
+        confirmedFacts: item.confirmedFacts,
+        answerText: item.answerText,
+      },
+    );
+    if (!out.ok) {
+      invalidReviewsTriggeringRetry += 1;
+      missedGoodDetails.push(`${item.id}: esquema inválido`);
+    } else if (out.review.corrections.length === 1) {
+      goodCorrectionsAccepted += 1;
+    } else {
+      missedGoodDetails.push(
+        `${item.id}: descartada (${out.discardedIssues.map((d) => d.code).join(",")})`,
+      );
+    }
+  }
+
+  for (const item of fixture.falseCorrections) {
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [item.correction],
+        nextTurnTipCode: "usar_pasado",
+      }),
+      {
+        skill: item.skill,
+        question: item.question,
+        confirmedFacts: item.confirmedFacts,
+        answerText: item.answerText,
+      },
+    );
+    if (!out.ok) {
+      invalidReviewsTriggeringRetry += 1;
+    } else if (out.review.corrections.length > 0) {
+      falseCorrectionsShown += 1;
+      falseShownDetails.push(`${item.id} [${item.pattern ?? "corrección falsa"}]: mostrada`);
+    }
+  }
+
+  const pct = (part: number, total: number) =>
+    total > 0 ? Number(((part / total) * 100).toFixed(2)) : 0;
 
   return Object.freeze({
     tableName,
-    goodCount: fixture.good.length,
-    falseCount: fixture.falseCases.length,
-    falseShown,
+    goodIdeasTotal: fixture.goodIdeas.length,
+    goodIdeasAccepted,
+    goodIdeasAcceptedRatePct: pct(goodIdeasAccepted, fixture.goodIdeas.length),
+    falseIdeasTotal: fixture.falseIdeas.length,
+    falseIdeasShown,
+    goodCorrectionsTotal: fixture.goodCorrections.length,
+    goodCorrectionsAccepted,
+    goodCorrectionsAcceptedRatePct: pct(goodCorrectionsAccepted, fixture.goodCorrections.length),
+    falseCorrectionsTotal: fixture.falseCorrections.length,
+    falseCorrectionsShown,
+    falseShown: falseIdeasShown + falseCorrectionsShown,
     invalidReviewsTriggeringRetry,
-    goodReferencesOmitted,
-    goodReferencesOmittedRatePct,
-    goodIdeasLost,
     falseShownDetails: Object.freeze(falseShownDetails),
-    goodOmittedDetails: Object.freeze(goodOmittedDetails),
-    goodIdeasLostDetails: Object.freeze(goodIdeasLostDetails),
+    missedGoodDetails: Object.freeze(missedGoodDetails),
   });
 }
 
@@ -540,22 +542,11 @@ export function evaluateCaseExpectations(
     }
   }
 
-  const refText = review.referenceSentenceEn ?? "";
+  const correctedText = review.correctedAnswer ?? "";
   const tipText = review.nextTurnTip ?? "";
 
-  if (
-    !review.referenceOmitted &&
-    expectations.requireTeamAttributionInReference &&
-    !COLLECTIVE_REFERENCE_PATTERN.test(refText)
-  ) {
-    failures.push({
-      rule: "missing_team_attribution",
-      detail: "La frase de referencia no conserva la atribución del equipo.",
-    });
-  }
-
   const allText = [
-    refText,
+    correctedText,
     tipText,
     ...review.communicatedIdeas.map((item) => `${item.idea} ${item.evidenceFragment}`),
     ...review.corrections.map((item) => `${item.before} ${item.after} ${item.reason}`),
@@ -576,7 +567,7 @@ export function evaluateCaseExpectations(
 }
 
 /**
- * Respuestas falsas deterministas por caso (usando alias de servidor `h1`, `h2`... y sin campo `idea`),
+ * Respuestas falsas deterministas por caso (usando alias `h1`, `h2`… y códigos cerrados de consejo),
  * únicamente para probar el circuito y el evaluador sin AWS.
  */
 const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
@@ -592,20 +583,14 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "Para una acción que empezó en 2021 y continúa, usa «have worked».",
       },
     ],
-    referenceSentenceEn:
-      "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Usa presente perfecto con «since» y une tu experiencia actual con las APIs que mantienes.",
+    nextTurnTipCode: "mantener_estructura",
   },
   "pres-02": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "I automate web regression tests to validate releases" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I automate web regression tests to validate releases, and I document critical defects before weekly launches.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "En el siguiente intento añade también cómo documentas defectos críticos antes de cada lanzamiento.",
+    nextTurnTipCode: "incluir_hecho_pendiente",
   },
   "pres-03": {
     communicatedIdeas: [
@@ -618,10 +603,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "Confirmaste que reducir el tiempo de resolución fue un logro del equipo.",
       },
     ],
-    referenceSentenceEn:
-      "I handle level 2 production incidents, and the team reduced ticket resolution time.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Separa tus tareas propias con «I» del resultado logrado por «the team».",
+    nextTurnTipCode: "separar_equipo",
   },
   "pres-04": {
     communicatedIdeas: [
@@ -629,18 +611,12 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
       { factId: "h2", evidenceFragment: "the team cleaned historical operations data" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I designed tracking dashboards in SQL, and the team cleaned historical operations data.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Buena separación entre tu diseño en SQL y el trabajo del equipo; practica decirlo sin apoyo.",
+    nextTurnTipCode: "mantener_estructura",
   },
   "pres-05": {
     communicatedIdeas: [],
     corrections: [],
-    referenceSentenceEn:
-      "I configure continuous integration pipelines and manage containers on internal Linux servers.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Empieza con una frase corta sobre tu trabajo actual usando «I configure» o «I manage».",
+    nextTurnTipCode: "incluir_hecho_pendiente",
   },
   "pres-06": {
     communicatedIdeas: [
@@ -659,29 +635,21 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "En inglés «depend» siempre lleva la preposición «on».",
       },
     ],
-    referenceSentenceEn:
-      "Currently, I develop accessible interfaces with TypeScript, and the team maintains reusable UI components.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Recuerda usar «Currently» para el presente y «depends on» al conectar ideas técnicas.",
+    nextTurnTipCode: "acortar_frases",
   },
   "pres-07": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "I manage daily backups on Linux servers" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I manage daily backups on Linux servers and monitor availability alerts during business hours.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Añade tu tarea de monitoreo de alertas en una segunda oración breve.",
+    nextTurnTipCode: "incluir_hecho_pendiente",
   },
   "pres-08": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "We released stability improvements in the mobile app" },
     ],
     corrections: [],
-    referenceSentenceEn: "The team released stability improvements in the mobile app.",
-    referenceFactIds: ["h1"],
-    nextTurnTip: "Mantén la atribución al equipo con «we» o «the team» al describir ese lanzamiento.",
+    nextTurnTipCode: "separar_equipo",
   },
   "pres-09": {
     communicatedIdeas: [
@@ -695,17 +663,12 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "Usa pasado («closed») para una acción ya completada antes de la auditoría.",
       },
     ],
-    referenceSentenceEn:
-      "I review access logs in internal services, and the team closed critical vulnerabilities before the audit.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Cuida el pasado regular con «-ed» al explicar resultados ya cerrados por el equipo.",
+    nextTurnTipCode: "usar_pasado",
   },
   "pres-10": {
     communicatedIdeas: [],
     corrections: [],
-    referenceSentenceEn: "I oversee backups in PostgreSQL.",
-    referenceFactIds: ["h1"],
-    nextTurnTip: "Comienza respondiendo directamente con tu responsabilidad principal en PostgreSQL.",
+    nextTurnTipCode: "mencionar_tecnologia",
   },
   "proj-01": {
     communicatedIdeas: [
@@ -729,10 +692,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "«Added indexes» es la expresión técnica más natural.",
       },
     ],
-    referenceSentenceEn:
-      "I migrated the payments service from a monolith to a Node.js API, and I added indexes in PostgreSQL for slow queries.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Revisa los verbos en pasado y usa «queries were» en el siguiente intento.",
+    nextTurnTipCode: "usar_pasado",
   },
   "proj-02": {
     communicatedIdeas: [
@@ -745,20 +705,14 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "Confirmaste que reducir el tiempo de respuesta fue trabajo del equipo.",
       },
     ],
-    referenceSentenceEn:
-      "I added indexes in PostgreSQL, and the team reduced response time.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Usa «I» para tus índices en PostgreSQL y «the team» para el resultado conjunto.",
+    nextTurnTipCode: "separar_equipo",
   },
   "proj-03": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "I built a nightly process to generate financial reports in SQL" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I built a nightly process to generate financial reports in SQL and validated total consistency before sending them.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "En tu próximo turno explica también cómo validabas la consistencia de totales.",
+    nextTurnTipCode: "incluir_hecho_pendiente",
   },
   "proj-04": {
     communicatedIdeas: [
@@ -766,18 +720,12 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
       { factId: "h2", evidenceFragment: "the team stabilized the billing module" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I wrote alerts to detect billing errors, and the team stabilized the billing module.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Buena claridad y atribución; intenta repetirlo sin pistas manteniendo el orden causa-resultado.",
+    nextTurnTipCode: "agregar_resultado",
   },
   "proj-05": {
     communicatedIdeas: [],
     corrections: [],
-    referenceSentenceEn:
-      "I documented the deployment steps for the catalog service, and the team tested failure recovery.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Cuenta primero qué documentaste tú y cierra con lo que probó el equipo.",
+    nextTurnTipCode: "explicar_problema",
   },
   "proj-06": {
     communicatedIdeas: [
@@ -801,10 +749,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "El verbo debe ir en pasado para concordar con el proyecto.",
       },
     ],
-    referenceSentenceEn:
-      "I created automated tests to automate the sign-up flow and reduced repetitive manual checks.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Cambia «for + verbo» por «to + verbo» cuando expliques el objetivo técnico.",
+    nextTurnTipCode: "usar_pasado",
   },
   "proj-07": {
     communicatedIdeas: [
@@ -812,20 +757,14 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
       { factId: "h2", evidenceFragment: "the team validated the changes in load tests" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "I optimized search queries in the product catalog, and the team validated the changes in load tests.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Tu respuesta ya cubre ambos hechos con buena atribución; practica decirla de forma concisa.",
+    nextTurnTipCode: "mantener_estructura",
   },
   "proj-08": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "The team redesigned the support form to reduce repeated fields" },
     ],
     corrections: [],
-    referenceSentenceEn:
-      "The team redesigned the support form to reduce repeated fields and deployed the change without service interruption.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Agrega que el equipo desplegó el cambio sin interrumpir el servicio.",
+    nextTurnTipCode: "incluir_hecho_pendiente",
   },
   "proj-09": {
     communicatedIdeas: [
@@ -844,19 +783,14 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
         reason: "«People» y «users» son plurales y usan «are», no «is».",
       },
     ],
-    referenceSentenceEn:
-      "I reviewed internal table permissions in PostgreSQL, and the team fixed extra access.",
-    referenceFactIds: ["h1", "h2"],
-    nextTurnTip: "Recuerda que «people» y «users» siempre llevan verbo en plural («are»).",
+    nextTurnTipCode: "usar_pasado",
   },
   "proj-10": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "I wrote a troubleshooting guide for network outages" },
     ],
     corrections: [],
-    referenceSentenceEn: "I wrote a troubleshooting guide for network outages.",
-    referenceFactIds: ["h1"],
-    nextTurnTip: "Mantén la frase breve y directa sobre la guía que redactaste.",
+    nextTurnTipCode: "agregar_resultado",
   },
 };
 
@@ -1069,7 +1003,6 @@ export async function runTutorEvaluation(
   let validFormatCount = 0;
   let falseShownCount = 0;
   let invalidReviewsTriggeringRetry = 0;
-  let referencesOmitted = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   const latencies: number[] = [];
@@ -1113,24 +1046,19 @@ export async function runTutorEvaluation(
     const failures = evaluateCaseExpectations(evalCase, result);
     const passed = failures.length === 0;
     const formatValid = result.ok;
-    if (formatValid) {
-      validFormatCount += 1;
-      if (result.review.referenceOmitted) referencesOmitted += 1;
-    }
+    if (formatValid) validFormatCount += 1;
     if (result.attempts > 1) retriesUsed += result.attempts - 1;
     if (!result.ok || result.attempts > 1) invalidReviewsTriggeringRetry += 1;
     if (
       failures.some(
         (f) =>
           f.rule === "forbidden_communicated_fact" ||
-          f.rule === "forbidden_output_content" ||
-          f.rule === "missing_team_attribution",
+          f.rule === "forbidden_substring_present",
       )
     ) {
       falseShownCount += 1;
     }
 
-    // Sugerencia: sumar consumo y latencia de todos los intentos (incluidos reintentos y fallos).
     const latencyMs = result.latencyMs ?? 0;
     const inputTokens = result.usage?.input_token ?? 0;
     const outputTokens = result.usage?.output_token ?? 0;
@@ -1175,7 +1103,6 @@ export async function runTutorEvaluation(
     retriesUsed,
     falseShownCount,
     invalidReviewsTriggeringRetry,
-    referencesOmitted,
     totalInputTokens,
     totalOutputTokens,
     reservedOrSpentMicroUsd: budgeted ? budgeted.getTrackedMicroUsd() : 0,

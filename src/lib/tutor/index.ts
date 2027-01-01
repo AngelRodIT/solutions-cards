@@ -12,7 +12,8 @@ export { calculateConservativeMaxUnits, TUTOR_LIMITS } from "./limits.ts";
 export { buildConverseReviewRequest, TUTOR_REVIEW_TOOL_CONFIG, TUTOR_REVIEW_TOOL_NAME } from "./prompt.ts";
 export { prepareInputForModel, redactContactInfo, sanitizeTutorReviewInput } from "./sanitize.ts";
 export { createTutorService } from "./service.ts";
-export { validateModelReviewOutput } from "./validation.ts";
+export { buildCorrectedAnswer, validateModelReviewOutput } from "./validation.ts";
+export { TUTOR_TIP_CODES, TUTOR_TIP_MESSAGES } from "./types.ts";
 export type {
   FactAttribution,
   ModelValidationResult,
@@ -26,6 +27,7 @@ export type {
   TutorReviewCallOptions,
   TutorReviewInput,
   TutorReviewResult,
+  TutorTipCode,
   ValidationIssue,
 } from "./types.ts";
 
