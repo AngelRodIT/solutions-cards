@@ -1,15 +1,42 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Courier_Prime, Gelasio, Lato } from "next/font/google";
 import type { ReactNode } from "react";
+import {
+  SiteFooter,
+  SiteHeader,
+  StorageUnavailableBanner,
+} from "@/components/site-chrome";
 import "./globals.css";
+
+const lato = Lato({
+  subsets: ["latin"],
+  weight: ["400", "700", "900"],
+  variable: "--font-lato",
+  display: "swap",
+});
+
+const gelasio = Gelasio({
+  subsets: ["latin"],
+  weight: ["400"],
+  style: ["normal", "italic"],
+  variable: "--font-gelasio",
+  display: "swap",
+});
+
+const courierPrime = Courier_Prime({
+  subsets: ["latin"],
+  weight: ["700"],
+  variable: "--font-courier-prime",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: {
-    default: "Solutions-cards — Base inicial",
-    template: "%s | Solutions-cards",
+    default: "Solutions-cards",
+    template: "%s · Solutions-cards",
   },
   description:
-    "Base ejecutable de Solutions-cards: entrenador de inglés laboral para personas de TI que hablan español.",
+    "Entrenador de inglés laboral para personas de TI que hablan español. Practica presentarse y explicar un proyecto por texto sobre hechos confirmados.",
 };
 
 interface RootLayoutProps {
@@ -18,50 +45,18 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="es">
+    <html
+      lang="es"
+      className={`${lato.variable} ${gelasio.variable} ${courierPrime.variable}`}
+    >
       <body>
         <div className="site-shell">
-          <header className="site-header">
-            <div className="container header-inner">
-              <Link className="brand" href="/">
-                <span className="brand-mark" aria-hidden="true">
-                  SC
-                </span>
-                <span>Solutions-cards</span>
-              </Link>
-              <nav aria-label="Navegación principal">
-                <ul className="nav-list">
-                  <li>
-                    <Link href="/">Inicio</Link>
-                  </li>
-                  <li>
-                    <Link href="/habilidades/presentarse">Presentarse</Link>
-                  </li>
-                  <li>
-                    <Link href="/habilidades/explicar-proyecto">
-                      Explicar un proyecto
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/estado">Estado técnico</Link>
-                  </li>
-                </ul>
-              </nav>
-            </div>
-          </header>
-
-          <main className="main-content">
-            <div className="container">{children}</div>
+          <SiteHeader />
+          <main className="site-main">
+            <StorageUnavailableBanner />
+            {children}
           </main>
-
-          <footer className="site-footer">
-            <div className="container">
-              Solutions-cards — Fase P0 (base ejecutable local con Next.js,
-              TypeScript y Amplify Gen 3). La práctica interactiva, la carga de
-              CV en PDF, las cuentas, el tutor en Bedrock y la voz siguen
-              pendientes; no se muestran métricas acústicas simuladas.
-            </div>
-          </footer>
+          <SiteFooter />
         </div>
       </body>
     </html>
