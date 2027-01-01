@@ -166,15 +166,14 @@ function hasAllRequired(block: Block): boolean {
   return REQUIRED.every((field) => block.has(field));
 }
 
+function isRequiredField(line: Line | undefined): boolean {
+  return line?.kind === "field" && line.field !== "FALTÓ";
+}
+
 function splitBlocks(lines: readonly Line[]): Block[] {
-  // Si hay campos contiguos, una línea en blanco separa fallos distintos.
-  const required = (line: Line | undefined) =>
-    line?.kind === "field" && line.field !== "FALTÓ";
-  const compact = lines.some(
-    (line, i) => required(line) && required(lines[i + 1]),
-  );
   const blocks: Block[] = [];
   let block: Block = new Map();
+  let compact = false;
   let blank = false;
   let separator = false;
 
@@ -183,32 +182,36 @@ function splitBlocks(lines: readonly Line[]): Block[] {
       blocks.push(block);
       block = new Map();
     }
+    compact = false;
   };
 
-  for (const line of lines) {
+  lines.forEach((line, i) => {
     if (line.kind === "blank") {
       blank = true;
-      continue;
-    }
-    if (line.kind === "separator") {
+    } else if (line.kind === "separator") {
       separator = true;
-      continue;
+    } else if (line.kind === "field") {
+      // Un campo pegado al siguiente abre un grupo nuevo tras una línea en blanco.
+      const startsGroup = isRequiredField(lines[i + 1]);
+      const trailingMissed =
+        line.field === "FALTÓ" && !block.has("FALTÓ") && !startsGroup;
+      // La línea en blanco separa si este bloque no las usa entre sus campos.
+      if (
+        block.has(line.field) ||
+        separator ||
+        (blank &&
+          !trailingMissed &&
+          (compact || startsGroup || hasAllRequired(block)))
+      ) {
+        close();
+      }
+      compact ||=
+        block.size > 0 && isRequiredField(line) && isRequiredField(lines[i - 1]);
+      block.set(line.field, line.value);
+      blank = false;
+      separator = false;
     }
-    if (line.kind === "text") {
-      continue;
-    }
-    const trailingMissed = line.field === "FALTÓ" && !block.has("FALTÓ");
-    if (
-      block.has(line.field) ||
-      separator ||
-      (blank && !trailingMissed && (compact || hasAllRequired(block)))
-    ) {
-      close();
-    }
-    block.set(line.field, line.value);
-    blank = false;
-    separator = false;
-  }
+  });
   close();
   return blocks;
 }
@@ -295,8 +298,13 @@ export function parseSummary(input: string): ParseResult {
     .replace(/[\u0000-\u0008\u000e-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, "")
     .split(/\r\n|[\n\r\u2028\u2029]/);
   const headerIndex = raw.findIndex(isHeader);
-  const body = raw.slice(headerIndex + 1).filter((line) => !isHeader(line));
-  const blocks = splitBlocks(joinContinuations(body.map(classify)));
+  // Una cabecera repetida empieza otro resumen: cierra el bloque abierto.
+  const body = raw
+    .slice(headerIndex + 1)
+    .map((line): Line =>
+      isHeader(line) ? { kind: "separator" } : classify(line),
+    );
+  const blocks = splitBlocks(joinContinuations(body));
 
   if (headerIndex === -1) {
     const present = new Set(blocks.flatMap((block) => [...block.keys()]));

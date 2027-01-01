@@ -274,3 +274,59 @@ test("entrega solo los fallos elegidos, sin tocar los hechos", () => {
   assert.equal(chosen[0]?.origin, "pegado");
   assert.deepEqual(facts, FACTS);
 });
+
+test("6: una cabecera repetida cierra el bloque", () => {
+  const result = failed(
+    parseSummary(
+      "SOLUTIONS-CARDS 1\nDIJE: I go\nMEJOR: I went\nSOLUTIONS-CARDS 1\nPOR QUÉ: Falta artículo\nTIPO: gramática",
+    ),
+  );
+  assert.equal(result.error, "no_faults");
+  assert.equal(result.discarded.length, 2);
+});
+
+test("7: un FALTÓ que abre el bloque siguiente no pasa al anterior", () => {
+  const result = ok(
+    parseSummary(
+      `${summary(block("I go", "I went"))}\n\nFALTÓ: Lideré QA\n${block("I work", "I worked")}`,
+    ),
+  );
+  assert.equal(result.faults[0]?.missed, undefined);
+  assert.equal(result.faults[1]?.missed, "Lideré QA");
+
+  const trailing = ok(
+    parseSummary(
+      `${summary(block("I go", "I went"))}\n\nFALTÓ: Lideré QA\n\n${block("I work", "I worked")}`,
+    ),
+  );
+  assert.equal(trailing.faults[0]?.missed, "Lideré QA");
+  assert.equal(trailing.faults[1]?.missed, undefined);
+});
+
+test("8: FALTÓ conserva los signos que cambian el significado", () => {
+  for (const [missed, text] of [
+    ["Mantuve la latencia > 100 ms", "Mantuve la latencia < 100 ms"],
+    ["Mejoré el margen un +5%", "Mejoré el margen un -5%"],
+    ["Subí la cobertura 20", "Subí la cobertura 20%"],
+    ["Migré el motor a C#", "Migré el motor a C++"],
+    ["Validé que a != b", "Validé que a = b"],
+    ["Bajé el coste en ≥ 10", "Bajé el coste en ≤ 10"],
+  ] as const) {
+    const facts = [{ id: "f", text, team: false }];
+    assert.equal(matchConfirmedFact(missed, facts), undefined, missed);
+    assert.equal(matchConfirmedFact(text, facts)?.id, "f", text);
+  }
+  assert.equal(
+    matchConfirmedFact("«mantuve la latencia <100 ms».", [
+      { id: "f", text: "Mantuve la latencia < 100 ms", team: false },
+    ])?.id,
+    "f",
+  );
+});
+
+test("un bloque compacto no hace descartar otro con campos separados", () => {
+  const spaced = block("I work", "I worked").replaceAll("\n", "\n\n");
+  const result = ok(parseSummary(summary(block("I go", "I went"), spaced)));
+  assert.equal(result.faults.length, 2);
+  assert.deepEqual(result.discarded, []);
+});

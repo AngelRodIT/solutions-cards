@@ -212,3 +212,103 @@ test("la función no usa red, claves ni almacenamiento", () => {
     }
   }
 });
+
+// Sin personName, CV ni nombre de archivo: solo el propio texto.
+function cleaned(text: string): string {
+  const context = buildAgentContext(custom({ facts: [fact(text)] }));
+  return context.facts[0]?.text ?? "";
+}
+
+function assertRemoved(cases: readonly (readonly [string, string])[]) {
+  for (const [text, secret] of cases) {
+    assert.ok(!cleaned(text).includes(secret), `${text} → ${cleaned(text)}`);
+  }
+}
+
+test("1: quita el nombre aunque no se conozca de antemano", () => {
+  assertRemoved([
+    ["Soy Ana, desarrolladora web", "Ana"],
+    ["Soy Ana y Scrum Master", "Ana"],
+    ["Desarrolladora | Ana López", "Ana López"],
+    ["Ana López | Backend Developer", "Ana López"],
+    ["Desarrolladora - Ana López", "López"],
+    ["SOY ANA LÓPEZ", "ANA"],
+  ]);
+  assert.match(cleaned("Soy Ana, desarrolladora web"), /desarrolladora web/);
+});
+
+test("2: quita un correo partido por un espacio", () => {
+  assertRemoved([
+    ["Desarrolladora | ana.lopez @gmail.com", "gmail"],
+    ["Desarrolladora | ana.lopez@ gmail.com", "lopez"],
+    ["Desarrolladora | ana.lopez @ gmail .com", "lopez"],
+  ]);
+});
+
+test("3: quita teléfonos con puntos o terminados en 000", () => {
+  assertRemoved([
+    ["Desarrolladora | 612.345.678", "612"],
+    ["Desarrolladora | 612 345 000", "612"],
+    ["Desarrolladora | 55.12.34.56.78", "55.12"],
+  ]);
+});
+
+test("4: quita dominios personales y alias sin conocer el nombre", () => {
+  assertRemoved([
+    ["Mi portafolio es alopez.dev", "alopez"],
+    ["Mi web es alopez.com", "alopez"],
+    ["Desarrolladora | alopez.net", "alopez"],
+    ["Contacto por Telegram @alopez", "alopez"],
+    ["Telegram @ALopez para hablar", "ALopez"],
+    ["Desarrolladora | @ana.lopez", "ana.lopez"],
+    ["Desarrolladora | @ALopez", "ALopez"],
+    ["Mi GitHub es @ALopez", "ALopez"],
+    ["Más en alopez.com", "alopez"],
+    ["Desarrolladora, alopez.github.io", "alopez"],
+    ["Portafolio alopez.io", "alopez"],
+  ]);
+});
+
+test("5: un puesto tras «Soy» no es un nombre", () => {
+  for (const role of [
+    "Soy QA Automation Engineer",
+    "Soy AWS Certified Solutions Architect",
+    "Soy Ingeniera de Software",
+    "Soy UX Researcher",
+    "Soy QA",
+  ]) {
+    assert.equal(cleaned(role), role);
+  }
+});
+
+test("un guion en la vacante no convierte a la empresa en un nombre", () => {
+  const context = buildAgentContext(
+    custom({
+      vacancyText: "Backend Engineer - Mercado Libre",
+      facts: [fact("Trabajé con la API de Mercado Libre.")],
+    }),
+  );
+  assert.equal(context.role, "Backend Engineer - Mercado Libre");
+  assert.equal(context.redactedFacts, 0);
+});
+
+test("conserva el texto técnico corriente", () => {
+  for (const text of [
+    "Migré el backend a Node.js.",
+    "Desarrollé APIs en ASP.NET.",
+    "Desarrollador | ASP.NET",
+    "Usé socket.io para el chat.",
+    "Atendí 1.200.000 usuarios.",
+    "Gestioné 15.000.000 registros y 150.000.000 eventos.",
+    "reduje 30% en 2021-2023",
+    "Configuré el servidor 10.0.0.1 y el 192.168.100.200.",
+    "Publiqué componentes con @angular/core.",
+    "Usé @Transactional, @property y reglas @media.",
+    "Desarrollé el formulario de contacto en ASP.NET.",
+    "Soy Scrum Master",
+    "Soy Backend Developer",
+    "Usé draw.io y socket.io.",
+  ]) {
+    assert.equal(cleaned(text), text);
+  }
+});

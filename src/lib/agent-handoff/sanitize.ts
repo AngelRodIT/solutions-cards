@@ -12,26 +12,37 @@ const NAME_PARTICLES = new Set([
   "de", "del", "la", "las", "los", "y", "da", "das", "do", "dos", "van", "von",
 ]);
 
-// Palabras de puesto, tecnología o sección que nunca se tratan como nombre.
-const NOT_NAME_WORDS = new Set(
+// Un puesto junto a un nombre delata una cabecera («Desarrolladora | Ana López»).
+const ROLE_WORDS = new Set(
   (
-    "desarrollador desarrolladora developer engineer ingeniero ingeniera senior junior semi ssr lead " +
-    "lider tech technology software backend frontend front back end full stack fullstack web mobile movil " +
-    "cloud devops data datos analyst analista architect arquitecto arquitecta tester manager gerente " +
-    "consultor consultora consultant programador programadora sistemas systems informatica computer " +
-    "science curriculum vitae resume hoja vida perfil profile experiencia experience proyectos projects " +
-    "habilidades skills educacion education formacion contacto contact resumen summary sobre about " +
-    "profesional professional java javascript typescript python ruby react node angular sql aws azure " +
-    "google docker kubernetes linux scrum master product owner team equipo remoto remote hibrido final " +
-    "actualizado nuevo copia version ingles english espanol spanish ciudad city cv el en para con por " +
-    "un una the of and in for with my mi technical tecnico tecnica support soporte security seguridad " +
-    "network redes database administrador administradora administrator designer disenador disenadora " +
-    "especialista infraestructura infrastructure platform plataforma solutions soluciones site " +
-    "reliability machine learning desarrollo development aplicaciones applications coordinador jefe " +
-    "jefa director directora practicante becario intern trainee objetivo trayectoria laboral " +
-    "informacion personal personales datos historial trabajo work history career objective"
+    "desarrollador desarrolladora developer engineer ingeniero ingeniera lider lead analyst analista " +
+    "architect arquitecto arquitecta tester manager gerente consultor consultora consultant " +
+    "programador programadora administrador administradora administrator designer disenador " +
+    "disenadora especialista practicante becario intern trainee director directora jefe jefa " +
+    "coordinador estudiante master owner researcher scientist specialist founder cofounder " +
+    "fundador fundadora"
   ).split(" "),
 );
+
+// Palabras de puesto, tecnología o sección que nunca se tratan como nombre.
+const NOT_NAME_WORDS = new Set([
+  ...ROLE_WORDS,
+  ...(
+    "senior junior semi ssr tech technology software backend frontend front back end full stack " +
+    "fullstack web mobile movil cloud devops data datos sistemas systems informatica computer " +
+    "science curriculum vitae resume hoja vida perfil profile experiencia experience proyectos " +
+    "projects habilidades skills educacion education formacion contacto contact resumen summary " +
+    "sobre about profesional professional java javascript typescript python ruby react node angular " +
+    "sql aws azure google docker kubernetes linux spring boot visual studio power github actions " +
+    "native scrum product team equipo remoto remote hibrido final actualizado nuevo copia version " +
+    "ingles english espanol spanish ciudad city cv el en para con por un una the of and in for with " +
+    "my mi technical tecnico tecnica support soporte security seguridad network redes database " +
+    "infraestructura infrastructure platform plataforma solutions soluciones site reliability " +
+    "machine learning desarrollo development aplicaciones applications objetivo trayectoria " +
+    "laboral informacion personal personales historial trabajo work history career objective " +
+    "freelance licenciado licenciada autodidacta"
+  ).split(" "),
+]);
 
 const WORD_RE = /\p{L}[\p{L}\p{M}'’]*/gu;
 
@@ -58,27 +69,51 @@ function looksLikeName(segment: string): string[] {
 }
 
 const LABELLED_NAME_RE =
-  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b[Ss]oy)\s+((?:\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|y)\s+)*\p{Lu}[\p{L}\p{M}'’-]*){0,4})/gu;
+  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b(?:[Ss]oy|SOY))\s+((?:\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|y)\s+)*\p{Lu}[\p{L}\p{M}'’-]*){0,4})/gu;
+
+function isRoleOrTech(part: string): boolean {
+  return NOT_NAME_WORDS.has(foldAccents(part));
+}
 
 function labelledNames(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(LABELLED_NAME_RE)) {
-    const parts = words(match[1] ?? "").filter(
-      (part) => !NAME_PARTICLES.has(foldAccents(part)),
-    );
-    const names: string[] = [];
-    for (const part of parts) {
-      if (NOT_NAME_WORDS.has(foldAccents(part))) {
-        break;
+    const afterSoy = /^soy\b/i.test(match[0]);
+    // Tras «Soy», lo que sigue a «y» suele ser otra cosa («Soy Ana y Scrum Master»).
+    const phrase = match[1] ?? "";
+    const parts = words(
+      afterSoy ? (phrase.split(/\s+y\s+/)[0] ?? "") : phrase,
+    ).filter((part) => !NAME_PARTICLES.has(foldAccents(part)));
+    if (afterSoy) {
+      // Una sola palabra de puesto hace puesto toda la frase. Las siglas sueltas o
+      // mezcladas («UX Researcher») tampoco son nombres.
+      const lower = parts.map((part) => /\p{Ll}/u.test(part));
+      const acronym =
+        (parts.length === 1 && !lower[0]) ||
+        (lower.includes(true) &&
+          parts.some((part, i) => !lower[i] && part.length > 1));
+      if (!acronym && !parts.some(isRoleOrTech)) {
+        found.push(...parts);
       }
-      names.push(part);
+      continue;
     }
-    // «Soy X» con una sola palabra suele ser un puesto, no un nombre.
-    if (names.length >= (/^soy\b/i.test(match[0]) ? 2 : 1)) {
-      found.push(...names);
-    }
+    const end = parts.findIndex(isRoleOrTech);
+    found.push(...(end === -1 ? parts : parts.slice(0, end)));
   }
   return found;
+}
+
+const HEADER_SEPARATOR_RE = /\s*[|·•]\s*/;
+const OWN_SEPARATOR_RE = /\s*[|·•]\s*|\s+[-–—]\s+/;
+
+function separatedNames(text: string, separator: RegExp): string[] {
+  return text.split("\n").flatMap((line) => {
+    const segments = line.split(separator);
+    const hasRole = segments.some((segment) =>
+      words(segment).some((part) => ROLE_WORDS.has(foldAccents(part))),
+    );
+    return hasRole ? segments.flatMap(looksLikeName) : [];
+  });
 }
 
 function headerName(state: GuestPracticeState): string[] {
@@ -132,6 +167,11 @@ export function detectNameTokens(
     ...headerName(state),
     ...fileNameName(state.cvFileName),
     ...free.flatMap(labelledNames),
+    // En la vacante el guion suele separar puesto y empresa.
+    ...separatedNames(state.vacancyText, HEADER_SEPARATOR_RE),
+    ...[...state.guidedAnswers, ...state.facts.map((fact) => fact.text)].flatMap(
+      (own) => separatedNames(own, OWN_SEPARATOR_RE),
+    ),
   ];
   const tokens = new Set<string>();
   for (const candidate of candidates) {
@@ -192,6 +232,9 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
 
 const INLINE_EMAIL_RE =
   /[^\s<>()[\]{},;:|]+@[^\s<>()[\]{},;|@/]+\.\p{L}{2,}/gu;
+// Correo partido por espacios; exige un dominio conocido para no tocar «@pytest.fixture».
+const SPACED_EMAIL_RE =
+  /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\s?\.(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe|edu)\b/giu;
 const INLINE_URL_RE =
   /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\/[^\s<>()]+/giu;
 const INLINE_DOMAIN_RE =
@@ -199,6 +242,31 @@ const INLINE_DOMAIN_RE =
 const INLINE_HANDLE_RE = /(?<![\p{L}\p{N}_/])@[\p{L}\p{N}_.-]{2,}/gu;
 const INLINE_PHONE_RE =
   /(?<![\p{L}\p{N}.,])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}(?![\p{L}\p{N}]|[.,]\d)/gu;
+
+// Frases que presentan un dominio como propio.
+const OWN_SITE_CUE_RE =
+  /\bmis?\s+(?:web|sitio|p[aá]gina|blog|portafolio|portfolio|perfil|cv|correo)(?!\p{L})|\b(?:portafolio|portfolio|web|sitio)\s*:|\b(?:portafolio|portfolio)(?=\s+[\p{L}\p{N}-]+\.\p{L})|\bcontacto\s*(?::|por\b)|\b(?:cont[aá]ct[ae]me|escr[ií]beme|s[ií]gueme|encu[eé]ntrame|vis[ií]tame)(?!\p{L})/iu;
+const HANDLE_CUE_RE =
+  /\b(?:telegram|instagram|twitter|discord|skype|tiktok|contacto|sígueme|escríbeme|mi (?:github|gitlab|linkedin))(?!\p{L})/iu;
+const CODE_AT_KEYWORDS = new Set([
+  "property", "staticmethod", "classmethod", "dataclass", "media", "keyframes", "import",
+]);
+
+function isIpv4(candidate: string): boolean {
+  const parts = candidate.split(".");
+  return (
+    parts.length === 4 &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+  );
+}
+
+/** «15.000.000» o «150 000 000»; «612.345.678» y «612 345 000» pueden ser teléfonos. */
+function isQuantity(candidate: string): boolean {
+  return (
+    /^\d{1,2}(?:[. ]\d{3})+$/.test(candidate) ||
+    /(?:[. ]000){2}$|000000$/.test(candidate)
+  );
+}
 
 function isPhoneLike(candidate: string): boolean {
   const digits = candidate.replace(/\D/g, "");
@@ -211,12 +279,12 @@ function isPhoneLike(candidate: string): boolean {
   return !(
     /^(?:19|20)\d{2}(?:\s*-\s*|\s)(?:19|20)\d{2}$/.test(candidate) ||
     /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate) ||
-    /^\d{1,3}(?:\.\d{1,3}){2,}$/.test(candidate) ||
-    /^\d{1,3}(?: \d{3})* 000$/.test(candidate) ||
-    /000000$/.test(candidate)
+    isIpv4(candidate) ||
+    isQuantity(candidate)
   );
 }
 
+// Ante la duda con un contacto, se quita: la persona revisa el mensaje y puede editarlo.
 function redactContacts(text: string, tokens: ReadonlySet<string>): string {
   const mentionsName = (value: string) => {
     const folded = foldAccents(value);
@@ -224,15 +292,45 @@ function redactContacts(text: string, tokens: ReadonlySet<string>): string {
       (token) => token.length >= 3 && folded.includes(token),
     );
   };
+  // Si ocupa él solo un tramo de cabecera.
+  const alone = (match: string, offset: number, whole: string) =>
+    /(?:^|[|·•])\s*$/.test(whole.slice(0, offset)) &&
+    /^\s*(?:$|[|·•])/.test(whole.slice(offset + match.length));
+  const domain = (match: string, offset: number, whole: string) => {
+    const lower = match === match.toLowerCase();
+    // En minúsculas, solo «.io» y «.net» suelen ser tecnología; el resto, sitios.
+    const site =
+      lower &&
+      (!/\.(?:io|net)$/.test(match) ||
+        /\.(?:github|gitlab)\.io$/.test(match) ||
+        alone(match, offset, whole));
+    return site ||
+      mentionsName(match) ||
+      /\.(?:dev|me)$/i.test(match) ||
+      OWN_SITE_CUE_RE.test(whole)
+      ? CONTACT_PLACEHOLDER
+      : match;
+  };
+  const handle = (match: string, offset: number, whole: string) => {
+    const name = match.slice(1).replace(/[.-]+$/, "");
+    const after = whole.charAt(offset + match.length);
+    // «@angular/core», «@Component» y «@media» son código, no alias.
+    const code =
+      after === "/" ||
+      after === "(" ||
+      (!HANDLE_CUE_RE.test(whole) &&
+        !alone(match, offset, whole) &&
+        (/^\p{Lu}/u.test(name) || CODE_AT_KEYWORDS.has(name)));
+    return after !== "/" && (mentionsName(name) || !code)
+      ? CONTACT_PLACEHOLDER + match.slice(name.length + 1)
+      : match;
+  };
   return text
     .replace(INLINE_EMAIL_RE, CONTACT_PLACEHOLDER)
+    .replace(SPACED_EMAIL_RE, CONTACT_PLACEHOLDER)
     .replace(INLINE_URL_RE, CONTACT_PLACEHOLDER)
-    .replace(INLINE_DOMAIN_RE, (match) =>
-      mentionsName(match) ? CONTACT_PLACEHOLDER : match,
-    )
-    .replace(INLINE_HANDLE_RE, (match) =>
-      mentionsName(match) ? CONTACT_PLACEHOLDER : match,
-    )
+    .replace(INLINE_DOMAIN_RE, domain)
+    .replace(INLINE_HANDLE_RE, handle)
     .replace(INLINE_PHONE_RE, (match) =>
       isPhoneLike(match) ? CONTACT_PLACEHOLDER : match,
     );
