@@ -595,7 +595,7 @@ test("#33 cambiar el texto de un hecho atribuido vuelve a pedir quién lo hizo",
 function queuedLocks(): WebLocksLike {
   let tail: Promise<unknown> = Promise.resolve();
   return {
-    request<T>(_name: string, callback: () => T): Promise<T> {
+    request<T>(_name: string, callback: () => Promise<T>): Promise<T> {
       const run = tail.then(callback);
       tail = run.catch(() => undefined);
       return run;
@@ -632,6 +632,48 @@ for (const [label, locks] of [
     assert.equal(readGuestStoreMemory(storage).state.facts.length, 2);
   });
 }
+
+test("#33 una pestaña que aún no ve la última escritura espera antes de guardar", async () => {
+  // Como en Chrome: cada pestaña lee su copia, que llega con retraso a las demás
+  const replicas = [new Map<string, string>(), new Map<string, string>()];
+  const replica = (own: number): StorageLike => {
+    const publish = (apply: (copy: Map<string, string>) => void) => {
+      apply(replicas[own]!);
+      setTimeout(() => apply(replicas[1 - own]!), 20);
+    };
+    return {
+      getItem: (key) => replicas[own]!.get(key) ?? null,
+      setItem: (key, value) => publish((copy) => void copy.set(key, value)),
+      removeItem: (key) => publish((copy) => void copy.delete(key)),
+    };
+  };
+  let stamp: string | undefined;
+  const fence = {
+    read: async () => stamp,
+    write: async (next: string) => void (stamp = next),
+  };
+  const locks = queuedLocks();
+  const tabA = replica(0);
+  const tabB = replica(1);
+
+  await Promise.all(
+    [
+      [tabA, "Construí la API de pagos en Node.js."] as const,
+      [tabB, "Automaticé despliegues con Terraform."] as const,
+    ].map(([tab, text]) =>
+      executeAtomicGuestTransition(
+        tab,
+        readGuestStoreMemory(tab),
+        addFact(text),
+        { locks, fence },
+      ),
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  for (const tab of [tabA, tabB]) {
+    assert.equal(readGuestStoreMemory(tab).state.facts.length, 2);
+  }
+});
 
 test("#33 una escritura entre la verificación y el guardado se respeta y se reaplica encima", async () => {
   const storage = memoryStorage();

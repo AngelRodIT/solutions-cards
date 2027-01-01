@@ -586,7 +586,7 @@ export function ObjectiveFlow() {
                   {pendingConfirm.kind === "switch-sample"
                     ? "Se reemplazará tu preparación actual en este navegador por el caso ficticio de Daniela Ríos."
                     : pendingConfirm.kind === "repropose-facts"
-                      ? "Los hechos propuestos se regenerarán como pendientes a partir del texto editado y perderás confirmaciones o borradores actuales."
+                      ? "Los hechos propuestos se regenerarán como pendientes a partir del texto editado y perderás confirmaciones o borradores actuales. Los hechos que añadiste a mano se conservan."
                       : pendingConfirm.changedSinceConfirmation
                         ? `Tu preparación guardada cambió en otra pestaña mientras leíamos «${pendingConfirm.file.name}». Confirma de nuevo si quieres reemplazar el estado actual.`
                         : `Si cargas «${pendingConfirm.file.name}», se reemplazarán tu CV anterior, los hechos y el avance guardado en este navegador.`}

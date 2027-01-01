@@ -114,7 +114,8 @@ export function useStartSkill(): {
       >
         En «{findSkillBySlug(info.skill)?.title ?? info.skill}»:{" "}
         {info.pendingSummaryEs} Si empiezas «
-        {findSkillBySlug(pendingSkill)?.title ?? pendingSkill}», se abandona.
+        {findSkillBySlug(pendingSkill)?.title ?? pendingSkill}», dejas este
+        ciclo.
       </ConfirmPanel>
     ) : null;
 

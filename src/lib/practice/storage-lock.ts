@@ -19,9 +19,23 @@ const LEASE_MS = 1000;
 const LEASE_SETTLE_MS = 12;
 const LEASE_RETRY_MS = 25;
 const MAX_ATTEMPTS = 60;
+const FENCE_DATABASE = "solutions-cards.guest-session.fence";
+const FENCE_WAIT_MS = 1000;
+const FENCE_POLL_MS = 4;
+const FENCE_TIMEOUT_MS = 500;
 
 export interface WebLocksLike {
-  request<T>(name: string, callback: () => T): Promise<T>;
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Huella de la última escritura, en un almacén coherente entre pestañas.
+ * `localStorage` no lo es: Chrome puede conceder el turno a una pestaña antes de
+ * mostrarle lo que otra acaba de escribir.
+ */
+export interface WriteFence {
+  read(): Promise<string | undefined>;
+  write(stamp: string): Promise<void>;
 }
 
 export type RecoveryNotice = "corrupt" | "incompatible_version" | null;
@@ -41,6 +55,7 @@ export interface AtomicTransitionOutcome extends GuestStoreMemory {
 export interface AtomicTransitionOptions {
   /** `null` fuerza el respaldo sin Web Locks. */
   readonly locks?: WebLocksLike | null;
+  readonly fence?: WriteFence | null;
   readonly deps?: TransitionDeps;
   readonly ownerId?: string;
   /** Solo para pruebas: intercala una escritura justo antes de guardar. */
@@ -82,6 +97,84 @@ function applyInMemory(
     recoveryNotice: memory.recoveryNotice,
     storageUnavailable: true,
   };
+}
+
+/** No contiene datos: solo permite reconocer si una lectura está al día. */
+function stampOf(raw: string | null): string {
+  if (raw === null) {
+    return "empty";
+  }
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < raw.length; index += 1) {
+    hash = Math.imul(hash ^ raw.charCodeAt(index), 0x01000193);
+  }
+  return `${raw.length}:${hash >>> 0}`;
+}
+
+let indexedDbFence: WriteFence | null = null;
+
+function browserFence(): WriteFence | null {
+  if (typeof indexedDB === "undefined") {
+    return null;
+  }
+  let database: Promise<IDBDatabase> | null = null;
+  const open = () =>
+    new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(FENCE_DATABASE, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("fence");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  // Sin huella se sigue trabajando: un IndexedDB bloqueado no puede parar la app.
+  const run = <T>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => IDBRequest<T>,
+  ): Promise<T | undefined> =>
+    Promise.race([
+      (async () => {
+        database ??= open();
+        const transaction = (await database).transaction("fence", mode);
+        const request = operation(transaction.objectStore("fence"));
+        return new Promise<T>((resolve, reject) => {
+          transaction.oncomplete = () => resolve(request.result);
+          transaction.onabort = () => reject(transaction.error);
+        });
+      })().catch(() => undefined),
+      wait(FENCE_TIMEOUT_MS).then(() => undefined),
+    ]);
+  indexedDbFence ??= {
+    read: async () => {
+      const stamp: unknown = await run("readonly", (store) =>
+        store.get("stamp"),
+      );
+      return typeof stamp === "string" ? stamp : undefined;
+    },
+    write: async (stamp) => {
+      await run("readwrite", (store) => store.put(stamp, "stamp"));
+    },
+  };
+  return indexedDbFence;
+}
+
+/** Espera, dentro del turno, a ver la última escritura de cualquier pestaña. */
+async function catchUp(storage: StorageLike, fence: WriteFence): Promise<void> {
+  const expected = await fence.read();
+  if (expected === undefined) {
+    return;
+  }
+  const deadline = Date.now() + FENCE_WAIT_MS;
+  for (;;) {
+    const raw = readRaw(storage);
+    if (raw === undefined || stampOf(raw) === expected) {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      // Alguien escribió sin dejar huella: se acepta lo visible y se rehace.
+      await fence.write(stampOf(raw));
+      return;
+    }
+    await wait(FENCE_POLL_MS);
+  }
 }
 
 /** Devuelve null si otra pestaña escribió entre la lectura y el guardado. */
@@ -158,7 +251,7 @@ function readLease(
 async function withLease(
   storage: StorageLike,
   ownerId: string,
-  critical: () => AtomicTransitionOutcome | null,
+  critical: () => Promise<AtomicTransitionOutcome | null>,
 ): Promise<AtomicTransitionOutcome | null> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const holder = readLease(storage);
@@ -170,12 +263,12 @@ async function withLease(
         );
       } catch {
         // Sin sitio ni para el turno: queda la comprobación previa a guardar.
-        return critical();
+        return await critical();
       }
       await wait(LEASE_SETTLE_MS);
       if (readLease(storage)?.ownerId === ownerId) {
         try {
-          const outcome = critical();
+          const outcome = await critical();
           if (outcome !== null) {
             return outcome;
           }
@@ -209,17 +302,36 @@ export async function executeAtomicGuestTransition(
     return applyInMemory(memory, action, options.deps);
   }
 
-  const critical = () => readApplyWrite(storage, memory, action, options);
+  const fence = options.fence !== undefined ? options.fence : browserFence();
+  const critical = async () => {
+    if (fence !== null) {
+      await catchUp(storage, fence);
+    }
+    const before = readRaw(storage);
+    const outcome = readApplyWrite(storage, memory, action, options);
+    if (
+      fence !== null &&
+      outcome !== null &&
+      outcome.raw !== undefined &&
+      readRaw(storage) !== before
+    ) {
+      await fence.write(stampOf(outcome.raw));
+    }
+    return outcome;
+  };
   const locks =
     options.locks !== undefined ? options.locks : browserLocks();
 
   if (locks !== null) {
     let entered = false;
     try {
-      const outcome = await locks.request(GUEST_STORAGE_LOCK_NAME, () => {
-        entered = true;
-        return critical() ?? critical();
-      });
+      const outcome = await locks.request(
+        GUEST_STORAGE_LOCK_NAME,
+        async () => {
+          entered = true;
+          return (await critical()) ?? (await critical());
+        },
+      );
       return outcome ?? busy(memory);
     } catch (error) {
       if (entered) {

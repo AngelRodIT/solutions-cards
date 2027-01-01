@@ -153,16 +153,7 @@ export function ReviewFlow() {
                 confirmados.
               </p>
             </div>
-          ) : review.template !== undefined ? (
-            <div className="rule">
-              <h3>Plantilla para comparar</h3>
-              <TemplateLine template={review.template} />
-              <p className="small" style={{ marginTop: "8px" }}>
-                Es un armazón fijo, no una respuesta redactada. Comprueba si
-                completaste cada hueco con tus hechos.
-              </p>
-            </div>
-          ) : (
+          ) : review.template !== undefined ? null : (
             <div className="rule">
               <h3>Sin frase de referencia en inglés</h3>
               <p className="small" style={{ marginTop: "8px" }}>
@@ -175,6 +166,17 @@ export function ReviewFlow() {
                   Volver a Hechos
                 </Link>
               </div>
+            </div>
+          )}
+
+          {review.template !== undefined && (
+            <div className="rule">
+              <h3>Plantilla para comparar</h3>
+              <TemplateLine template={review.template} />
+              <p className="small" style={{ marginTop: "8px" }}>
+                Es un armazón fijo, no una respuesta redactada. Comprueba si
+                completaste cada hueco con tus hechos.
+              </p>
             </div>
           )}
 
