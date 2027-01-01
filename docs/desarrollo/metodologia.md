@@ -35,8 +35,8 @@ El loop encadena issues hasta encontrar una causa de parada. Avanza por eventos 
 3. **Delegar** desde `origin/main` actualizado. El coder abre un PR en borrador, sin force-push.
 4. **Comprobar la entrega:** existen commit, push y PR, y no quedó ninguna prueba en marcha. Coordinación recorre la app real cuando cambia la interfaz y devuelve los fallos al mismo coder.
 5. **Vigilar el PR** con `watch_pull_request` y terminar el turno.
-6. **Revisar** en un delegado nuevo cuando `CI gate` está en verde en el head actual.
-7. **Corregir** si hay `SOL CAMBIOS`. El nuevo head pasa otra vez por CI y revisión.
+6. **Marcar listo y revisar.** Con `CI gate` en verde en el head actual, sacar el PR de borrador con `gh pr ready <n>` y lanzar la revisión en un delegado nuevo. GitHub no integra un PR en borrador.
+7. **Corregir** si el veredicto pide cambios. El nuevo head pasa otra vez por CI y por el siguiente paso de la [secuencia de rondas](#secuencia-de-rondas).
 8. **Integrar** con `gh pr merge <n> --squash --match-head-commit <sha>`. Nunca `--admin` ni una aprobación en nombre del autor.
 9. **Cerrar:** comprobar la CI de `main`, dejar de vigilar el PR, anotar la deuda y desbloquear los issues dependientes.
 10. **Repetir** con el siguiente issue, sin pedir confirmación.
@@ -60,21 +60,31 @@ El autor detiene el loop en cualquier momento. El trabajo en curso se conserva e
 1. **Un coder por issue:** Neon por defecto, u Opus 5.6 como relevo o por elección del autor, siempre con el esfuerzo indicado en el encargo. En Antigravity la opción expuesta por T3 es `thought_level`, no `thinking_level`.
 2. **Contenido mínimo del handoff:** objetivo en una frase; contexto con issue, base, enlaces y decisiones tomadas; criterios de aceptación con la prueba de cada uno; archivos permitidos y fuera de alcance; gate local e informe final. No se pega el chat. El coder no termina el turno con una prueba en marcha.
 3. **Cambio de coder:** solo procede tras detener explícitamente al coder anterior y dejar un relevo con estado, archivos modificados y trabajo pendiente.
-4. **Relevos limitados:** solo los de la tabla de roles y solo por falta de cuota. Cualquier otro fallo de proveedor se informa y detiene esa tarea.
+4. **Relevos limitados:** solo los de la tabla de roles, por falta de cuota o, en Desarrollo, también por elección del autor. Cualquier otro fallo de proveedor se informa y detiene esa tarea.
 5. **Entrega concisa:** al terminar, el especialista entrega a Coordinación un resumen corto (máximo 10 a 15 líneas) con rama, SHA completo, estado de PR, pruebas ejecutadas, criterios cubiertos y supuestos, sin copiar la conversación completa.
 
 ## Revisión independiente, PR y merge
 
 - **Independencia:** el coder no se revisa a sí mismo ni lanza revisores. Cada revisión es un delegado nuevo, en solo lectura, sin el historial del coder ni de Coordinación.
-- **SHA exacto:** evalúa `git diff <base>...<head>` sobre el commit publicado. Si cambia el head, hace falta otro veredicto.
+- **SHA exacto:** evalúa `git diff <base>...<head>` sobre el commit publicado. Si cambia el head, hace falta otro veredicto, con la única salvedad de las rondas agotadas.
 - **Qué busca:** criterios no cumplidos, errores de corrección, permisos, datos y seguridad, cambios fuera de alcance y regresiones. Cada hallazgo lleva `archivo:línea`, severidad y escenario. También declara lo que no pudo verificar.
-- **Veredicto:** `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`. En relevo, `CLAUDE APROBADO` o `CLAUDE CAMBIOS`.
-- **Tope:** dos revisiones y dos correcciones por PR, más una ronda extraordinaria si el revisor la recomienda. La segunda revisión mira los bloqueantes de la primera.
-- **Rondas agotadas:** se integra y se abre un issue con la deuda, su escenario y su prioridad. Excepción de este proyecto: no se integra un cambio que exponga secretos o datos personales, o que permita gasto sin límite. En ese caso el loop para y pregunta.
+- **Veredicto:** `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`. En relevo declarado, `CLAUDE APROBADO <sha completo>` o `CLAUDE CAMBIOS <sha completo>`, con el mismo valor.
 - **Aprobado con menores:** se integra y los menores pasan a un issue. Un menor que sea una regresión del propio PR se corrige antes.
 - **PR y CI gate:** todo cambio se integra por PR enlazado al issue con `CI gate` en verde ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - **Cierre de issues:** `Closes #N` solo si el PR cumple todos los criterios; si no, `Refs #N`.
-- **Merge tras aprobación:** por decisión del autor del 31 de diciembre de 2026, Coordinación integra sin otra confirmación cuando se cumplen estas compuertas sobre el head actual. Se mantienen las protecciones de rama y se verifica el estado `MERGED`.
+- **Merge tras aprobación:** por decisión del autor del 31 de diciembre de 2026, Coordinación integra sin otra confirmación cuando se cumplen estas compuertas sobre el head actual, o la regla de rondas agotadas. Se mantienen las protecciones de rama y se verifica el estado `MERGED`.
+
+### Secuencia de rondas
+
+1. Revisión 1. Si aprueba, se integra ese SHA.
+2. Corrección 1, CI en verde y revisión 2, que mira los bloqueantes de la primera. Si aprueba, se integra ese SHA.
+3. Corrección 2, limitada a los bloqueantes de la revisión 2, y CI en verde.
+4. Coordinación compara el último SHA revisado con el nuevo head y elige:
+   - **Ronda extraordinaria**, sin preguntar, si el revisor la recomendó o si la corrección toca permisos, datos personales, secretos, seguridad, consumo o archivos ajenos a los bloqueantes. Su veredicto cubre el nuevo head. Si pide cambios, el loop para y pregunta cuando quede un riesgo de la lista siguiente; en otro caso se aplica el punto 5 sobre ese mismo head, sin más correcciones.
+   - **Rondas agotadas** en los demás casos.
+5. Con las rondas agotadas se integra el head actual con `CI gate` en verde y se abre un issue de deuda. El issue y el PR nombran el último SHA revisado, el SHA integrado, el diff sin revisar y los bloqueantes pendientes.
+
+Nunca se integra con un riesgo conocido de exponer secretos o datos personales, ni de permitir gasto sin límite, aunque se agoten las rondas. El loop para y pregunta.
 
 ## Herramientas reales de T3
 

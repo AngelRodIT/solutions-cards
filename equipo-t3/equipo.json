@@ -32,8 +32,7 @@
     "reviewAfterGreenCi": true,
     "maxReviews": 2,
     "maxCorrections": 2,
-    "extraordinaryRoundIfRecommended": true,
-    "onRoundsExhausted": "merge_and_open_debt_issue",
+    "onRoundsExhausted": "merge_current_head_with_green_ci_and_open_debt_issue",
     "neverMergeWith": [
       "exposed_secrets_or_personal_data",
       "unbounded_spend"
@@ -47,6 +46,18 @@
       "irreversible_without_rule",
       "security_filter_blocks_review",
       "quota_without_fallback"
+    ],
+    "markReadyBeforeReview": true,
+    "extraordinaryRoundWhen": [
+      "reviewer_recommends",
+      "second_correction_touches_permissions_data_secrets_security_or_spend",
+      "second_correction_touches_unrelated_files"
+    ],
+    "debtIssueRecords": [
+      "last_reviewed_sha",
+      "merged_sha",
+      "unreviewed_diff",
+      "pending_blockers"
     ]
   },
   "localStateIgnoredByGit": [
