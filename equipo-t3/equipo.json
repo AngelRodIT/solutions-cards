@@ -9,7 +9,7 @@
   "maxConcurrentSpecialists": 4,
   "singleEditorPerFile": true,
   "oneCoderPerIssue": true,
-  "maxReviewRounds": 2,
+  "maxOrdinaryReviewRounds": 2,
   "automaticFallback": false,
   "automaticCreditPurchase": false,
   "paidApiSetup": false,
@@ -59,7 +59,32 @@
       "merged_sha",
       "unreviewed_diff",
       "pending_blockers"
-    ]
+    ],
+    "antigravityQuotaExhausted": {
+      "coder": "sonnet",
+      "reviewer": {
+        "provider": "codex",
+        "model": "gpt-6.3-astra",
+        "options": {
+          "reasoningEffort": "medium"
+        },
+        "verdictFormat": "ASTRA APROBADO <sha> | ASTRA CAMBIOS <sha>"
+      },
+      "trigger": "antigravity_usage_limit",
+      "resumeFrom": "published_remote_branch",
+      "onReset": "new_issues_return_to_neon_and_sol",
+      "handover": [
+        "cancel_interrupted_delegate",
+        "inspect_pending_files_and_unpublished_commits_for_secrets_personal_data_and_local_files",
+        "stop_and_ask_if_found",
+        "commit_wip_in_old_worktree",
+        "push_branch",
+        "stop_old_local_services",
+        "record_sha_and_pending_work_in_issue",
+        "launch_new_delegate_with_own_worktree"
+      ],
+      "startFromMainOnlyIf": "no_pending_changes_and_no_own_commits"
+    }
   },
   "localStateIgnoredByGit": [
     "equipo-t3/sesiones.json",
@@ -112,6 +137,17 @@
           "note": "thought_level high por defecto; medium para trabajo ligero. En Antigravity la opción expuesta por T3 es thought_level."
         },
         {
+          "id": "sonnet",
+          "provider": "claudeAgent",
+          "model": "claude-sonnet-5-6",
+          "options": {
+            "effort": "high"
+          },
+          "onlyWhen": "antigravity_usage_limit",
+          "catalogVerified": true,
+          "note": "Relevo al agotarse la cuota de Antigravity."
+        },
+        {
           "id": "opus",
           "provider": "claudeAgent",
           "model": "claude-opus-5-6",
@@ -120,7 +156,7 @@
           },
           "requiresExplicitEffort": true,
           "catalogVerified": true,
-          "note": "Relevo por cuota de Neon o elección del autor. Exige effort válido en cada encargo.",
+          "note": "Solo por elección del autor. Exige effort válido en cada encargo.",
           "allowedOptions": {
             "effort": [
               "low",
@@ -133,7 +169,7 @@
         }
       ],
       "status": "declarative",
-      "note": "Un coder por issue. Relevo solo por falta de cuota o decisión del autor; se vuelve a Neon al reiniciarse."
+      "note": "Un coder por issue. Relevo solo por falta de cuota o decisión del autor; los issues nuevos vuelven a Neon al reiniciarse."
     },
     {
       "id": "revision",
@@ -150,7 +186,6 @@
         "coordinacion"
       ],
       "verdictFormat": "SOL APROBADO <sha> | SOL CAMBIOS <sha>",
-      "maxRounds": 2,
       "status": "declarative",
       "adaptation": "Sustituye a Claude Sonnet 5.5, usado hasta el PR #28, por el handoff del autor del 31 de diciembre de 2026.",
       "highEffortWhen": [
@@ -168,7 +203,8 @@
         "onlyWhen": "codex_usage_limit",
         "verdictFormat": "CLAUDE APROBADO <sha> | CLAUDE CAMBIOS <sha>"
       },
-      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen."
+      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen.",
+      "maxOrdinaryRounds": 2
     },
     {
       "id": "investigacion",
@@ -203,7 +239,7 @@
     }
   ],
   "mergeRequirements": {
-    "independentApproval": "SOL APROBADO <current-head-sha>, o CLAUDE APROBADO <current-head-sha> en relevo declarado",
+    "independentApproval": "SOL APROBADO <current-head-sha>; ASTRA APROBADO <current-head-sha> durante el relevo de Antigravity; o CLAUDE APROBADO <current-head-sha> en relevo declarado por límite de Codex",
     "requiredCheck": "CI gate",
     "bypassBranchProtection": false,
     "exception": "loop.onRoundsExhausted, salvo loop.neverMergeWith"
