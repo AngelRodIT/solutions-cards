@@ -281,14 +281,48 @@ test("5: un puesto tras «Soy» no es un nombre", () => {
   }
 });
 
-test("un guion en la vacante no convierte a la empresa en un nombre", () => {
+test("1: quita un nombre junto a un puesto con coma o guion", () => {
+  assertRemoved(
+    [
+      "Ana López, desarrolladora",
+      "Ana López - Desarrolladora",
+      "Ana López – Desarrolladora",
+      "Ana López — Desarrolladora",
+      "Desarrolladora, Ana López",
+      "Desarrolladora web, Ana María López, Madrid",
+      "Ana López, desarrolladora web con cinco años de experiencia",
+      "Ana López, Marketing Manager",
+      "Madrid | Desarrolladora, Ana López",
+    ].map((text) => [text, "López"] as const),
+  );
   const context = buildAgentContext(
     custom({
-      vacancyText: "Backend Engineer - Mercado Libre",
-      facts: [fact("Trabajé con la API de Mercado Libre.")],
+      vacancyText: "Desarrolladora, Ana López",
+      facts: [fact("Migré los pagos.")],
     }),
   );
-  assert.equal(context.role, "Backend Engineer - Mercado Libre");
+  assert.equal(context.role, "Desarrolladora, [nombre omitido]");
+});
+
+test("coma y guion no rompen frases normales", () => {
+  for (const text of [
+    "Lideré QA, Scrum y soporte",
+    "Senior Backend Engineer - Python",
+    "Desarrolladora, equipo de Datos",
+    "Implementé Power BI, Azure DevOps y Jenkins",
+    "Trabajé como analista, con Google Cloud y SQL Server",
+    "Fui tester, Mercado Libre fue el cliente.",
+    "Trabajé como analista, Mercado Libre",
+  ]) {
+    assert.equal(cleaned(text), text);
+  }
+  const context = buildAgentContext(
+    custom({
+      vacancyText: "Backend Engineer - Globant",
+      facts: [fact("Trabajé con Globant.")],
+    }),
+  );
+  assert.equal(context.role, "Backend Engineer - Globant");
   assert.equal(context.redactedFacts, 0);
 });
 

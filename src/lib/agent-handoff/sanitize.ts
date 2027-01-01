@@ -104,15 +104,39 @@ function labelledNames(text: string): string[] {
 }
 
 const HEADER_SEPARATOR_RE = /\s*[|·•]\s*/;
-const OWN_SEPARATOR_RE = /\s*[|·•]\s*|\s+[-–—]\s+/;
+// La coma y el guion también aparecen en prosa: exigen un puesto justo al lado.
+const LIST_SEPARATOR_RE = /\s*,\s*|\s+[-–—]\s+/;
 
-function separatedNames(text: string, separator: RegExp): string[] {
+/** «Desarrolladora web» o «Marketing Manager», no «Trabajé como analista». */
+function isJobTitle(segment: string | undefined): boolean {
+  const parts = words(segment ?? "").filter(
+    (part) => !NAME_PARTICLES.has(foldAccents(part)),
+  );
+  const first = parts[0];
+  return (
+    first !== undefined &&
+    parts.some((part) => ROLE_WORDS.has(foldAccents(part))) &&
+    (isRoleOrTech(first) ||
+      !/\p{Ll}/u.test(first) ||
+      parts.every((part) => /^\p{Lu}/u.test(part)))
+  );
+}
+
+function separatedNames(text: string): string[] {
   return text.split("\n").flatMap((line) => {
-    const segments = line.split(separator);
+    const segments = line.split(HEADER_SEPARATOR_RE);
     const hasRole = segments.some((segment) =>
       words(segment).some((part) => ROLE_WORDS.has(foldAccents(part))),
     );
-    return hasRole ? segments.flatMap(looksLikeName) : [];
+    const besideRole = segments.flatMap((segment) => {
+      const items = segment.split(LIST_SEPARATOR_RE);
+      return items.flatMap((item, i) =>
+        isJobTitle(items[i - 1]) || isJobTitle(items[i + 1])
+          ? looksLikeName(item)
+          : [],
+      );
+    });
+    return [...(hasRole ? segments.flatMap(looksLikeName) : []), ...besideRole];
   });
 }
 
@@ -167,11 +191,11 @@ export function detectNameTokens(
     ...headerName(state),
     ...fileNameName(state.cvFileName),
     ...free.flatMap(labelledNames),
-    // En la vacante el guion suele separar puesto y empresa.
-    ...separatedNames(state.vacancyText, HEADER_SEPARATOR_RE),
-    ...[...state.guidedAnswers, ...state.facts.map((fact) => fact.text)].flatMap(
-      (own) => separatedNames(own, OWN_SEPARATOR_RE),
-    ),
+    ...[
+      state.vacancyText,
+      ...state.guidedAnswers,
+      ...state.facts.map((fact) => fact.text),
+    ].flatMap(separatedNames),
   ];
   const tokens = new Set<string>();
   for (const candidate of candidates) {
