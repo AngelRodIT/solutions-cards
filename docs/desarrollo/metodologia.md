@@ -10,8 +10,10 @@ Esta guía y el manifiesto [equipo-t3/equipo.json](../../equipo-t3/equipo.json) 
 | --- | --- | --- | --- |
 | Coordinación | `coordinacion` | `claudeAgent/claude-sonnet-5-6` (`effort: "low"`) | Hilo fijo. Planifica, delega, prueba la entrega, integra y elige el siguiente issue. No programa. |
 | Desarrollo | `desarrollo` | `antigravity/gemini-4-neon` (`thought_level: "high"`, o `"medium"` en trabajo ligero) | Un issue, un worktree, un PR. No se revisa ni integra. |
-| Relevo de desarrollo | `desarrollo` | `claudeAgent/claude-opus-5-6` (`effort` explícito) | Sin cuota de Neon o por elección del autor. Se vuelve a Neon al reiniciarse la cuota. |
+| Relevo de desarrollo | `desarrollo` | `claudeAgent/claude-sonnet-5-6` (`effort: "high"`) | Al agotarse la cuota de Antigravity. Se vuelve a Neon al reiniciarse. |
+| Desarrollo a elección | `desarrollo` | `claudeAgent/claude-opus-5-6` (`effort` explícito) | Solo si el autor lo pide para un encargo. |
 | Revisión | `revision` | `codex/gpt-6.2-sol` (`reasoningEffort: "medium"`; `"high"` si el cambio toca permisos, datos personales, secretos o seguridad) | Solo lectura del diff sobre el SHA exacto. |
+| Revisión sin cuota de Antigravity | `revision` | `codex/gpt-6.3-astra` (`reasoningEffort: "medium"`) | Revisa mientras dure el relevo de desarrollo. Después vuelve Sol. |
 | Relevo de revisión | `revision` | `claudeAgent/claude-sonnet-5-6` (`effort: "high"`) | Solo si Codex informa un límite de uso, y se declara en el PR. |
 | Investigación | `investigacion` | `antigravity/gemini-4-hydrogen` (`thought_level: "medium"`) | Fuentes y comparación, en lectura. |
 | Diseño y contenido | `diseno_contenido` | `antigravity/gemini-4-neon` (`thought_level: "medium"`) | Interfaz y textos cuando se requiera. |
@@ -43,6 +45,16 @@ El loop encadena issues hasta encontrar una causa de parada. Avanza por eventos 
 
 Los PR de interfaz se integran con las mismas compuertas. El autor recibe capturas después del merge.
 
+### Sin cuota de Antigravity
+
+El cambio se activa cuando Antigravity informa un límite de uso, no antes ni por otros fallos.
+
+1. **Detener.** Coordinación cancela el delegado interrumpido y cualquier otro de Antigravity que comparta la cuota. Nunca hay dos coders activos en un issue.
+2. **Preservar y traspasar.** Un delegado nuevo recibe un worktree propio y no ve los cambios sin commit del anterior. Por eso, antes de lanzarlo, Coordinación revisa en el worktree interrumpido la lista de archivos y el contenido pendiente, incluidos los commits sin publicar, y descarta que haya secretos, datos personales o archivos locales. Si aparece alguno, no publica: para y pregunta. Después guarda lo pendiente en un commit `wip`, sin corregir código, publica la rama, comprueba que no quedan cambios sin guardar, detiene los servicios locales de ese worktree y anota en el issue el SHA, lo hecho, lo pendiente, el estado de las pruebas y la hora de reinicio si se conoce. Después lanza a Sonnet 5.6 desde la rama publicada, con el mismo encargo. Sonnet trabaja en una rama local propia y publica en la misma rama remota, sin force-push. Solo empieza en `origin/main` si el coder anterior no dejó ni cambios pendientes ni commits propios del issue.
+3. Astra 6.3 revisa los PR cuya corrección o entrega haga Sonnet, con las mismas reglas de SHA, rondas y deuda. Las rondas ya consumidas cuentan.
+4. Los PR que ya tenían una revisión de Sol en curso la terminan con Sol.
+5. Al reiniciarse la cuota, los issues nuevos vuelven a Neon y Sol. Lo que empezó Sonnet lo termina Sonnet.
+
 ### Cuándo para y pregunta
 
 - Gasto, inicio de sesión o recursos en la nube, incluida la primera llamada real a Bedrock.
@@ -57,7 +69,7 @@ El autor detiene el loop en cualquier momento. El trabajo en curso se conserva e
 
 ## Reglas por issue y handoff
 
-1. **Un coder por issue:** Neon por defecto, u Opus 5.6 como relevo o por elección del autor, siempre con el esfuerzo indicado en el encargo. En Antigravity la opción expuesta por T3 es `thought_level`, no `thinking_level`.
+1. **Un coder por issue:** Neon por defecto, Sonnet 5.6 como relevo sin cuota de Antigravity, u Opus 5.6 por elección del autor, siempre con el esfuerzo indicado en el encargo. En Antigravity la opción expuesta por T3 es `thought_level`, no `thinking_level`.
 2. **Contenido mínimo del handoff:** objetivo en una frase; contexto con issue, base, enlaces y decisiones tomadas; criterios de aceptación con la prueba de cada uno; archivos permitidos y fuera de alcance; gate local e informe final. No se pega el chat. El coder no termina el turno con una prueba en marcha.
 3. **Cambio de coder:** solo procede tras detener explícitamente al coder anterior y dejar un relevo con estado, archivos modificados y trabajo pendiente.
 4. **Relevos limitados:** solo los de la tabla de roles, por falta de cuota o, en Desarrollo, también por elección del autor. Cualquier otro fallo de proveedor se informa y detiene esa tarea.
@@ -68,7 +80,7 @@ El autor detiene el loop en cualquier momento. El trabajo en curso se conserva e
 - **Independencia:** el coder no se revisa a sí mismo ni lanza revisores. Cada revisión es un delegado nuevo, en solo lectura, sin el historial del coder ni de Coordinación.
 - **SHA exacto:** evalúa `git diff <base>...<head>` sobre el commit publicado. Si cambia el head, hace falta otro veredicto, con la única salvedad de las rondas agotadas.
 - **Qué busca:** criterios no cumplidos, errores de corrección, permisos, datos y seguridad, cambios fuera de alcance y regresiones. Cada hallazgo lleva `archivo:línea`, severidad y escenario. También declara lo que no pudo verificar.
-- **Veredicto:** `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`. En relevo declarado, `CLAUDE APROBADO <sha completo>` o `CLAUDE CAMBIOS <sha completo>`, con el mismo valor.
+- **Veredicto:** `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`. Con Astra, `ASTRA APROBADO <sha completo>` o `ASTRA CAMBIOS <sha completo>`. En relevo declarado por límite de Codex, `CLAUDE APROBADO <sha completo>` o `CLAUDE CAMBIOS <sha completo>`. Los tres tienen el mismo valor.
 - **Aprobado con menores:** se integra y los menores pasan a un issue. Un menor que sea una regresión del propio PR se corrige antes.
 - **PR y CI gate:** todo cambio se integra por PR enlazado al issue con `CI gate` en verde ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 - **Cierre de issues:** `Closes #N` solo si el PR cumple todos los criterios; si no, `Refs #N`.
@@ -96,7 +108,7 @@ Nunca se integra con un riesgo conocido de exponer secretos o datos personales, 
 
 1. **Loop por eventos.** La plantilla ofrece un barrido programado. Aquí no se crea: el loop depende de las notificaciones de T3 y se reanuda con un mensaje del autor si se interrumpe.
 2. **Interfaz sin retención.** Los PR de interfaz no esperan una revisión visual previa, por la decisión del autor de integrar tras la aprobación de Sol.
-3. **Opus como coder a elección del autor**, además de relevo por cuota.
+3. **Sin cuota de Antigravity**, por decisión del autor del 31 de diciembre de 2026, programa Sonnet 5.6 y revisa Astra 6.3. Opus queda como coder solo a elección del autor.
 4. **Parámetro `thought_level`** en Antigravity, confirmado en el catálogo de T3.
 5. **Sin integrar con secretos, datos personales expuestos o gasto sin límite**, aunque se agoten las rondas.
 6. **Estado público en GitHub.** Los registros locales de sesiones no se versionan.
