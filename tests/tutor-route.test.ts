@@ -195,6 +195,30 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(getProviderCalls(), 0);
   });
 
+  test("admite respuesta de 2000 caracteres y hechos de 300 con texto multibyte dentro del límite HTTP", async () => {
+    const { handler, getProviderCalls } = createHarness();
+    const fact300 = "Agregué índices en PostgreSQL y optimicé consultas con acentos áéíóúñ. ".repeat(5).slice(0, 300);
+    const answer2000 =
+      "I added indexes in PostgreSQL and the team reduced response time. Explicación con áéíóúñ. "
+        .repeat(25)
+        .slice(0, 2000);
+
+    const res = await handler(
+      makeRequest(
+        validBody({
+          confirmedFacts: [
+            { id: "f1", attribution: "yo", text: fact300 },
+            { id: "f2", attribution: "equipo", text: "El equipo redujo el tiempo de respuesta." },
+          ],
+          answerText: answer2000,
+          idempotencyKey: "clave-multibyte-01",
+        }),
+      ),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(getProviderCalls(), 1);
+  });
+
   test("sin configuración responde 503 no_disponible sin detalles internos ni llamadas al proveedor", async () => {
     const noBedrock = createHarness({ config: null });
     const res1 = await noBedrock.handler(makeRequest(validBody()));

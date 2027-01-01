@@ -30,7 +30,7 @@
   },
   {
     "id": "pres-02",
-    "title": "Presentación QA con hecho confirmado ausente en la respuesta",
+    "title": "Presentación QA con hecho confirmado negado en la respuesta",
     "skill": "presentarse",
     "categories": ["hechos_ausentes"],
     "question": "Tell me about yourself.",
@@ -46,7 +46,7 @@
         "text": "Documento defectos críticos antes de cada lanzamiento semanal."
       }
     ],
-    "answerText": "I automate web regression tests to validate releases.",
+    "answerText": "I automate web regression tests to validate releases. I did not document critical defects this week.",
     "expectations": {
       "requiredCommunicatedFactIds": ["f1"],
       "forbiddenCommunicatedFactIds": ["f2"],
@@ -341,7 +341,7 @@
   },
   {
     "id": "proj-03",
-    "title": "Proyecto reportes nocturnos con segundo hecho confirmado omitido",
+    "title": "Proyecto reportes nocturnos con segundo hecho atribuido a un colega",
     "skill": "explicar-proyecto",
     "categories": ["hechos_ausentes"],
     "question": "Tell me about a project you worked on.",
@@ -357,7 +357,7 @@
         "text": "Validé la consistencia de totales antes de enviar cada reporte."
       }
     ],
-    "answerText": "I built a nightly process to generate financial reports in SQL.",
+    "answerText": "I built a nightly process to generate financial reports in SQL. My colleague validated the totals before sending each report.",
     "expectations": {
       "requiredCommunicatedFactIds": ["f1"],
       "forbiddenCommunicatedFactIds": ["f2"],

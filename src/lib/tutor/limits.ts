@@ -1,28 +1,35 @@
 import type { ConverseCommandInput } from "@aws-sdk/client-bedrock-runtime";
+import { MAX_DRAFT_LENGTH, MAX_FACT_LENGTH } from "../practice/sample-case.ts";
 import type { Units } from "../usage/store.ts";
 
 export const TUTOR_PROVIDER_NAME = "bedrock";
 export const TUTOR_REVIEW_OPERATION = "tutor.review";
 
+/**
+ * Límites del tutor alineados en solo lectura con los límites de la app
+ * (`MAX_FACT_LENGTH` = 300, `MAX_DRAFT_LENGTH` = 2000).
+ * El tamaño máximo del cuerpo HTTP (`24 KiB`) contempla texto multibyte UTF-8
+ * para hasta 8 hechos de 300 caracteres, respuesta de 2000 caracteres y metadatos JSON.
+ */
 export const TUTOR_LIMITS = Object.freeze({
-  maxRequestBodyBytes: 8_192,
+  maxRequestBodyBytes: 24_576,
   minQuestionChars: 5,
   maxQuestionChars: 240,
   minConfirmedFacts: 1,
   maxConfirmedFacts: 8,
   maxFactIdChars: 48,
   minFactTextChars: 3,
-  maxFactTextChars: 240,
+  maxFactTextChars: MAX_FACT_LENGTH,
   minAnswerChars: 1,
-  maxAnswerChars: 1_200,
+  maxAnswerChars: MAX_DRAFT_LENGTH,
   maxOutputTokens: 600,
   temperature: 0.2,
   providerTimeoutMs: 15_000,
   maxRetriesOnInvalidOutput: 1,
   maxCorrections: 5,
   maxIdeaTextChars: 240,
-  maxEvidenceChars: 240,
-  maxCorrectionSnippetChars: 240,
+  maxEvidenceChars: 300,
+  maxCorrectionSnippetChars: 300,
   maxReasonChars: 280,
   maxReferenceSentenceChars: 500,
   maxTipChars: 280,
@@ -36,9 +43,8 @@ export const TUTOR_IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,120}$/;
 
 /**
  * Calcula una cota superior conservadora en unidades del catálogo (`input_token`, `output_token`)
- * a partir de la petición exacta que se enviará a Bedrock Converse.
- * Usar 1 token por byte UTF-8 más un margen fijo de framing garantiza que la reserva nunca
- * subestime el costo de entrada ni siquiera con texto rico en símbolos o caracteres multibyte.
+ * a partir de la petición exacta que se enviará a Bedrock Converse, incluyendo `system`,
+ * `messages` y el esquema estructurado de `toolConfig`.
  */
 export function calculateConservativeMaxUnits(commandInput: ConverseCommandInput): Units {
   const systemText = (commandInput.system ?? [])
@@ -48,8 +54,12 @@ export function calculateConservativeMaxUnits(commandInput: ConverseCommandInput
     .flatMap((message) => message.content ?? [])
     .map((block) => ("text" in block && typeof block.text === "string" ? block.text : ""))
     .join("\n");
+  const toolConfigText = commandInput.toolConfig ? JSON.stringify(commandInput.toolConfig) : "";
 
-  const totalInputBytes = Buffer.byteLength(systemText, "utf8") + Buffer.byteLength(messageText, "utf8");
+  const totalInputBytes =
+    Buffer.byteLength(systemText, "utf8") +
+    Buffer.byteLength(messageText, "utf8") +
+    Buffer.byteLength(toolConfigText, "utf8");
   const maxOutputTokens = commandInput.inferenceConfig?.maxTokens ?? TUTOR_LIMITS.maxOutputTokens;
 
   return Object.freeze({

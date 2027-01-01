@@ -7,6 +7,7 @@ import {
   TUTOR_REVIEW_OPERATION,
 } from "./limits.ts";
 import { buildConverseReviewRequest } from "./prompt.ts";
+import { sanitizeTutorReviewInput } from "./sanitize.ts";
 import type {
   TutorConfig,
   TutorLogEntry,
@@ -34,7 +35,11 @@ const QUOTA_DENIAL_REASONS = new Set([
   "session_limit",
 ]);
 
-function classifyDeniedReason(reason: string): "not_configured" | "tariff_unverified" | "quota_exceeded" | "storage_unavailable" | "duplicate_request" {
+const VALID_STOP_REASONS = new Set(["end_turn", "tool_use"]);
+
+function classifyDeniedReason(
+  reason: string,
+): "not_configured" | "tariff_unverified" | "quota_exceeded" | "storage_unavailable" | "duplicate_request" {
   if (reason === "not_configured") return "not_configured";
   if (reason === "tariff_unverified") return "tariff_unverified";
   if (reason === "storage_unavailable") return "storage_unavailable";
@@ -82,12 +87,14 @@ export function createTutorService(options: TutorServiceOptions) {
       };
     }
 
-    const input = parsedInput.value;
+    // Sustituye correos, teléfonos, enlaces y direcciones antes de enviar al proveedor.
+    // Toda cita de la respuesta del modelo se valida contra este texto enviado.
+    const sentInput = sanitizeTutorReviewInput(parsedInput.value);
     const config = getConfig();
     if (config === null) {
       emitLog({
         event: "review_denied",
-        skill: input.skill,
+        skill: sentInput.skill,
         providerMode: provider.mode,
         attempts: 0,
         status: "not_configured",
@@ -110,7 +117,7 @@ export function createTutorService(options: TutorServiceOptions) {
       const attemptKey = `${callOptions.idempotencyKey}-${attempt}`;
       const commandInput = buildConverseReviewRequest({
         modelId: config.modelId,
-        input,
+        input: sentInput,
         maxOutputTokens: TUTOR_LIMITS.maxOutputTokens,
         isRetry: attempt > 1,
       });
@@ -137,7 +144,7 @@ export function createTutorService(options: TutorServiceOptions) {
         const code = classifyDeniedReason(reservation.reason);
         emitLog({
           event: "review_denied",
-          skill: input.skill,
+          skill: sentInput.skill,
           providerMode: provider.mode,
           attempts: attempt - 1,
           status: reservation.reason,
@@ -154,7 +161,7 @@ export function createTutorService(options: TutorServiceOptions) {
       if (reservation.status === "duplicate") {
         emitLog({
           event: "review_denied",
-          skill: input.skill,
+          skill: sentInput.skill,
           providerMode: provider.mode,
           attempts: attempt - 1,
           status: "duplicate",
@@ -173,7 +180,7 @@ export function createTutorService(options: TutorServiceOptions) {
       if (reservation.status === "not_executed") {
         emitLog({
           event: "review_failed",
-          skill: input.skill,
+          skill: sentInput.skill,
           providerMode: provider.mode,
           attempts: attempt,
           status: "not_executed",
@@ -193,7 +200,7 @@ export function createTutorService(options: TutorServiceOptions) {
         // Nunca se reintenta ante tiempo límite o resultado desconocido.
         emitLog({
           event: "review_failed",
-          skill: input.skill,
+          skill: sentInput.skill,
           providerMode: provider.mode,
           attempts: attempt,
           status: "unknown",
@@ -210,12 +217,12 @@ export function createTutorService(options: TutorServiceOptions) {
         };
       }
 
-      // status === "completed": validar la respuesta como dato no fiable.
+      // status === "completed": validar la respuesta como dato no fiable contra el texto enviado.
       lastReservationId = reservation.reservationId;
       lastSettlement = reservation.settlement;
       const invoked = reservation.value;
 
-      if (invoked.stopReason && invoked.stopReason !== "end_turn") {
+      if (invoked.stopReason && !VALID_STOP_REASONS.has(invoked.stopReason)) {
         lastValidationIssues = Object.freeze([
           {
             code: "invalid_schema",
@@ -224,11 +231,11 @@ export function createTutorService(options: TutorServiceOptions) {
           },
         ]);
       } else {
-        const validated = validateModelReviewOutput(invoked.rawText, input);
+        const validated = validateModelReviewOutput(invoked.rawText, sentInput);
         if (validated.ok) {
           emitLog({
             event: "review_completed",
-            skill: input.skill,
+            skill: sentInput.skill,
             providerMode: provider.mode,
             attempts: attempt,
             status: reservation.settlement,
@@ -238,6 +245,7 @@ export function createTutorService(options: TutorServiceOptions) {
             ok: true,
             providerMode: provider.mode,
             review: validated.review,
+            discardedIssues: validated.discardedIssues,
             attempts: attempt,
             reservationId: reservation.reservationId,
             settlement: reservation.settlement,
@@ -252,7 +260,7 @@ export function createTutorService(options: TutorServiceOptions) {
       if (attempt < maxAttempts) {
         emitLog({
           event: "review_retry",
-          skill: input.skill,
+          skill: sentInput.skill,
           providerMode: provider.mode,
           attempts: attempt,
           status: "invalid_model_output",
@@ -263,7 +271,7 @@ export function createTutorService(options: TutorServiceOptions) {
 
     emitLog({
       event: "review_failed",
-      skill: input.skill,
+      skill: sentInput.skill,
       providerMode: provider.mode,
       attempts: maxAttempts,
       status: "invalid_model_output",

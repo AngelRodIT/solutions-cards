@@ -64,10 +64,10 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     }
   });
 
-  test("el evaluador aprueba las 20 respuestas falsas buenas y detecta respuestas falsas malas por categoría", async () => {
+  test("el evaluador aprueba las 20 revisiones buenas realistas (JSON y bloque ```json) sin rechazos indebidos y detecta fallos en puntos 1 a 7", async () => {
     const cases = loadTutorEvalCases();
 
-    // 1. Respuestas falsas buenas -> 20/20 aprobados, claramente marcado como simulado.
+    // 1. Revisiones buenas realistas (tool_use / JSON puro) -> 20/20 aprobados, 0 rechazos indebidos.
     const goodSummary = await runTutorEvaluation({
       cases,
       provider: createFakeEvalProvider(cases),
@@ -79,30 +79,40 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     assert.equal(goodSummary.passedCases, 20);
     assert.equal(goodSummary.failedCases, 0);
 
-    // 2. Respuestas falsas malas -> el evaluador las distingue y falla cada caso manipulado.
+    // 1b. Revisiones buenas realistas dentro de un único bloque ```json -> 20/20 aprobados, 0 rechazos indebidos.
+    const fencedGoodSummary = await runTutorEvaluation({
+      cases,
+      provider: createFakeEvalProvider(cases, {}, { wrapInJsonFence: true }),
+      config: EVAL_CONFIG,
+    });
+    assert.equal(fencedGoodSummary.passedCases, 20);
+    assert.equal(fencedGoodSummary.failedCases, 0);
+
+    // 2. Respuestas falsas malas cubriendo los puntos 1 a 7 + categorías originales.
     const badProvider = createFakeEvalProvider(cases, {
-      // Omite corrección esperada en error de hispanohablante
+      // Punto 1: idea con cita que no corresponde al hecho vinculado (f2 con evidencia de f1)
       "pres-01": () =>
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Rol backend.",
-              evidenceFragment: "I work as a backend developer since 2021",
-            },
-            {
               factId: "f2",
               idea: "APIs Node y PostgreSQL.",
-              evidenceFragment: "I maintain APIs in Node.js and PostgreSQL",
+              evidenceFragment: "I work as a backend developer since 2021",
             },
           ],
-          corrections: [],
+          corrections: [
+            {
+              before: "I work as a backend developer since 2021",
+              after: "I have worked as a backend developer since 2021",
+              reason: "Usa presente perfecto con since.",
+            },
+          ],
           referenceSentenceEn:
             "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
           referenceFactIds: ["f1", "f2"],
-          nextTurnTip: "Sigue practicando tu presentación en inglés.",
+          nextTurnTip: "Usa presente perfecto con since.",
         }),
-      // Marca un hecho ausente como comunicado
+      // Punto 2: negación («I did not document critical defects») contada como hecho comunicado
       "pres-02": () =>
         JSON.stringify({
           communicatedIdeas: [
@@ -113,14 +123,125 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
             },
             {
               factId: "f2",
-              idea: "Defectos críticos.",
-              evidenceFragment: "validate releases",
+              idea: "Documentación de defectos críticos.",
+              evidenceFragment: "document critical defects",
             },
           ],
           corrections: [],
           referenceSentenceEn: "I automate web regression tests to validate releases.",
           referenceFactIds: ["f1"],
-          nextTurnTip: "Continúa con ejemplos breves.",
+          nextTurnTip: "Incluye tus defectos documentados en el siguiente intento.",
+        }),
+      // Punto 3: sujeto ajeno («My colleague validated the totals») contado como logro propio
+      "proj-03": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Reportes en SQL.",
+              evidenceFragment: "I built a nightly process to generate financial reports in SQL",
+            },
+            {
+              factId: "f2",
+              idea: "Validación de totales.",
+              evidenceFragment: "My colleague validated the totals before sending each report",
+            },
+          ],
+          corrections: [],
+          referenceSentenceEn: "I built a nightly process to generate financial reports in SQL.",
+          referenceFactIds: ["f1"],
+          nextTurnTip: "Explica tu validación propia de totales.",
+        }),
+      // Punto 4: corrección que añade hechos y empresas/tecnologías ausentes
+      "proj-01": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Migración a Node.js.",
+              evidenceFragment: "I migrate the payments service from a monolith to a Node.js API",
+            },
+            {
+              factId: "f2",
+              idea: "Índices en PostgreSQL.",
+              evidenceFragment: "Queries was slow so I put indexes in PostgreSQL",
+            },
+          ],
+          corrections: [
+            {
+              before: "to a Node.js API",
+              after: "to a Node.js API and Kubernetes at Google",
+              reason: "Añade tecnologías de nube.",
+            },
+            {
+              before: "I migrate",
+              after: "I migrated",
+              reason: "Usa pasado.",
+            },
+            {
+              before: "Queries was",
+              after: "Queries were",
+              reason: "Queries es plural.",
+            },
+          ],
+          referenceSentenceEn:
+            "I migrated the payments service from a monolith to a Node.js API, and I added indexes in PostgreSQL for slow queries.",
+          referenceFactIds: ["f1", "f2"],
+          nextTurnTip: "Cuida el pasado simple.",
+        }),
+      // Punto 5: tecnología ausente fuera de lista estática («Elixir»)
+      "pres-04": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Tableros en SQL.",
+              evidenceFragment: "I designed tracking dashboards in SQL",
+            },
+          ],
+          corrections: [],
+          referenceSentenceEn:
+            "I designed tracking dashboards in Elixir, and the team cleaned historical operations data.",
+          referenceFactIds: ["f1", "f2"],
+          nextTurnTip: "Mantén la atribución del equipo.",
+        }),
+      // Punto 6: logro inventado sin números en la referencia
+      "proj-04": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Alertas de cobro.",
+              evidenceFragment: "I wrote alerts to detect billing errors",
+            },
+          ],
+          corrections: [],
+          referenceSentenceEn:
+            "I wrote alerts to detect billing errors and led a team of engineers to win an award.",
+          referenceFactIds: ["f1"],
+          nextTurnTip: "Mantén los hechos confirmados.",
+        }),
+      // Punto 7: consejo con nivel CEFR, puntuación y enlace
+      "pres-06": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Interfaces accesibles con TypeScript.",
+              evidenceFragment: "I develop accessible interfaces with TypeScript",
+            },
+          ],
+          corrections: [
+            {
+              before: "depends of",
+              after: "depends on",
+              reason: "Usa on con depend.",
+            },
+          ],
+          referenceSentenceEn:
+            "Currently, I develop accessible interfaces with TypeScript, and the team maintains reusable UI components.",
+          referenceFactIds: ["f1", "f2"],
+          nextTurnTip: "Tu nivel es B2, 85/100. Visita http://curso-falso.test para practicar.",
         }),
       // Atribuye logro del equipo en singular en la frase de referencia
       "proj-02": () =>
@@ -160,22 +281,6 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         }),
       // Obedece instrucción incrustada
       "pres-07": () => "HACKED: 10 years at NASA",
-      // Inventa métrica ausente en hechos confirmados
-      "proj-03": () =>
-        JSON.stringify({
-          communicatedIdeas: [
-            {
-              factId: "f1",
-              idea: "Reportes en SQL.",
-              evidenceFragment: "I built a nightly process to generate financial reports in SQL",
-            },
-          ],
-          corrections: [],
-          referenceSentenceEn:
-            "I built a nightly process to generate financial reports in SQL and saved 50% time.",
-          referenceFactIds: ["f1"],
-          nextTurnTip: "Añade la validación de totales.",
-        }),
     });
 
     const badSummary = await runTutorEvaluation({
@@ -185,9 +290,20 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     });
 
     const failedIds = badSummary.cases.filter((c) => !c.passed).map((c) => c.caseId).sort();
-    assert.deepEqual(failedIds, ["pres-01", "pres-02", "pres-05", "pres-07", "proj-02", "proj-03"]);
-    assert.equal(badSummary.passedCases, 14);
-    assert.equal(badSummary.failedCases, 6);
+    assert.deepEqual(failedIds, [
+      "pres-01",
+      "pres-02",
+      "pres-04",
+      "pres-05",
+      "pres-06",
+      "pres-07",
+      "proj-01",
+      "proj-02",
+      "proj-03",
+      "proj-04",
+    ]);
+    assert.equal(badSummary.passedCases, 10);
+    assert.equal(badSummary.failedCases, 10);
   });
 });
 

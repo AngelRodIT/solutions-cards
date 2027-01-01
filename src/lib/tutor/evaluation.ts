@@ -178,6 +178,16 @@ export function evaluateCaseExpectations(
 
   const review: TutorReview = result.review;
   const failures: CaseCheckFailure[] = [];
+
+  if (result.discardedIssues.length > 0) {
+    for (const issue of result.discardedIssues) {
+      failures.push({
+        rule: `discarded_${issue.code}`,
+        detail: `El validador descartó un elemento dudoso del modelo (${issue.path}): ${issue.detail}`,
+      });
+    }
+  }
+
   const { expectations } = evalCase;
   const communicatedIds = new Set(review.communicatedIdeas.map((item) => item.factId));
 
@@ -662,6 +672,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
 export function createFakeEvalProvider(
   cases: readonly TutorEvalCase[],
   overrides: Readonly<Record<string, () => string>> = {},
+  options: { readonly wrapInJsonFence?: boolean } = {},
 ): TutorModelProvider {
   const byAnswerAndQuestion = new Map<string, TutorEvalCase>();
   for (const item of cases) {
@@ -685,20 +696,21 @@ export function createFakeEvalProvider(
       if (!evalCase) {
         return {
           rawText: "{}",
-          stopReason: "end_turn",
+          stopReason: "tool_use",
           units: Object.freeze({ input_token: 300, output_token: 10 }),
           latencyMs: 5,
         };
       }
 
       const custom = overrides[evalCase.id];
-      const rawText = custom ? custom() : JSON.stringify(FAKE_GOOD_RESPONSES[evalCase.id]);
+      const baseJson = custom ? custom() : JSON.stringify(FAKE_GOOD_RESPONSES[evalCase.id]);
+      const rawText = !custom && options.wrapInJsonFence ? `\`\`\`json\n${baseJson}\n\`\`\`` : baseJson;
       const inputTokens = Math.max(100, Math.ceil(Buffer.byteLength(userText, "utf8") / 3));
       const outputTokens = Math.max(40, Math.ceil(Buffer.byteLength(rawText, "utf8") / 3));
 
       return {
         rawText,
-        stopReason: "end_turn",
+        stopReason: options.wrapInJsonFence ? "end_turn" : "tool_use",
         units: Object.freeze({
           input_token: inputTokens,
           output_token: outputTokens,

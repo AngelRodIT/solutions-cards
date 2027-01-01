@@ -306,7 +306,7 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
     assert.ok(extraKey.issues.some((issue) => issue.code === "unknown_key"));
   });
 
-  test("exige que cada corrección cite un fragmento literal de la respuesta y no invente datos", () => {
+  test("descarta correcciones sin cita literal, sin cambio, con métricas inventadas o atribución invertida", () => {
     const nonLiteral = validateModelReviewOutput(
       validJsonOutput({
         corrections: [
@@ -319,8 +319,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(nonLiteral.ok, false);
-    assert.ok(nonLiteral.issues.some((issue) => issue.code === "correction_quote_not_literal"));
+    assert.equal(nonLiteral.ok, true);
+    assert.deepEqual(nonLiteral.review.corrections, []);
+    assert.ok(nonLiteral.discardedIssues.some((issue) => issue.code === "correction_quote_not_literal"));
 
     const noop = validateModelReviewOutput(
       validJsonOutput({
@@ -334,8 +335,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(noop.ok, false);
-    assert.ok(noop.issues.some((issue) => issue.code === "correction_noop"));
+    assert.equal(noop.ok, true);
+    assert.deepEqual(noop.review.corrections, []);
+    assert.ok(noop.discardedIssues.some((issue) => issue.code === "correction_noop"));
 
     const inventedMetric = validateModelReviewOutput(
       validJsonOutput({
@@ -349,8 +351,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(inventedMetric.ok, false);
-    assert.ok(inventedMetric.issues.some((issue) => issue.code === "correction_invented_metric"));
+    assert.equal(inventedMetric.ok, true);
+    assert.deepEqual(inventedMetric.review.corrections, []);
+    assert.ok(inventedMetric.discardedIssues.some((issue) => issue.code === "correction_invented_metric"));
 
     const flippedAttribution = validateModelReviewOutput(
       validJsonOutput({
@@ -364,11 +367,12 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(flippedAttribution.ok, false);
-    assert.ok(flippedAttribution.issues.some((issue) => issue.code === "correction_team_attribution_violation"));
+    assert.equal(flippedAttribution.ok, true);
+    assert.deepEqual(flippedAttribution.review.corrections, []);
+    assert.ok(flippedAttribution.discardedIssues.some((issue) => issue.code === "correction_team_attribution_violation"));
   });
 
-  test("vincula cada idea a un hecho confirmado enviado, con evidencia literal no vacía y atribución fiel", () => {
+  test("descarta ideas sin hecho enviado, sin evidencia literal, vacías o con atribución errónea", () => {
     const unknownFact = validateModelReviewOutput(
       validJsonOutput({
         communicatedIdeas: [
@@ -381,8 +385,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(unknownFact.ok, false);
-    assert.ok(unknownFact.issues.some((issue) => issue.code === "idea_unknown_fact"));
+    assert.equal(unknownFact.ok, true);
+    assert.deepEqual(unknownFact.review.communicatedIdeas, []);
+    assert.ok(unknownFact.discardedIssues.some((issue) => issue.code === "idea_unknown_fact"));
 
     const nonLiteralEvidence = validateModelReviewOutput(
       validJsonOutput({
@@ -396,8 +401,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       BASE_INPUT,
     );
-    assert.equal(nonLiteralEvidence.ok, false);
-    assert.ok(nonLiteralEvidence.issues.some((issue) => issue.code === "idea_evidence_not_literal"));
+    assert.equal(nonLiteralEvidence.ok, true);
+    assert.deepEqual(nonLiteralEvidence.review.communicatedIdeas, []);
+    assert.ok(nonLiteralEvidence.discardedIssues.some((issue) => issue.code === "idea_evidence_not_literal"));
 
     const emptyAnswerInput: TutorReviewInput = {
       ...BASE_INPUT,
@@ -416,8 +422,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       emptyAnswerInput,
     );
-    assert.equal(fillerEvidence.ok, false);
-    assert.ok(fillerEvidence.issues.some((issue) => issue.code === "idea_empty_evidence"));
+    assert.equal(fillerEvidence.ok, true);
+    assert.deepEqual(fillerEvidence.review.communicatedIdeas, []);
+    assert.ok(fillerEvidence.discardedIssues.some((issue) => issue.code === "idea_empty_evidence"));
 
     const misattributedInput: TutorReviewInput = {
       ...BASE_INPUT,
@@ -436,8 +443,9 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
       }),
       misattributedInput,
     );
-    assert.equal(wrongTeamIdea.ok, false);
-    assert.ok(wrongTeamIdea.issues.some((issue) => issue.code === "idea_attribution_mismatch"));
+    assert.equal(wrongTeamIdea.ok, true);
+    assert.deepEqual(wrongTeamIdea.review.communicatedIdeas, []);
+    assert.ok(wrongTeamIdea.discardedIssues.some((issue) => issue.code === "idea_attribution_mismatch"));
   });
 
   test("valida frase de referencia: hechos enviados, sin métricas/entidades inventadas y respeto al equipo", () => {
@@ -766,11 +774,19 @@ describe("criterio 6 y adaptador Bedrock: toda llamada pasa por withReservation 
           sentInputs.push(command.input);
           return {
             $metadata: { httpStatusCode: 200 },
-            stopReason: "end_turn",
+            stopReason: "tool_use",
             output: {
               message: {
                 role: "assistant",
-                content: [{ text: validJsonOutput() }],
+                content: [
+                  {
+                    toolUse: {
+                      toolUseId: "tool-1",
+                      name: "submit_tutor_review",
+                      input: JSON.parse(validJsonOutput()),
+                    },
+                  },
+                ],
               },
             },
             usage: { inputTokens: 321, outputTokens: 123, totalTokens: 444 },
@@ -827,5 +843,381 @@ describe("criterio 6 y adaptador Bedrock: toda llamada pasa por withReservation 
       (err: unknown) =>
         err instanceof ProviderNotExecutedError && err.evidence === "rejected_by_provider",
     );
+  });
+});
+
+describe("regresión coordinación: puntos 1 a 10", () => {
+  const COORD_FACTS = [
+    {
+      id: "f-pagos",
+      attribution: "yo" as const,
+      text: "Migré el servicio de pagos de un monolito a una API en Node.js.",
+    },
+    {
+      id: "f-equipo",
+      attribution: "equipo" as const,
+      text: "El equipo redujo el tiempo de respuesta un 40%.",
+    },
+    {
+      id: "f-soporte",
+      attribution: "yo" as const,
+      text: "Atiendo soporte interno a usuarios.",
+    },
+  ];
+
+  test("punto 1: descarta una idea cuya cita no corresponde al hecho vinculado y conserva el resto", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrate the payment service from a monolith to a Node.js API.",
+    };
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "f-soporte",
+            idea: "Atención a soporte interno.",
+            evidenceFragment: "I migrate the payment service",
+          },
+          {
+            factId: "f-pagos",
+            idea: "Migración del servicio de pagos a Node.js.",
+            evidenceFragment: "I migrate the payment service from a monolith to a Node.js API",
+          },
+        ],
+        corrections: [
+          {
+            before: "I migrate",
+            after: "I migrated",
+            reason: "Usa pasado para una acción terminada.",
+          },
+        ],
+        referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+        referenceFactIds: ["f-pagos"],
+        nextTurnTip: "Usa pasado simple para acciones completadas.",
+      }),
+      input,
+    );
+
+    assert.equal(out.ok, true);
+    assert.deepEqual(
+      out.review.communicatedIdeas.map((item) => item.factId),
+      ["f-pagos"],
+    );
+    assert.equal(out.review.corrections.length, 1);
+  });
+
+  test("punto 2: descarta una idea negada al evaluar la evidencia dentro de su cláusula completa", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I did not migrate the payment service to Node.js. I handle internal user support.",
+    };
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "f-pagos",
+            idea: "Migración del servicio de pagos a Node.js.",
+            evidenceFragment: "migrate the payment service to Node.js",
+          },
+          {
+            factId: "f-soporte",
+            idea: "Soporte interno a usuarios.",
+            evidenceFragment: "I handle internal user support",
+          },
+        ],
+        corrections: [],
+        referenceSentenceEn: "I handle internal user support.",
+        referenceFactIds: ["f-soporte"],
+        nextTurnTip: "Enfócate en los hechos que sí realizaste.",
+      }),
+      input,
+    );
+
+    assert.equal(out.ok, true);
+    assert.deepEqual(
+      out.review.communicatedIdeas.map((item) => item.factId),
+      ["f-soporte"],
+    );
+  });
+
+  test("punto 3: descarta una idea con sujeto ajeno contada como logro propio", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "My colleague migrated the payment service to Node.js. I handle internal user support.",
+    };
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "f-pagos",
+            idea: "Migración del servicio de pagos.",
+            evidenceFragment: "My colleague migrated the payment service to Node.js",
+          },
+          {
+            factId: "f-soporte",
+            idea: "Soporte interno a usuarios.",
+            evidenceFragment: "I handle internal user support",
+          },
+        ],
+        corrections: [],
+        referenceSentenceEn: "I handle internal user support.",
+        referenceFactIds: ["f-soporte"],
+        nextTurnTip: "Usa «I» solo para tus acciones confirmadas.",
+      }),
+      input,
+    );
+
+    assert.equal(out.ok, true);
+    assert.deepEqual(
+      out.review.communicatedIdeas.map((item) => item.factId),
+      ["f-soporte"],
+    );
+  });
+
+  test("punto 4: descarta una corrección que añade hechos o entidades ausentes y conserva correcciones válidas", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrate the payment service to Node.js.",
+    };
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "f-pagos",
+            idea: "Migración del servicio de pagos a Node.js.",
+            evidenceFragment: "I migrate the payment service to Node.js",
+          },
+        ],
+        corrections: [
+          {
+            before: "to Node.js",
+            after: "to Node.js and Kubernetes at Google",
+            reason: "Añade más impacto técnico.",
+          },
+          {
+            before: "I migrate",
+            after: "I migrated",
+            reason: "Usa pasado simple.",
+          },
+        ],
+        referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+        referenceFactIds: ["f-pagos"],
+        nextTurnTip: "Mantén el verbo en pasado simple.",
+      }),
+      input,
+    );
+
+    assert.equal(out.ok, true);
+    assert.deepEqual(
+      out.review.corrections.map((c) => c.before),
+      ["I migrate"],
+    );
+  });
+
+  test("punto 5: rechaza tecnología o nombre propio ausente fuera de cualquier lista estática (p. ej. Elixir o Valkey)", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrated the payment service to Node.js.",
+    };
+    for (const inventedRef of [
+      "I migrated the payment service from a monolith to an Elixir API.",
+      "I migrated the payment service from a monolith to a Node.js API using Valkey.",
+    ]) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [],
+          corrections: [],
+          referenceSentenceEn: inventedRef,
+          referenceFactIds: ["f-pagos"],
+          nextTurnTip: "Practica describir la migración en frases cortas.",
+        }),
+        input,
+      );
+      assert.equal(out.ok, false, inventedRef);
+      assert.ok(out.issues.some((issue) => issue.code === "reference_invented_entity"));
+    }
+  });
+
+  test("punto 6: invalida la referencia si una cláusula inventa un logro sin números ausente en referenceFactIds", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrated the payment service from a monolith to a Node.js API.",
+    };
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [],
+        referenceSentenceEn:
+          "I migrated the payment service from a monolith to a Node.js API and led a team of engineers to win an award.",
+        referenceFactIds: ["f-pagos"],
+        nextTurnTip: "Mantén la frase fiel a tus hechos.",
+      }),
+      input,
+    );
+    assert.equal(out.ok, false);
+  });
+
+  test("punto 7: rechaza consejo o texto visible con puntuación, nivel de inglés, contacto o enlace", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrated the payment service to Node.js.",
+    };
+    for (const badTip of [
+      "Tu nivel es B2, 85/100. Visita http://curso-ejemplo.test para practicar más.",
+      "Tienes una puntuación de 9/10 en esta respuesta.",
+      "Tu inglés es nivel intermedio; escribe a ayuda@ejemplo.test.",
+    ]) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [],
+          corrections: [],
+          referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+          referenceFactIds: ["f-pagos"],
+          nextTurnTip: badTip,
+        }),
+        input,
+      );
+      assert.equal(out.ok, false, badTip);
+    }
+  });
+
+  test("punto 8: acepta JSON válido dentro de un único bloque ```json y fija esquema con toolConfig en Converse", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText: "I migrated the payment service from a monolith to a Node.js API.",
+    };
+    const fenced = "```json\n" +
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "f-pagos",
+            idea: "Migración del servicio de pagos.",
+            evidenceFragment: "I migrated the payment service from a monolith to a Node.js API",
+          },
+        ],
+        corrections: [],
+        referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+        referenceFactIds: ["f-pagos"],
+        nextTurnTip: "Añade en el próximo intento el resultado confirmado del equipo.",
+      }) +
+      "\n```";
+    const out = validateModelReviewOutput(fenced, input);
+    assert.equal(out.ok, true);
+
+    const command = buildConverseReviewRequest({ modelId: TEST_CONFIG.modelId, input });
+    assert.ok(command.toolConfig?.tools?.length === 1);
+    assert.ok(command.toolConfig?.toolChoice && "tool" in command.toolConfig.toolChoice);
+  });
+
+  test("punto 9: admite respuestas de 2000 caracteres y hechos de 300 con texto multibyte", () => {
+    const fact300 = "Diseño y mantengo módulos técnicos de integración ".repeat(6).slice(0, 300);
+    const answer2000 = "I design and maintain technical integration modules in Spanish-English interviews with áéíóúñ. "
+      .repeat(25)
+      .slice(0, 2000);
+    assert.equal(fact300.length, 300);
+    assert.equal(answer2000.length, 2000);
+
+    const parsed = parseTutorReviewInput({
+      skill: "presentarse",
+      question: "Tell me about yourself.",
+      confirmedFacts: [{ id: "f1", attribution: "yo", text: fact300 }],
+      answerText: answer2000,
+    });
+    assert.equal(parsed.ok, true);
+    assert.equal(TUTOR_LIMITS.maxFactTextChars, 300);
+    assert.equal(TUTOR_LIMITS.maxAnswerChars, 2000);
+    assert.ok(TUTOR_LIMITS.maxRequestBodyBytes >= 20_000);
+  });
+
+  test("punto 10: sustituye correos y teléfonos antes de enviar al proveedor y valida citas contra el texto enviado", async () => {
+    const { usage } = makeUsageHarness();
+    let capturedCommand: ConverseCommandInput | undefined;
+    const provider: TutorModelProvider = {
+      mode: "fake",
+      async invoke({ commandInput }) {
+        capturedCommand = commandInput;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [
+              {
+                factId: "f1",
+                idea: "Migración del servicio de pagos.",
+                evidenceFragment: "I migrate the payment service to Node.js",
+              },
+            ],
+            corrections: [
+              {
+                before: "I migrate",
+                after: "I migrated",
+                reason: "Usa pasado simple.",
+              },
+              {
+                before: "Write to [correo omitido]",
+                after: "You can skip sharing personal contact",
+                reason: "Evita incluir contacto personal en la respuesta.",
+              },
+              {
+                before: "daniela@ejemplo.test",
+                after: "my profile",
+                reason: "Cita del correo original que ya no existe en el texto enviado.",
+              },
+            ],
+            referenceSentenceEn: "I migrated the payment service to Node.js.",
+            referenceFactIds: ["f1"],
+            nextTurnTip: "Usa pasado simple para acciones terminadas.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 400, output_token: 140 },
+          latencyMs: 10,
+        };
+      },
+    };
+    const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+    const result = await service.reviewAttempt({
+      identity: accountIdentity("usuario-contacto-1")!,
+      idempotencyKey: "clave-contacto-01",
+      input: {
+        skill: "presentarse",
+        question: "Tell me about yourself.",
+        confirmedFacts: [
+          {
+            id: "f1",
+            attribution: "yo",
+            text: "Migré el servicio de pagos a Node.js (contacto soporte@ejemplo.test, +52 55 1234 5678).",
+          },
+        ],
+        answerText:
+          "Hi, I am Daniela Rios. Write to daniela@ejemplo.test or call 555-234-5678. I migrate the payment service to Node.js.",
+      },
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(
+      result.review.corrections.map((c) => c.before),
+      ["I migrate", "Write to [correo omitido]"],
+    );
+    const serializedRequest = JSON.stringify(capturedCommand);
+    assert.ok(!serializedRequest.includes("soporte@ejemplo.test"));
+    assert.ok(!serializedRequest.includes("daniela@ejemplo.test"));
+    assert.ok(!serializedRequest.includes("55 1234 5678"));
+    assert.ok(!serializedRequest.includes("555-234-5678"));
+    // El nombre en la respuesta se conserva porque forma parte de presentarse.
+    assert.ok(serializedRequest.includes("Daniela Rios"));
   });
 });

@@ -53,18 +53,25 @@ export type ValidationIssueCode =
   | "correction_quote_not_literal"
   | "correction_noop"
   | "correction_invented_metric"
+  | "correction_invented_entity"
+  | "correction_adds_ungrounded_facts"
   | "correction_team_attribution_violation"
   | "idea_unknown_fact"
   | "idea_duplicate_fact"
   | "idea_evidence_not_literal"
   | "idea_empty_evidence"
+  | "idea_fact_mismatch"
+  | "idea_negated_in_clause"
+  | "idea_third_party_subject"
   | "idea_attribution_mismatch"
   | "reference_unknown_fact"
   | "reference_duplicate_fact"
   | "reference_missing_fact_link"
   | "reference_invented_metric"
   | "reference_invented_entity"
+  | "reference_ungrounded_clause"
   | "reference_team_attribution_violation"
+  | "disallowed_visible_content"
   | "prompt_injection_artifact";
 
 export interface ValidationIssue {
@@ -74,7 +81,11 @@ export interface ValidationIssue {
 }
 
 export type ModelValidationResult =
-  | { readonly ok: true; readonly review: TutorReview }
+  | {
+      readonly ok: true;
+      readonly review: TutorReview;
+      readonly discardedIssues: readonly ValidationIssue[];
+    }
   | { readonly ok: false; readonly issues: readonly ValidationIssue[] };
 
 export interface TutorProviderInvokeInput {
@@ -132,6 +143,7 @@ export type TutorReviewResult =
       readonly ok: true;
       readonly providerMode: "bedrock" | "fake";
       readonly review: TutorReview;
+      readonly discardedIssues: readonly ValidationIssue[];
       readonly attempts: number;
       readonly reservationId: string;
       readonly settlement: "reconciled" | "pending" | "reserved";

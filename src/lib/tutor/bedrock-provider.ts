@@ -5,6 +5,7 @@ import {
   type ConverseCommandOutput,
 } from "@aws-sdk/client-bedrock-runtime";
 import { ProviderNotExecutedError } from "../usage/service.ts";
+import { TUTOR_REVIEW_TOOL_NAME } from "./prompt.ts";
 import type { TutorModelProvider, TutorProviderInvokeInput, TutorProviderInvokeOutput } from "./types.ts";
 
 const REJECTED_BEFORE_EXECUTION_NAMES = new Set([
@@ -41,8 +42,23 @@ function isRejectedBeforeExecution(error: unknown): boolean {
   );
 }
 
-function extractConverseText(output: ConverseCommandOutput): string {
+/**
+ * Extrae el payload estructurado de `toolUse` (`submit_tutor_review`) cuando el modelo
+ * responde por uso de herramienta, o concatena los bloques de texto como respaldo.
+ * El resultado siempre se valida después como dato no fiable.
+ */
+function extractConversePayload(output: ConverseCommandOutput): string {
   const blocks = output.output?.message?.content ?? [];
+  for (const block of blocks) {
+    if (
+      "toolUse" in block &&
+      block.toolUse &&
+      block.toolUse.name === TUTOR_REVIEW_TOOL_NAME &&
+      block.toolUse.input !== undefined
+    ) {
+      return JSON.stringify(block.toolUse.input);
+    }
+  }
   return blocks
     .map((block) => ("text" in block && typeof block.text === "string" ? block.text : ""))
     .join("");
@@ -115,7 +131,7 @@ export function createBedrockTutorProvider(
       ) {
         // Sin métricas válidas del proveedor, `usage` dejará la reserva pendiente.
         return {
-          rawText: extractConverseText(response),
+          rawText: extractConversePayload(response),
           stopReason: response.stopReason,
           units: Object.freeze({}),
           latencyMs,
@@ -123,7 +139,7 @@ export function createBedrockTutorProvider(
       }
 
       return {
-        rawText: extractConverseText(response),
+        rawText: extractConversePayload(response),
         stopReason: response.stopReason,
         units: Object.freeze({
           input_token: inputTokens,
