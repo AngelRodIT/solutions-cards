@@ -17,14 +17,14 @@ export default function HomePage() {
             <em>en tus palabras.</em>
           </RouteHeading>
           <p className="lead">
-            Ensaya en inglés lo que ya hiciste. Empieza con una frase basada en
-            hechos confirmados y quita las pistas hasta poder responder por tu
-            cuenta.
+            Ensaya en inglés lo que ya hiciste. Sube tu CV en PDF o responde en
+            español, confirma tus hechos y quita las pistas hasta poder
+            responder por tu cuenta.
           </p>
           <HomePrimaryActions />
           <p className="small" style={{ marginTop: "12px" }}>
-            Sin correo ni contraseña. Incluye el caso ficticio de Daniela Ríos
-            para probar por texto.
+            Sin correo ni contraseña. El CV se lee en tu navegador y el ejemplo
+            es de una persona ficticia.
           </p>
         </section>
 

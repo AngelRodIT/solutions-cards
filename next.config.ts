@@ -11,6 +11,12 @@ const nextConfig = {
   experimental: {
     agentUpgrade: false,
   },
+  outputFileTracingIncludes: {
+    "/api/pdf-worker": [
+      "./node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
+      "./node_modules/pdfjs-dist/package.json",
+    ],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

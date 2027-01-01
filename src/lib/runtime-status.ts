@@ -26,7 +26,7 @@ export interface VoiceProviderStatus {
 export interface RuntimeCapabilities {
   readonly webBase: "available";
   readonly guestTextFlow: "available";
-  readonly pdfCvImport: "pending";
+  readonly pdfCvImport: "available";
   readonly rlsPersistenceAndUsage: "pending";
   readonly bedrockTextTutor: "pending";
   readonly voicePronunciation: "standby";
@@ -34,7 +34,7 @@ export interface RuntimeCapabilities {
 
 export interface RuntimeStatus {
   readonly status: "ok";
-  readonly phase: "p1-guest-text";
+  readonly phase: "p2-cv-pdf";
   readonly cloudKeysRequired: false;
   readonly capabilities: RuntimeCapabilities;
   readonly providers: {
@@ -101,12 +101,12 @@ export function getRuntimeStatus(
 
   return {
     status: "ok",
-    phase: "p1-guest-text",
+    phase: "p2-cv-pdf",
     cloudKeysRequired: false,
     capabilities: {
       webBase: "available",
       guestTextFlow: "available",
-      pdfCvImport: "pending",
+      pdfCvImport: "available",
       rlsPersistenceAndUsage: "pending",
       bedrockTextTutor: "pending",
       voicePronunciation: "standby",

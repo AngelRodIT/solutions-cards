@@ -7,6 +7,10 @@ import { DeleteDataControl } from "./delete-data-control";
 import { useGuestPractice } from "./guest-store";
 import { BrandLogo, UserIcon } from "./icons";
 
+function isObjectivePath(pathname: string): boolean {
+  return pathname === "/objetivo" || pathname === "/sin-cv";
+}
+
 function isPracticePath(pathname: string): boolean {
   return (
     pathname === "/habilidad" ||
@@ -44,6 +48,12 @@ export function SiteHeader() {
       </Link>
 
       <nav className="site-nav" aria-label="Principal">
+        <Link
+          href="/objetivo"
+          aria-current={isObjectivePath(pathname) ? "page" : undefined}
+        >
+          CV y puesto
+        </Link>
         <Link
           href="/hechos"
           aria-current={pathname === "/hechos" ? "page" : undefined}
@@ -88,12 +98,18 @@ export function StorageUnavailableBanner() {
 }
 
 export function SiteFooter() {
+  const { hydrated, state } = useGuestPractice();
+  const preparationLabel =
+    hydrated && state.caseId === "daniela-rios"
+      ? "Caso ficticio de Daniela Ríos"
+      : "Preparación local en tu navegador";
+
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
         <p>
-          Recorrido de invitado por texto · Caso ficticio de Daniela Ríos ·
-          Revisión de ejemplo, sin evaluación automática · Voz pendiente.
+          Recorrido de invitado por texto · {preparationLabel} · Revisión de
+          ejemplo, sin evaluación automática · Voz pendiente.
         </p>
         <div className="footer-links">
           <Link href="/estado">Estado técnico</Link>

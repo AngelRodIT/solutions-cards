@@ -159,17 +159,26 @@ export function ProgressFlow() {
             <>
               <h2>Empieza por aquí</h2>
               <p>
-                Confirma los hechos del caso ficticio de {state.personName} y
-                completa una práctica por escrito.
+                {state.caseId === "daniela-rios"
+                  ? `Confirma los hechos del caso ficticio de ${state.personName} y completa una práctica por escrito.`
+                  : "Sube tu CV en PDF o responde sin CV, confirma tus hechos y completa una práctica por escrito."}
               </p>
               <div className="actions actions-flush">
                 <Link
                   className="primary"
-                  href={canProceedFromFacts(state) ? "/habilidad" : "/hechos"}
+                  href={
+                    canProceedFromFacts(state)
+                      ? "/habilidad"
+                      : state.facts.length > 0
+                        ? "/hechos"
+                        : "/objetivo"
+                  }
                 >
                   {canProceedFromFacts(state)
                     ? "Elegir qué practicar"
-                    : "Revisar hechos"}{" "}
+                    : state.facts.length > 0
+                      ? "Revisar hechos"
+                      : "Subir CV o puesto"}{" "}
                   <ArrowIcon />
                 </Link>
               </div>

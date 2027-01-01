@@ -5,7 +5,7 @@ import {
   GUEST_STORAGE_KEY,
   checkStorageAvailability,
   clearGuestState,
-  createInitialGuestState,
+  createEmptyGuestState,
   loadGuestState,
   saveGuestState,
   transitionGuestState,
@@ -26,7 +26,7 @@ export interface GuestStoreSnapshot {
 
 const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
   hydrated: false,
-  state: createInitialGuestState(),
+  state: createEmptyGuestState(),
   recoveryNotice: null,
   deletedNotice: false,
   storageUnavailable: false,
@@ -34,6 +34,7 @@ const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
 
 const listeners = new Set<() => void>();
 let clientSnapshot: GuestStoreSnapshot | null = null;
+let lastKnownRawStorage: string | null | undefined = undefined;
 let storageListenerAttached = false;
 
 function getBrowserStorage(): Storage | null {
@@ -47,20 +48,33 @@ function getBrowserStorage(): Storage | null {
   }
 }
 
+function readRawStorageKey(storage: Storage | null): string | null | undefined {
+  if (storage === null) {
+    return undefined;
+  }
+  try {
+    return storage.getItem(GUEST_STORAGE_KEY);
+  } catch {
+    return undefined;
+  }
+}
+
 function readFreshClientSnapshot(deletedNotice = false): GuestStoreSnapshot {
   const storage = getBrowserStorage();
   const available = checkStorageAvailability(storage);
 
   if (!available) {
+    lastKnownRawStorage = undefined;
     return {
       hydrated: true,
-      state: createInitialGuestState(),
+      state: createEmptyGuestState(),
       recoveryNotice: null,
       deletedNotice: false,
       storageUnavailable: true,
     };
   }
 
+  lastKnownRawStorage = readRawStorageKey(storage);
   const loaded = loadGuestState(storage);
 
   if (loaded.status === "corrupt" || loaded.status === "incompatible_version") {
@@ -82,11 +96,29 @@ function readFreshClientSnapshot(deletedNotice = false): GuestStoreSnapshot {
   };
 }
 
+function syncSnapshotWithStorageIfExternalChange(): GuestStoreSnapshot {
+  const storage = getBrowserStorage();
+  if (clientSnapshot === null) {
+    clientSnapshot = readFreshClientSnapshot(false);
+    return clientSnapshot;
+  }
+  const currentRaw = readRawStorageKey(storage);
+  if (currentRaw !== undefined && currentRaw !== lastKnownRawStorage) {
+    clientSnapshot = readFreshClientSnapshot(false);
+    emitChange();
+  }
+  return clientSnapshot;
+}
+
 function ensureClientSnapshot(): GuestStoreSnapshot {
   if (clientSnapshot === null) {
     clientSnapshot = readFreshClientSnapshot(false);
   }
   return clientSnapshot;
+}
+
+export function getLatestGuestState(): GuestPracticeState {
+  return syncSnapshotWithStorageIfExternalChange().state;
 }
 
 function emitChange(): void {
@@ -132,12 +164,13 @@ function getServerSnapshot(): GuestStoreSnapshot {
 }
 
 export function dispatchGuestAction(action: GuestAction): TransitionResult {
-  const current = ensureClientSnapshot();
+  const current = syncSnapshotWithStorageIfExternalChange();
   const result = transitionGuestState(current.state, action);
   const storage = getBrowserStorage();
 
   if (action.type === "CLEAR_ALL_DATA") {
     const cleared = clearGuestState(storage);
+    lastKnownRawStorage = cleared ? null : readRawStorageKey(storage);
     clientSnapshot = {
       hydrated: true,
       state: result.state,
@@ -154,6 +187,9 @@ export function dispatchGuestAction(action: GuestAction): TransitionResult {
       return result;
     }
     const saved = saveGuestState(storage, result.state);
+    if (saved) {
+      lastKnownRawStorage = readRawStorageKey(storage);
+    }
     clientSnapshot = {
       hydrated: true,
       state: result.state,

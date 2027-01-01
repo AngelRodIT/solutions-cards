@@ -186,9 +186,9 @@ export function PracticeFlow() {
             {isUnavailableHint && (
               <div className="stack" style={{ gap: "12px" }}>
                 <p>
-                  El tutor de ejemplo no traduce hechos editados, así que aún no
-                  puede redactar una frase ni pistas en inglés para los hechos
-                  seleccionados.
+                  El tutor de ejemplo no redacta frases ni pistas en inglés para
+                  hechos propios o editados. Puedes responder sin pistas con tus
+                  propias palabras.
                 </p>
                 <div className="row" style={{ justifyContent: "center" }}>
                   <Link className="secondary" href="/hechos">
@@ -210,11 +210,11 @@ export function PracticeFlow() {
             <div className="note" role="note">
               <strong>
                 {hasEnglishSentence
-                  ? "Hecho editado fuera de las pistas de ejemplo"
-                  : "Hechos editados sin frase de ejemplo"}
+                  ? "Hecho fuera de las pistas de ejemplo"
+                  : "Tutor de ejemplo sin frases en inglés para estos hechos"}
               </strong>
               <p className="small">
-                El tutor simulado aún no redacta frases en inglés para:{" "}
+                El tutor de ejemplo aún no redacta frases en inglés para:{" "}
                 {untranslatedFacts.map((fact) => `«${fact}»`).join(", ")}.
                 {hasEnglishSentence
                   ? " Puedes incluirlo con tus propias palabras en tu respuesta."

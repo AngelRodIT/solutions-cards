@@ -75,7 +75,12 @@ export function SkillsFlow() {
   return (
     <div className="layout">
       <section className="intro">
-        <div className="kicker">{state.targetRole}</div>
+        <div className="kicker">
+          {state.targetRole ||
+            (state.caseId === "daniela-rios"
+              ? "Caso de ejemplo"
+              : "Tu preparación")}
+        </div>
         <RouteHeading>
           ¿Qué quieres <em>contar?</em>
         </RouteHeading>
@@ -85,6 +90,12 @@ export function SkillsFlow() {
         </p>
 
         <div className="side">
+          {state.vacancyText.trim().length > state.targetRole.length && (
+            <details>
+              <summary>Ver vacante completa</summary>
+              <div className="note pre small">{state.vacancyText}</div>
+            </details>
+          )}
           <div className="note yellow side-block">
             <strong>La voz aún no está disponible</strong>
             <p className="small">

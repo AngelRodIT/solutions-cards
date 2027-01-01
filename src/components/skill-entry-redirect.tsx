@@ -43,6 +43,11 @@ export function SkillEntryRedirect({
       }
     }
 
+    if (state.facts.length === 0) {
+      router.replace("/objetivo");
+      return;
+    }
+
     dispatch({ type: "START_GUEST_CASE", preferredSkill: slug });
     router.replace("/hechos");
   }, [hydrated, state, slug, dispatch, router]);
