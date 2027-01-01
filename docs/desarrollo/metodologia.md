@@ -62,7 +62,8 @@ Por decisión del autor del 1 de enero de 2027, las autorizaciones del loop pasa
 - **Rondas agotadas:** Coordinación lanza sin preguntar una corrección final con una revisión centrada en ella. Si después solo queda un caso raro de texto, lo anota en un issue e integra.
 - **No se integra** si falla algo ya corregido, se pierden o mezclan datos, escapa un correo o un teléfono escrito de forma normal, o hay riesgo de gasto o de exponer secretos. Coordinación repite la corrección y la revisión una vez más. Si el fallo persiste, deja el PR abierto, lo anota y sigue con lo que no dependa de él.
 - **Decisiones de producto o técnicas** que no estén en la lista siguiente: Coordinación toma la opción recomendada, la anota en el issue o el PR como provisional y continúa.
-- **Siguen esperando al autor:** gasto real e inicio de sesión o recursos en la nube, despliegue o publicación, Azure, licencia, cambiar el alcance del MVP, cambiar la protección de ramas, borrar recursos y cualquier otra acción irreversible. El loop los anota y sigue con el resto.
+- **Siguen esperando al autor:** cualquier gasto fuera de las suscripciones de agentes ya autenticadas, iniciar sesión o usar cuentas nuevas, crear o usar recursos en la nube, despliegue o publicación, cualquier cambio en Azure o su standby, licencia, cambiar el alcance del MVP, cambiar la protección de ramas, borrar recursos y cualquier otra acción irreversible. El loop los anota y sigue con el resto.
+- **Notas públicas:** lo que se anota en issues y PR describe el fallo con datos ficticios, sin secretos, datos personales ni registros de sesiones.
 - **Al terminar**, cuando no quede trabajo sin estas dependencias, Coordinación entrega al autor la lista de lo integrado, las decisiones provisionales, la deuda y lo que espera.
 
 ### Cuándo para y pregunta
