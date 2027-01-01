@@ -12,9 +12,9 @@ El MVP confirmado incluye carga de CV en PDF con texto seleccionable y práctica
 
 El recorrido evaluable final funcionará sin registro mediante una sesión de invitado con límites de consumo, y el registro será opcional para conservar el historial.
 
-## Estado actual (P0)
+## Estado actual (P1)
 
-Base ejecutable inicial implementada (Next.js 16, TypeScript, Node 24 y AWS Amplify Gen 3 local con Docker). Esta entrega **no es el MVP completo**: todavía están pendientes el recorrido de invitado por texto (P1), la carga de CV en PDF (P2), las tablas con RLS y control de consumo (P3), el tutor en Bedrock (P4) y el flujo de repaso (P5). La voz con Azure Speech permanece no configurada en esta base y no se simulan métricas acústicas.
+Recorrido de invitado por texto implementado sobre la base Next.js 16, TypeScript, Node 24 y AWS Amplify Gen 3 local: acceso «Probar sin cuenta» con el caso ficticio de Daniela Ríos, confirmación y edición de hechos (con decisión explícita para el hecho ambiguo), las dos habilidades de v1 (presentarse y explicar un proyecto), tres apoyos con registro de la mayor ayuda vista, tutor simulado identificado («Revisión de ejemplo, sin evaluación automática»), persistencia versionada en navegador con borrado confirmado en la página y próximo repaso para el día siguiente. Esta entrega **no es el MVP completo**: siguen pendientes la carga de CV en PDF (P2), las tablas con RLS y control de consumo (P3), el tutor en Bedrock (P4) y el calendario completo de repasos (P5). La voz con Azure Speech permanece en standby y no se muestran indicadores ni progreso oral.
 
 ## Arranque y comprobaciones locales
 
