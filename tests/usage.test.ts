@@ -258,8 +258,6 @@ describe("withReservation", () => {
 });
 
 describe("respuesta tardía", () => {
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
-
   function deferred<T>() {
     let resolve!: (value: T) => void;
     let reject!: (cause: unknown) => void;
@@ -279,10 +277,11 @@ describe("respuesta tardía", () => {
       return answer.promise;
     });
     assert.equal(result.status, "unknown");
+    assert.ok(result.lateSettlement);
     assert.deepEqual(calls, ["reserve", "pending"]);
 
     answer.resolve({ value: "tarde", units: { input_token: 900, output_token: 900 } });
-    await flush();
+    assert.equal(await result.lateSettlement, "reconciled");
     assert.deepEqual(calls, ["reserve", "pending", "reconciled"]);
     assert.deepEqual(transitions[1], { to: "reconciled", actualUnits: { input_token: 900, output_token: 900 } });
     assert.equal(executions, 1);
@@ -294,10 +293,51 @@ describe("respuesta tardía", () => {
       const answer = deferred<never>();
       const result = await usage.withReservation(request({ timeoutMs: 10 }), () => answer.promise);
       assert.equal(result.status, "unknown");
+      assert.ok(result.lateSettlement);
       answer.reject(cause);
-      await flush();
+      assert.equal(await result.lateSettlement, "pending");
       assert.deepEqual(calls, ["reserve", "pending"]);
     }
+  });
+
+  test("si la transición a pendiente está bloqueada, la conciliación tardía espera antes de conciliar", async () => {
+    const pendingGate = deferred<void>();
+    const pendingStarted = deferred<void>();
+    const calls: string[] = [];
+    const transitions: Transition[] = [];
+    const { usage } = setup({
+      async transition(_id, transition) {
+        calls.push(`${transition.to}:start`);
+        if (transition.to === "pending") {
+          pendingStarted.resolve();
+          await pendingGate.promise;
+        }
+        transitions.push(transition);
+        calls.push(`${transition.to}:done`);
+        return { outcome: "ok", state: transition.to, actual_microusd: 40 };
+      },
+    });
+
+    const answer = deferred<{ value: string; units: Record<string, number> }>();
+    const running = usage.withReservation(request({ timeoutMs: 10 }), () => answer.promise);
+
+    await pendingStarted.promise;
+    // El proveedor responde tarde mientras la transición a pending sigue bloqueada.
+    answer.resolve({ value: "tarde", units: { input_token: 300, output_token: 120 } });
+    await Promise.resolve();
+    assert.deepEqual(calls, ["pending:start"]);
+
+    pendingGate.resolve();
+    const result = await running;
+    assert.equal(result.status, "unknown");
+    assert.equal(result.settlement, "pending");
+    assert.ok(result.lateSettlement);
+    assert.equal(await result.lateSettlement, "reconciled");
+    assert.deepEqual(calls, ["pending:start", "pending:done", "reconciled:start", "reconciled:done"]);
+    assert.deepEqual(transitions, [
+      { to: "pending" },
+      { to: "reconciled", actualUnits: { input_token: 300, output_token: 120 } },
+    ]);
   });
 });
 
