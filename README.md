@@ -49,6 +49,7 @@ También se puede arrancar solo la aplicación web sin claves cloud mediante `np
 - [Verificación de acceso para jueces](docs/verificacion-acceso-jueces.md).
 - [Plan de desarrollo y tareas con criterios de aceptación](docs/desarrollo/plan.md).
 - [Arquitectura, módulos y contratos](docs/desarrollo/arquitectura.md).
+- [Diseño de la interfaz: base elegida y alternativas](docs/diseno/README.md).
 - [Metodología multiagente en T3](docs/desarrollo/metodologia.md) y [manifiesto declarativo del equipo](equipo-t3/equipo.json).
 - [Plan y seguimiento en GitHub Issues](https://github.com/AngelRodIT/solutions-cards/issues/1).
 - [Contribución y checks en GitHub Actions](CONTRIBUTING.md).

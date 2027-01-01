@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions-cards</title>
+<style>
+:root{--ink:#272339;--muted:#605b68;--paper:#faf8f1;--red:#b83420;--line:#dedbd4;--sun:#ffe17a;--green:#18624e;--mint:#daf1e6;--rose:#ffe4d9;--ease-out:cubic-bezier(.23,1,.32,1)}
+*{box-sizing:border-box;min-width:0;scroll-margin-block:76px}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 Lato,Arial,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button,a,input,summary,textarea{font:inherit;color:inherit;accent-color:var(--green)}
+button,a,summary{cursor:pointer;font-weight:700;text-underline-offset:4px}
+button,a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;background:none;border:0;padding:0;text-decoration:none}
+button{max-width:100%}
+:focus-visible{outline:3px solid #2453ce;outline-offset:4px}
+h1:focus{outline:0}
+header,main{width:min(1100px,90%);margin:auto}
+header,nav,.row,.brand,.actions,.between{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
+header,.between{justify-content:space-between}
+header{min-height:88px;border-bottom:1px solid #ccc8c0;padding:12px 0}
+.brand{font-size:1.32rem;font-weight:900;letter-spacing:-.04em;gap:9px}
+nav{gap:26px;font-size:.95rem}
+nav a{color:var(--muted)}nav [aria-current]{box-shadow:inset 0 -3px var(--red);color:var(--ink)}
+svg{flex:none;vertical-align:middle}
+.guest,.small,small{color:var(--muted);font-size:.91rem}
+.guest{display:flex;gap:8px;align-items:center}
+main{padding:64px 0 115px}
+h1,h2,h3,p{margin:0}
+h1,h2{letter-spacing:-.045em;line-height:1.07;font-weight:900;text-wrap:balance}
+h1{font-size:clamp(2.5rem,4vw,3.6rem);margin:16px 0 20px}
+h2{font-size:1.6rem}h3{font-size:1.12rem}
+em,[lang=en],.serif{font-family:Georgia,'Times New Roman',serif;font-weight:400}
+em{color:var(--red)}
+.kicker{font:bold .76rem/1.5 'Courier New',monospace;letter-spacing:.11em;text-transform:uppercase;color:var(--red);display:flex;gap:9px;align-items:center}
+.kicker:before{content:'';width:22px;height:2px;background:currentColor;flex:none}
+.lead{font-size:1.13rem;color:var(--muted);max-width:44ch}
+.hero,.layout{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:6%}
+.hero h1{font-size:clamp(3rem,5.5vw,5rem);line-height:1.01}
+.hero .lead{max-width:39ch}
+.actions{margin-top:26px;gap:12px 20px}
+.primary,.secondary{padding:12px 21px;border-radius:10px;line-height:1.35;min-height:50px}
+.primary{background:var(--ink);color:white}
+.primary svg{color:var(--sun)}
+.secondary{border:1px solid #88818a;background:white}
+.link{color:var(--red);text-decoration:underline}
+@media(hover:hover) and (pointer:fine){a:hover,button:hover,summary:hover{color:var(--red)}.primary:hover{background:#413950;color:white}.secondary:hover{background:var(--paper)}}
+@media(prefers-reduced-motion:no-preference){body.pointer :is(.primary,.secondary){transition:transform 160ms var(--ease-out)}body.pointer :is(.primary,.secondary):active{transform:scale(.97)}}
+.art{position:relative;background:radial-gradient(#cdc6b8 1px,transparent 1.2px) 0 0/15px 15px;padding:52px 7% 48px}
+.card,.sheet{background:#fffefa;border:1px solid #d7d3cc;border-radius:20px;padding:32px;box-shadow:0 4px 0 #e9e5dc}
+.card{position:relative;border:2px solid var(--ink);box-shadow:5px 6px var(--ink);padding:28px;transform:rotate(-3deg);margin-right:8%}
+.card + .card{margin:-12px 0 0 12%;transform:rotate(4deg);background:var(--sun)}
+.card [lang=en]{font-size:clamp(1.45rem,2.4vw,2rem);line-height:1.32;margin-top:16px;letter-spacing:-.025em}
+.card .kicker{color:var(--ink)}
+.card .kicker:before{display:none}
+.card u{text-decoration:underline wavy var(--red) 2px;text-underline-offset:3px}
+.spark{position:absolute;top:2%;right:2%;width:18%;transform:rotate(10deg)}
+.skills{margin-top:50px;border-top:1px solid #ccc8c0;padding-top:26px;display:grid;grid-template-columns:1fr 1fr;gap:6%}
+.skill{justify-content:flex-start;gap:18px;text-align:left}
+.skill span{flex:1}.skill strong,.skill small{display:block}.skill strong{font-size:1.23rem}.skill small{font-weight:400;margin-top:4px}
+.layout{grid-template-columns: .83fr 1.5fr;align-items:start;gap:7%}
+.intro{padding-top:14px}
+.sketch{display:block;width:150px;margin-top:36px}
+.stack{display:grid;gap:19px}
+.rule{border-top:1px solid var(--line);padding-top:20px}
+.note{padding:17px 19px;background:#f3f0e9;border-radius:12px}
+.note .row{margin-top:12px;gap:8px}
+.note button:not(.primary){padding:8px 14px;border-radius:8px;border:1px solid #89818b;background:white}
+.note button[aria-pressed=true]{background:var(--ink);color:white}
+.note p,.item p{margin-top:5px}
+.yellow{background:#fff1bd}
+.good{color:var(--green);font-weight:700}
+.item{display:flex;align-items:flex-start;gap:13px;padding:16px 0;border-top:1px solid var(--line)}
+.item>div,.item>span{flex:1}
+.item svg{margin-top:3px}
+summary{padding:12px 0}
+.question{font-size:clamp(2.3rem,3.8vw,3.2rem);letter-spacing:-.04em;line-height:1.1}
+.tabs{display:flex;gap:4px;padding:4px;background:#efede7;border-radius:12px}
+.tabs button{flex:1;padding:6px;font-size:.94rem;border-radius:9px;line-height:1.25}
+.tabs [aria-pressed=true]{background:var(--ink);color:white}
+.prompt{background:#fff2be;padding:23px;border-radius:12px;font-size:1.65rem;line-height:1.35;min-height:157px;display:grid;align-content:center}
+.prompt.empty{background:var(--paper);border:1px dashed #908991;text-align:center;font:inherit}
+textarea{display:block;resize:vertical;width:100%;background:white;border:1px solid #88818a;border-radius:10px;padding:14px;margin-top:9px;line-height:1.4}
+textarea[lang=en],.phrase{font-size:1.35rem;line-height:1.4}
+textarea::placeholder{color:var(--muted)}
+del{color:#92351e;background:var(--rose)}ins{color:#144e3f;text-decoration:none;background:var(--mint)}
+del,ins{padding:1px 3px;border-radius:4px}
+.pick{cursor:pointer}
+input[type=checkbox]{width:21px;height:21px;flex:none;margin:4px 0 0}
+.pick span{display:block}
+.pick small{display:block;margin-top:4px}
+.pick strong{font-size:.87rem;color:var(--green)}
+.pick:last-child strong{color:var(--red)}
+.date{background:var(--sun);padding:7px 12px;border-radius:9px;font-weight:900}
+#tools{position:fixed;z-index:5;bottom:10px;left:50%;transform:translateX(-50%);background:#e7e7e7;border:1px solid #ccc;box-shadow:0 2px 8px #0001;border-radius:30px;display:flex;padding:3px;font:13px system-ui;color:#373737}
+#tools button{white-space:nowrap;padding:5px 13px;min-height:32px;border-radius:24px}
+#tools [aria-pressed=true]{background:white;box-shadow:0 1px 3px #0002}
+button:disabled{cursor:default;color:#595564;background:#eeece7;text-decoration:none}.primary:disabled svg{color:inherit}
+@media(max-width:850px){
+header{gap:3px 10px}nav{order:3;width:100%;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.hero,.layout,.skills{grid-template-columns:1fr;gap:26px}
+main{max-width:650px;padding-top:28px}.intro{padding-top:0}.sketch{display:none}
+h1{margin:11px 0 14px;font-size:2.35rem}.hero h1{font-size:clamp(2.65rem,11.8vw,3.7rem)}
+.lead{font-size:1.04rem}.art{padding:30px 5%}.card{padding:20px}.card+.card{margin-top:-6px}
+.skills{margin-top:30px}.sheet{padding:20px}.question{font-size:2.15rem}
+.prompt{font-size:1.36rem;min-height:150px;padding:16px}
+.tabs button{font-size:.875rem}.actions{margin-top:18px}
+}
+@media(max-width:480px){.brand{font-size:1.12rem}.guest,nav{font-size:.85rem}.guest svg{display:none}
+header,main{width:91%}.sheet{padding:16px;border-radius:15px}.stack{gap:16px}
+.actions>*{width:100%}.actions{gap:6px}.actions .link{min-height:40px}
+.item{gap:10px}.note{padding:14px}.card [lang=en]{font-size:1.32rem}.row{gap:10px}
+.skill{gap:12px}.skill svg:first-child{width:42px}
+}
+@media(max-width:480px){
+.art .card{transform:rotate(-1.5deg)}.art .card+.card{transform:rotate(1.5deg);margin-left:7%}
+.kicker{letter-spacing:.065em;text-wrap:balance}
+.between:has(>b):has(>span){gap:3px 10px}
+.sheet .actions .link:disabled{border-radius:10px}
+}
+@media(max-width:360px){.art .card{transform:none}.art .card+.card{transform:none}.phrase ins,.phrase del{display:inline-block;max-width:100%}}
+</style></head><body>
+<header></header><main></main><div id="tools" role="group" aria-label="Datos de prueba"></div>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const svg=(d,w=22,box='0 0 24 24',cls='')=>'<svg aria-hidden="true" class="'+cls+'" width="'+w+'" viewBox="'+box+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'
+const arrow=svg('<path d="M4 12h16m-7-7 7 7-7 7"/>'), tick=svg('<circle fill="#daf1e6" stroke="none" cx="12" cy="12" r="12"/><path stroke="#18624e" d="m6 12 4 4 8-8"/>')
+const logo=svg('<rect x="4" y="7" width="23" height="27" rx="5" transform="rotate(-12 4 7)" fill="#ff805d"/><path d="M14 9h18q5 0 5 5v14q0 5-5 5h-5l-7 6v-6h-6q-5 0-5-5V14q0-5 5-5Z" fill="#ffe17a"/><path d="M17 18h12m-12 7h7"/>',40,'0 0 41 41')
+const star=svg('<path fill="#ff805d" d="m42 1 7 25 22-15-11 25 23 6-24 7 14 23-25-14-6 25-7-25-23 14 13-23-24-7 25-7-14-23 23 14Z"/>',80,'0 0 85 85','spark')
+function art(n,cls='sketch'){
+let paths=[
+'<circle cx="32" cy="24" r="9"/><path d="M15 48q2-15 17-15t17 15"/>',
+'<path d="M13 23h38v24H13zm10 0v-7h18v7M13 32q19 7 38 0M32 32v7"/>',
+'<path fill="#fffefa" d="M16 11h23l9 9v33H16zM39 11v10h9M23 29h17m-17 7h17m-17 7h10"/>',
+'<path fill="#fffefa" d="M10 15h44v29H33L21 54V44H10z"/><path d="m22 30 7 7 13-14"/>',
+'<path fill="#fffefa" d="M11 14h42v35H11zM11 24h42M21 9v10M43 9v10"/><path d="m22 35 6 6 12-12"/>',
+'<path fill="#fffefa" d="M8 12h33v24H25L15 44v-8H8z"/><path fill="#ff977c" d="M26 26h30v20h-7v8l-9-8H26z"/><path d="M34 36h14M15 20h17"/>']
+return svg('<g transform="rotate(-7 32 32)"><rect x="4" y="5" width="56" height="54" rx="17" fill="'+(n===1?'#ffac94':'#ffe17a')+'" stroke="none"/>'+paths[n]+'</g>',55,'0 0 64 64',cls)}
+const demo={name:'Daniela Ríos',role:'Desarrolladora backend',file:'Daniela_Ríos_CV.pdf',count:3,
+line:'I migrated the payments service from a monolith to a Node.js API.',project:'Migré el servicio de pagos de un monolito a una API en Node.js.',
+errors:[['Gramática','I work there since 2021.','I have worked there since 2021.','Empezaste en 2021 y sigues ahí. Usa «have worked».'],['Gramática','It depends of the query.','It depends on the query.','Después de «depends» va «on».'],['Vocabulario','I put indexes for the slow queries.','I added indexes to speed up slow queries.','«Add indexes» expresa la acción. «To speed up» explica para qué.'],['Pronunciación','indexes','indexes','La última sílaba no se entendió.']]}
+const worst={...demo,name:'Daniela María José de la Cruz y Ríos-Wiśniewska',role:'',file:'CV_DanielaRíos_DesarrolloDeServiciosDePagosInternacionales_Actualizado_v12.pdf',count:1284,
+project:'Migré el servicio de pagos de un monolito a una API en Node.js para la plataforma de conciliación de pagos internacionales.',
+line:'I migrated the payments service from a monolith to a Node.js API for the international payment reconciliation platform.',
+errors:[['Claridad','I worked on the InternationalPaymentReconciliationService.','I worked on the service that reconciles international payments.','Explica la función del servicio antes de usar su nombre técnico.'],...demo.errors]}
+const levels=['Frase completa','Palabras clave','Sin pistas'],pages=['inicio','hechos','practica','revision','agente-revisar','progreso']
+let extreme=new URLSearchParams(location.search).get('data')==='worst', d=extreme?worst:demo
+let decision='',mode=0,level=0,seen=0,draft='',answer='',chosen=new Set(),queue=[],saved=[],pos=0,turn=0,log=[],source=d.errors
+const primary=(label,action)=>'<button class="primary" onclick="'+action+'">'+label+arrow+'</button>'
+const go=p=>{if(location.hash==='#'+p)render();else location.hash=p}
+function start(m=0,l=0,t=0){mode=m;level=seen=l;turn=t;draft=answer='';go('practica')}
+function layout(tag,title,desc,n,body,extra=''){return '<div class="layout"><section class="intro"><div class="kicker">'+tag+'</div><h1 tabindex="-1">'+title+'</h1><p class="lead">'+desc+'</p>'+extra+art(n)+'</section><section class="sheet">'+body+'</section></div>'}
+function home(){return `<div class="hero"><section><div class="kicker">Inglés para entrevistas de TI</div>
+<h1 tabindex="-1">Tu experiencia,<br><em>en tus palabras.</em></h1>
+<p class="lead">Ensaya en inglés lo que ya hiciste. Empieza con una frase de tu CV y quita las pistas hasta poder responder por tu cuenta.</p>
+<div class="actions"><a class="primary" href="#hechos">Probar sin cuenta ${arrow}</a><a class="link" onclick="start()" href="#practica">Ir a la práctica</a></div>
+<p class="small" style="margin-top:12px">Usarás el CV ficticio de ${d.name}.</p></section>
+<div class="art"><div class="card"><div class="kicker">01 &nbsp; Pregunta</div><p lang="en">Tell me about a project you worked on.</p></div>
+<div class="card"><div class="kicker">02 &nbsp; Tu respuesta</div><p lang="en">${d.line.replace('migrated','<u>migrated</u>')}</p></div>${star}</div></div>
+<div class="skills">${['Presentarte','Explicar un proyecto'].map((x,i)=>`<button class="skill" onclick="start(${1-i})">${art(i,'')}<span><strong>${x}</strong><small>${i?'Cuenta qué cambiaste y cómo lo hiciste.':'Explica a qué te dedicas y desde cuándo.'}</small></span>${arrow}</button>`).join('')}</div>`}
+const result=()=>decision==='yo'?'Reduje el tiempo de respuesta.':decision==='equipo'?'El equipo redujo el tiempo de respuesta.':''
+function facts(){return layout('CV de ejemplo','¿Qué hiciste <em>tú?</em>','Solo los hechos que confirmes aparecerán en tus pistas. Puedes dejar fuera lo que no recuerdes.',2,`
+<div class="stack"><div class="between"><h2>Tu experiencia</h2><span class="good">${result()?'4 de 4':decision?'3 de 3':'3 de 4'} confirmados</span></div>
+<div class="note yellow"><strong>${decision?'Decisión guardada':'Falta aclarar el resultado'}</strong>
+<p>«Participé en la reducción del tiempo de respuesta». ¿A quién le corresponde el logro?</p>
+<div class="row">${['Lo hice yo','Fue del equipo','Descartar'].map((x,i)=>{let v=['yo','equipo','descartar'][i];return `<button aria-pressed="${decision===v}" onclick="decide('${v}')">${x}</button>`}).join('')}</div></div>
+<div>${['Trabajo como desarrolladora backend desde 2021.',d.project,'Las consultas eran lentas y añadí índices en PostgreSQL.',result()].filter(Boolean).map(x=>`<div class="item">${tick}<div>${x}</div></div>`).join('')}</div>
+${decision?primary('Practicar mi proyecto','start()'):'<p class="small">Elige una opción para continuar.</p>'}</div>`,
+`<details style="margin-top:20px"><summary>Ver fragmento del CV</summary><div class="note"><strong>${d.name}</strong>${d.role?'<p>'+d.role+'</p>':''}<p>Desde 2021 · Desarrollo backend. Migración de pagos a una API en Node.js. Índices en PostgreSQL para consultas lentas. Participé en la reducción del tiempo de respuesta.</p><small>${d.file} · pág. 1</small></div></details>`)}
+function decide(v){decision=v;render(false);$('.note button[aria-pressed=true]').focus()}
+function exercise(){
+if(mode===2){let [type,bad,good,why]=queue[pos];return ['Reformula la frase',why,good,good.split(/\s+/).filter((_,i)=>i%3===0).join(' · '),bad]}
+const intro="I’ve worked as a backend developer since 2021.",queries="Queries were slow, so I added indexes in PostgreSQL."
+if(turn===2)return mode?['What have you worked on?','¿En qué has trabajado?',d.line,'migrated · payments · Node.js']:['How did you deal with slow queries?','¿Cómo abordaste las consultas lentas?',queries,'slow · added · indexes']
+return mode?['Tell me about yourself.','Háblame de ti.',intro+' '+d.line,'backend · since 2021 · payments']:['Tell me about a project you worked on.','Cuéntame de un proyecto en el que trabajaste.',d.line+' '+queries+(result()?(decision==='yo'?' I':' The team')+' reduced response time.':''),'migrated · payments · Node.js · slow queries · indexes'+(result()?' · response time':'')]}
+function hint(){let e=exercise(),box=$('#hint');box.className=level===2?'prompt empty':'prompt';box.lang=level===2?'es':'en';box.textContent=level===2?'Inténtalo de memoria. Puedes volver a ver las pistas.':e[level+2];document.querySelectorAll('.tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',level===i));$('#used').textContent='Mayor ayuda vista · '+levels[seen]}
+function change(i){level=i;seen=Math.min(seen,i);hint()}
+function practice(){let e=exercise();return layout(mode===2?'Tu agente · '+(pos+1)+' de '+queue.length:(mode?'Presentarte':'Explicar un proyecto')+' · '+['Intento 1','Reintento','Pregunta nueva'][turn],mode===2?e[0]:'<span lang="en">'+e[0]+'</span>',mode===2?'Practica por escrito la corrección que elegiste.':e[1],3,`
+<div class="stack"><div class="between"><h2>Tu apoyo</h2><a class="link" href="#hechos">Ver hechos</a></div>
+<div class="tabs" role="group" aria-label="Apoyo">${levels.map((x,i)=>`<button onclick="change(${i})">${x}</button>`).join('')}</div>
+<div id="hint" aria-live="polite"></div>
+<label><b>Tu respuesta en inglés</b><textarea id="draft" lang="en" rows="3" maxlength="2000" oninput="draft=this.value;$('#send').disabled=!draft.trim()">${esc(draft)}</textarea></label>
+<div class="between"><small id="used"></small><button id="send" class="primary" onclick="submitTurn()" ${draft.trim()?'':'disabled'}>Revisar respuesta ${arrow}</button></div></div>`,
+'<p class="small rule" style="margin-top:22px">Práctica escrita · La voz aún no está disponible.</p>')}
+function submitTurn(){answer=draft.trim();log.unshift([mode===2?'Tu agente':mode?'Presentarte':'Proyecto',levels[seen]]);go('revision')}
+function review(){
+if(!answer){mode=turn=seen=level=0}
+let sample=!answer, original=sample?d.line.replace('migrated','migrate')+' Queries was slow, so I added indexes in PostgreSQL.':answer
+let fixes=[]
+if(mode!==2&&/\bI migrate the payments service\b/i.test(original))fixes.push(['I migrate','I migrated','Usa el pasado para una migración terminada.'])
+if(mode!==2&&/\bqueries was\b/i.test(original))fixes.push(['Queries was','Queries were','«Queries» es plural. Usa «were».'])
+let next=mode===2?(pos+1<queue.length?primary('Siguiente frase','pos++;start(2)'):primary('Ver repasos',"go('progreso')")):turn===2?primary('Ver mis repasos',"go('progreso')"):(turn===0?primary('Reintentar con '+levels[Math.min(2,seen+1)].toLowerCase(),'start(mode,Math.min(2,seen+1),1)'):'')+'<button class="link" onclick="start(mode,2,2)">Probar otra pregunta</button>'
+return layout('Revisión escrita',fixes.length===2?'Ajusta <em>dos verbos.</em>':fixes.length?'Ajusta <em>un verbo.</em>':'Compara <em>tu respuesta.</em>',sample?'Ejemplo de Daniela con la frase completa a la vista. Lee los cambios y vuelve a intentarlo.':'Mayor ayuda vista en este intento · '+levels[seen]+'. Revisión de ejemplo, sin evaluación automática.',3,`
+<div class="stack"><h2>${sample?'Respuesta de Daniela':'Tu respuesta'}</h2><p lang="en" class="phrase">${esc(original)}</p>
+${fixes.length?fixes.map(([a,b,c])=>`<div class="rule"><div class="phrase" lang="en"><del>${a}</del> → <ins>${b}</ins></div><p style="margin-top:7px">${c}</p></div>`).join(''):`<div class="rule"><h3>Referencia</h3><p class="phrase" lang="en">${esc(exercise()[2])}</p></div>`}
+<div class="note yellow"><b>En el siguiente intento</b><p>${mode===2?esc(queue[pos][3]):mode?'Empieza por tu puesto y menciona desde cuándo lo desempeñas.':turn===2?'Relaciona el problema con tu solución.':result()?'Recuerda el resultado confirmado. '+result():'Conecta el problema con tu acción usando «so».'}</p></div></div><div class="actions">${next}</div>`)}
+function agent(){
+return layout('Conversación opcional','¿Qué quieres <em>practicar?</em>','Marca solo los cambios que reconoces. Las sugerencias de tu agente no modifican tu CV.',5,`
+<div class="between" style="margin-bottom:14px"><h2>Correcciones</h2><span class="small" id="total"></span></div>
+<div>${source.map(([t,a,b,c],i)=>`<label class="item pick"><input type="checkbox" ${chosen.has(i)?'checked':''} onchange="selectError(${i},this.checked)"><span><strong>${esc(t)}${t==='Pronunciación'?' · Opinión según tu agente':''}</strong><span class="phrase" lang="en">${esc(b)}</span>${a!==b?'<small>Dijiste «<span style="display:inline" lang="en">'+esc(a)+'</span>»</small>':''}<small>${esc(c)}</small></span></label>`).join('')}</div>
+<div class="actions"><button class="primary" id="train" onclick="save(true)">Practicar selección ${arrow}</button><button id="save" class="link" onclick="save(false)">Guardar para mañana</button></div>`,
+`<div class="rule" style="margin-top:22px"><b>${source===d.errors?'Resumen de ejemplo · ChatGPT':'Resumen pegado'}</b><p class="small">La pronunciación es una opinión del agente. No cuenta como práctica oral.</p>
+<details><summary>Pegar otro resumen</summary><p class="small">Hasta 5 correcciones. Una línea por campo.</p><label>Resumen<textarea rows="7" id="paste" maxlength="6000">${esc('SOLUTIONS-CARDS 1\n'+d.errors.map(([t,a,b,c])=>'DIJE: '+a+'\nMEJOR: '+b+'\nPOR QUÉ: '+c+'\nTIPO: '+t).join('\n\n'))}</textarea></label><p role="alert" id="error"></p><button class="link" onclick="parseSummary()">Leer resumen</button></details></div>`)}
+function parseSummary(){
+let lines=$('#paste').value.replaceAll('**','').split('\n').map(s=>s.trim().replace(/^[-•]\s*/,'')).filter(Boolean),out=[]
+let valid=/^solutions-cards\s+1$/i.test(lines.shift()), fields=['dije','mejor','por que','tipo'],types=['gramatica','vocabulario','claridad','pronunciacion'],norm=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim()
+let row=[]
+for(let line of lines){let k=line.indexOf(':'),name=norm(line.slice(0,k)),val=line.slice(k+1).trim()
+if(name==='falto')continue
+if(k<1||!val||name!==fields[row.length]){valid=false;break}
+row.push(val)
+if(row.length===4){let i=types.indexOf(norm(val));if(i<0)valid=false;out.push([['Gramática','Vocabulario','Claridad','Pronunciación'][i],...row.slice(0,3)]);row=[]}}
+if(!valid||row.length||!out.length||out.length>5){$('#error').textContent='Usa SOLUTIONS-CARDS 1 y de uno a cinco bloques con DIJE, MEJOR, POR QUÉ y TIPO, en ese orden.';return}
+source=[...new Map(out.map(x=>[x[1]+x[2],x])).values()];chosen.clear();render()}
+function selectError(i,v){if(v)chosen.add(i);else chosen.delete(i);totals()}
+function totals(){$('#total').textContent=chosen.size+' de '+source.length+' en tu selección';$('#train').disabled=$('#save').disabled=!chosen.size}
+function save(train){queue=source.filter((_,i)=>chosen.has(i));saved=[...new Map([...saved,...queue].map(x=>[JSON.stringify(x),x])).values()];pos=0;if(train)start(2);else go('progreso')}
+function progress(){let count=(d.count+log.length).toLocaleString('es-MX')
+return layout('Progreso · Ejemplo','Vuelve <em>mañana.</em>','Repasa dentro de 1, 3 y 7 días. Empieza sin pistas y abre la ayuda solo si la necesitas.',4,`
+<div class="stack"><h2>Próximos repasos</h2>
+<div class="note yellow"><div class="between"><h3>Explicar un proyecto</h3><b>Mañana · 19 ene</b></div><p>Prueba sin pistas con la migración de pagos.</p><div class="actions">${primary('Practicar ahora','start(0,2)')}</div></div>
+${saved.length?`<button class="between" onclick="queue=saved;pos=0;start(2)">Tu agente · ${saved.length} para repasar mañana ${arrow}</button>`:''}
+<div class="between"><b>21 ene · Día 3</b><span>Presentarte</span></div><div class="between"><b>25 ene · Día 7</b><span>Explicar un proyecto</span></div>
+<div class="rule between"><h2>Práctica escrita</h2><span class="good">${count} intentos</span></div><div>
+${[...log.map(([a,b])=>['Hoy · '+a,b]),['18 ene · Proyecto','Palabras clave'],['15 ene · Presentación','Frase completa'],['11 ene · Proyecto','Frase completa']].slice(0,3).map(([a,b])=>`<div class="between" style="padding:6px 0"><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+<div class="rule"><h3>Práctica oral</h3><p class="small">Sin mediciones. La evaluación de voz está pendiente.</p></div></div>`)}
+function render(top=true){
+const index=Math.max(0,pages.indexOf(location.hash.slice(1)))
+document.title=['Inicio','Hechos','Práctica','Revisión','Tu agente','Progreso'][index]+' · Solutions-cards'
+$('header').innerHTML=`<a class="brand" href="#inicio">${logo}Solutions-cards</a><nav aria-label="Principal">${[[1,'Hechos'],[2,'Práctica'],[5,'Progreso'],[4,'Tu agente']].map(([i,x])=>`<a href="#${pages[i]}" ${(index===3?2:index)===i?'aria-current="page"':''}>${x}</a>`).join('')}</nav><span class="guest">${svg('<circle cx="12" cy="8" r="4"/><path d="M4 21q0-8 8-8t8 8"/>',18)} Sin cuenta</span>`
+$('main').innerHTML=[home,facts,practice,review,agent,progress][index]()
+if(index===2)hint()
+if(index===4)totals()
+if(top){$('h1').focus({preventScroll:true});scrollTo(0,0)}}
+$('#tools').innerHTML=['Demo','Peor caso'].map((x,i)=>`<button aria-pressed="${!!i===extreme}" onclick="switchData(${i})">${x}</button>`).join('')
+function switchData(i){if(!!i===extreme)return;let u=new URL(location.href);if(i)u.searchParams.set('data','worst');else u.searchParams.delete('data');location.replace(u.href)}
+addEventListener('pointerdown',()=>document.body.classList.add('pointer'))
+addEventListener('keydown',()=>document.body.classList.remove('pointer'))
+addEventListener('hashchange',()=>render());render()
+</script></body></html>

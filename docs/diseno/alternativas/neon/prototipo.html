@@ -1,0 +1,2233 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inicio · Solutions-cards</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <style>
+    :root {
+      /* Paleta: cuaderno de ensayo cálido */
+      --bg: #F7F4EE;
+      --surface: #FFFDF9;
+      --surface-2: #EFEAE0;
+      --surface-3: #E6DFD2;
+      --ink: #1C1917;
+      --ink-muted: #57534E;
+      --border: #DDD5C7;
+      --border-strong: #8A7F6E;
+
+      --accent: #0F5C4D;
+      --accent-strong: #0B453A;
+      --accent-soft: #E3F1EC;
+      --accent-ink: #0B453A;
+
+      --ok-bg: #E3F5EA;
+      --ok-text: #14532D;
+      --warn-bg: #FEF3DC;
+      --warn-text: #7C3A06;
+      --warn-border: #D97706;
+      --err-bg: #FDE8E8;
+      --err-text: #991B1B;
+      --focus: #C2410C;
+
+      /* Radios y sombras */
+      --r-card: 16px;
+      --r-md: 10px;
+      --r-sm: 6px;
+      --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.05), 0 8px 24px -12px rgba(28, 25, 23, 0.08);
+      --shadow-pill: 0 1px 3px rgba(28, 25, 23, 0.14);
+
+      /* Tipografía */
+      --ui: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --en: "Newsreader", Georgia, "Times New Roman", serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      /* Curvas de movimiento (emil-design-eng / animate) */
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 15.5px/1.6 var(--ui);
+      min-height: 100vh;
+      overflow-x: clip;
+    }
+
+    h1, h2, h3, h4, p, ul, ol, figure, blockquote { margin: 0; padding: 0; }
+    ul, ol { list-style: none; }
+    a { color: var(--accent-strong); text-decoration: none; }
+    svg { display: block; flex-shrink: 0; }
+
+    :focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--ink);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: var(--r-sm);
+      font-weight: 600;
+      z-index: 2000;
+    }
+    .skip-link:focus { left: 12px; }
+
+    /* Layout base */
+    .app-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .wrap-stage {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Cabecera */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .nav::-webkit-scrollbar { display: none; }
+    .nav a {
+      padding: 8px 12px;
+      border-radius: var(--r-sm);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .nav a[aria-current="page"] {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+    .guest-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--ink-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .guest-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    main {
+      flex: 1;
+      padding: 36px 0 112px;
+    }
+
+    /* Tipografía */
+    h1 {
+      font-size: clamp(26px, 3.2vw, 38px);
+      line-height: 1.15;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 19px;
+      line-height: 1.3;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      overflow-wrap: anywhere;
+    }
+    h3 {
+      font-size: 15.5px;
+      line-height: 1.35;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+    .lead {
+      font-size: 16.5px;
+      line-height: 1.55;
+      color: var(--ink-muted);
+      max-width: 60ch;
+      overflow-wrap: anywhere;
+    }
+    .small { font-size: 13.5px; line-height: 1.5; }
+    .xs { font-size: 12.5px; line-height: 1.45; }
+    .muted { color: var(--ink-muted); }
+    .en { font-family: var(--en); }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--accent-ink);
+    }
+
+    /* Utilidades de flujo */
+    .stack-xl { display: flex; flex-direction: column; gap: 36px; }
+    .stack-l { display: flex; flex-direction: column; gap: 24px; }
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+    .stack-s { display: flex; flex-direction: column; gap: 8px; }
+    .stack-xs { display: flex; flex-direction: column; gap: 4px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .row-s { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .min0 { min-width: 0; }
+
+    /* Tarjetas y superficies */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-card);
+      padding: 24px;
+      box-shadow: var(--shadow-card);
+      min-width: 0;
+    }
+    .card-soft {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-card);
+      padding: 20px;
+      min-width: 0;
+    }
+    .card-cue {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--accent);
+      border-radius: var(--r-card);
+      padding: 28px;
+      box-shadow: var(--shadow-card);
+      min-width: 0;
+    }
+
+    /* Botones */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #FFFFFF;
+      font: 600 14.5px/1.3 var(--ui);
+      cursor: pointer;
+      text-align: center;
+      transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn.sec {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn.ghost {
+      background: transparent;
+      color: var(--accent-ink);
+      border-color: transparent;
+      padding-inline: 12px;
+    }
+    .btn.danger {
+      background: var(--surface);
+      color: var(--err-text);
+      border-color: #E2A8A8;
+    }
+    .btn.sm {
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 13.5px;
+      border-radius: 8px;
+    }
+    .btn[disabled] {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Badges / tags */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--ink-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tag.ok { background: var(--ok-bg); color: var(--ok-text); }
+    .tag.warn { background: var(--warn-bg); color: var(--warn-text); }
+    .tag.accent { background: var(--accent-soft); color: var(--accent-ink); }
+    .tag.err { background: var(--err-bg); color: var(--err-text); }
+
+    /* Alertas / avisos */
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .notice > div { min-width: 0; flex: 1; }
+    .notice.warn {
+      background: var(--warn-bg);
+      border-color: #E8C07D;
+      color: var(--warn-text);
+    }
+    .notice.accent {
+      background: var(--accent-soft);
+      border-color: #B4D9CD;
+      color: var(--accent-ink);
+    }
+
+    /* Control segmentado (3 niveles de apoyo) */
+    .seg {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+    .seg-thumb {
+      position: absolute;
+      top: 4px;
+      bottom: 4px;
+      left: 4px;
+      width: calc((100% - 8px) / 3);
+      background: var(--surface);
+      border-radius: 8px;
+      box-shadow: var(--shadow-pill);
+      transition: transform 200ms var(--ease-in-out);
+      pointer-events: none;
+    }
+    .seg[data-active="0"] .seg-thumb { transform: translateX(0%); }
+    .seg[data-active="1"] .seg-thumb { transform: translateX(100%); }
+    .seg[data-active="2"] .seg-thumb { transform: translateX(200%); }
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: 600 13.5px/1.25 var(--ui);
+      padding: 9px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: center;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 150ms ease, transform 140ms var(--ease-out);
+    }
+    .seg-btn[aria-pressed="true"] { color: var(--ink); }
+    .seg-btn:active { transform: scale(0.97); }
+
+    /* Frase de ensayo (apoyo que se retira palabra por palabra) */
+    .cue-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .say {
+      font: 400 clamp(21px, 2.5vw, 27px)/1.45 var(--en);
+      letter-spacing: -0.005em;
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 7px;
+      row-gap: 2px;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .say .w {
+      display: inline-block;
+      border-bottom: 2px solid transparent;
+      padding: 0 1px;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      transition: border-color 180ms var(--ease-out), color 180ms var(--ease-out);
+    }
+    .say .w-inner {
+      display: inline-block;
+      transition: opacity 180ms var(--ease-out);
+    }
+    .say .w.key {
+      color: var(--accent-ink);
+      font-weight: 500;
+    }
+    .say .w.gap {
+      border-bottom-color: var(--border-strong);
+      border-bottom-style: dashed;
+      user-select: none;
+    }
+    .say .w.gap .w-inner {
+      opacity: 0;
+    }
+
+    /* Inicio */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+      gap: 48px;
+      align-items: center;
+    }
+    .hero-title {
+      font-size: clamp(32px, 4.4vw, 48px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+    .skills-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .skill-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-card);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      min-width: 0;
+    }
+    .skill-quote {
+      font: 500 22px/1.35 var(--en);
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .how-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .how-item {
+      padding: 18px 20px;
+      border-radius: var(--r-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .how-num {
+      font: 600 12px/1 var(--mono);
+      color: var(--accent-ink);
+      margin-bottom: 6px;
+      display: block;
+    }
+
+    /* Hechos */
+    .facts-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .cv-paper {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: 14px;
+      line-height: 1.7;
+      min-width: 0;
+    }
+    .cv-filebar {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--r-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .cv-filebar svg { margin-top: 2px; }
+    .cv-filename {
+      font: 500 13px/1.3 var(--mono);
+      color: var(--ink);
+      min-width: 0;
+      flex: 1;
+      overflow-wrap: anywhere;
+    }
+    .cv-paper mark {
+      background: var(--accent-soft);
+      color: var(--ink);
+      padding: 1px 3px;
+      border-radius: 3px;
+      transition: background-color 150ms ease, outline-color 150ms ease;
+    }
+    .cv-paper mark.pending {
+      background: var(--warn-bg);
+    }
+    .cv-paper mark.is-linked {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    .fact-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .fact-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .fact-card.is-pending {
+      border-color: #E2A952;
+      background: #FFFBF2;
+    }
+    .fact-card.is-discarded {
+      opacity: 0.65;
+      background: var(--surface-2);
+    }
+    .fact-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      min-width: 0;
+    }
+    .fact-text {
+      font-weight: 600;
+      font-size: 15px;
+      line-height: 1.45;
+      min-width: 0;
+      flex: 1;
+      overflow-wrap: anywhere;
+    }
+
+    /* Práctica */
+    .question-en {
+      font: 500 clamp(24px, 3.4vw, 34px)/1.22 var(--en);
+      letter-spacing: -0.01em;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+    }
+    .rec-bar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 16px;
+      border-radius: var(--r-md);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      min-width: 0;
+    }
+    .mic-btn {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 140ms var(--ease-out), background-color 150ms ease;
+    }
+    .mic-btn:active { transform: scale(0.95); }
+    .mic-btn.is-rec { background: var(--err-text); }
+    .wave {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 40px;
+      overflow: hidden;
+    }
+    .wave i {
+      flex: 1;
+      max-width: 4px;
+      min-width: 2px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+    .wave i.off { background: var(--border); }
+    .wave.is-live i {
+      animation: wavePulse 900ms ease-in-out infinite alternate;
+    }
+    .wave.is-live i:nth-child(3n) { animation-delay: 140ms; }
+    .wave.is-live i:nth-child(3n+1) { animation-delay: 280ms; }
+    @keyframes wavePulse {
+      from { transform: scaleY(0.55); }
+      to { transform: scaleY(1.1); }
+    }
+
+    .textarea {
+      width: 100%;
+      min-height: 112px;
+      padding: 14px 16px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font: 400 18px/1.6 var(--en);
+      resize: vertical;
+    }
+    .mode-switch {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .mode-switch button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: 600 13px/1.2 var(--ui);
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      min-height: 32px;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+    .mode-switch button[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-pill);
+    }
+
+    /* Cajón plegable de hechos en práctica */
+    .drawer-box {
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .drawer-trigger {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--ink);
+      font: 600 14px/1.4 var(--ui);
+      cursor: pointer;
+      text-align: left;
+    }
+    .drawer-trigger svg {
+      transition: transform 200ms var(--ease-out);
+    }
+    .drawer-trigger[aria-expanded="true"] svg {
+      transform: rotate(180deg);
+    }
+    .drawer-panel {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition: grid-template-rows 200ms var(--ease-out), opacity 180ms var(--ease-out);
+    }
+    .drawer-panel.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+    .drawer-inner {
+      overflow: hidden;
+    }
+    .drawer-list {
+      padding: 0 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .drawer-list li {
+      font-size: 14px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      overflow-wrap: anywhere;
+    }
+
+    /* Revisión */
+    .coverage-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .coverage-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      max-width: 100%;
+    }
+    .coverage-chip span {
+      overflow-wrap: anywhere;
+    }
+    .coverage-chip.miss {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .transcript {
+      font: 400 clamp(19px, 2.2vw, 23px)/1.7 var(--en);
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+    .transcript s {
+      color: var(--ink-muted);
+      text-decoration-color: var(--warn-border);
+      text-decoration-thickness: 2px;
+      margin-right: 3px;
+    }
+    .transcript ins {
+      text-decoration: none;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      font-weight: 600;
+      padding: 0 5px;
+      border-radius: 4px;
+    }
+    .fix-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .fix-pair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 12px;
+      align-items: baseline;
+    }
+    .fix-old {
+      font: 400 18px/1.4 var(--en);
+      color: var(--ink-muted);
+      text-decoration: line-through;
+      text-decoration-color: var(--border-strong);
+      overflow-wrap: anywhere;
+    }
+    .fix-new {
+      font: 600 19px/1.4 var(--en);
+      color: var(--ok-text);
+      overflow-wrap: anywhere;
+    }
+
+    /* Agente externo */
+    .agent-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 310px;
+      gap: 28px;
+      align-items: start;
+    }
+    .pick-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 16px 18px;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      min-width: 0;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .pick-card.is-opinion {
+      background: #FFFBF2;
+      border-color: #E2A952;
+    }
+    .pick-check {
+      width: 20px;
+      height: 20px;
+      margin-top: 3px;
+      flex-shrink: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .pick-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-wrap: anywhere;
+    }
+    .pick-body p {
+      overflow-wrap: anywhere;
+    }
+    .pick-label {
+      font: 600 19px/1.35 var(--en);
+      color: var(--ink);
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+
+    /* Progreso */
+    .due-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .due-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 18px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-width: 0;
+    }
+    .due-card.is-today {
+      border-left: 4px solid var(--accent);
+    }
+    .due-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tracks-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .track-scroll {
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .track-matrix {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 260px;
+    }
+    .track-matrix th, .track-matrix td {
+      padding: 10px 6px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .track-matrix th.rung {
+      text-align: left;
+      font-weight: 600;
+      color: var(--ink-muted);
+      width: 112px;
+      padding-left: 0;
+      white-space: nowrap;
+    }
+    .track-matrix tfoot td {
+      border-top: 1px solid var(--border);
+      color: var(--ink-muted);
+      font: 500 12px/1.2 var(--mono);
+      padding-top: 8px;
+      white-space: nowrap;
+    }
+    .node-dot {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .node-dot.written {
+      background: var(--surface);
+      border: 3px solid var(--accent);
+    }
+    .node-dot.empty {
+      width: 6px;
+      height: 6px;
+      background: var(--border);
+    }
+
+    /* Toast de feedback */
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 72px;
+      z-index: 900;
+      background: var(--ink);
+      color: #FFFDF9;
+      padding: 11px 16px;
+      border-radius: var(--r-md);
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 10px 28px rgba(28, 25, 23, 0.25);
+      opacity: 0;
+      transform: translateY(10px) scale(0.96);
+      pointer-events: none;
+      transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+      max-width: min(360px, calc(100vw - 32px));
+    }
+    .toast.is-show {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    /* Control de revisión Demo / Peor caso (herramienta neutra, no parte del diseño) */
+    .dev-toggle {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: #E5E7EB;
+      border: 1px solid #D1D5DB;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .dev-toggle button {
+      border: 0;
+      background: transparent;
+      color: #374151;
+      font: 600 12px/1.2 system-ui, -apple-system, sans-serif;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .dev-toggle button[aria-pressed="true"] {
+      background: #FFFFFF;
+      color: #111827;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    }
+
+    /* Hover solo en puntero fino */
+    @media (hover: hover) and (pointer: fine) {
+      .nav a:hover { background: var(--surface-2); color: var(--ink); }
+      .nav a[aria-current="page"]:hover { background: var(--accent-soft); color: var(--accent-ink); }
+      .btn:hover:not([disabled]) { background: var(--accent-strong); border-color: var(--accent-strong); }
+      .btn.sec:hover:not([disabled]) { background: var(--surface-2); border-color: var(--ink-muted); }
+      .btn.ghost:hover:not([disabled]) { background: var(--accent-soft); }
+      .btn.danger:hover:not([disabled]) { background: var(--err-bg); }
+      .fact-card:hover { border-color: var(--border-strong); }
+      .pick-card:hover { border-color: var(--border-strong); }
+    }
+
+    /* Responsive: 760px y 390px / 320px */
+    @media (max-width: 860px) {
+      .hero-grid,
+      .facts-grid,
+      .agent-grid,
+      .tracks-grid,
+      .skills-grid,
+      .how-strip {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+      }
+      .facts-col-list { order: -1; }
+      .topbar-inner {
+        flex-wrap: wrap;
+        padding: 10px 0;
+        gap: 8px 12px;
+      }
+      .nav {
+        order: 3;
+        width: 100%;
+        flex-wrap: wrap;
+        overflow-x: visible;
+        gap: 4px;
+        padding-bottom: 2px;
+      }
+      .nav a {
+        padding: 6px 9px;
+        font-size: 13px;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .wrap, .wrap-stage { padding: 0 14px; }
+      main { padding: 22px 0 96px; }
+      .card, .card-cue { padding: 18px 16px; }
+      .card-soft { padding: 16px; }
+      .seg-btn { font-size: 12.5px; padding: 8px 4px; }
+      .fix-pair { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+      .fix-arrow { display: none; }
+      .due-card { flex-direction: column; align-items: stretch; }
+      .due-card .btn { width: 100%; }
+      .rec-bar { gap: 12px; padding: 12px; }
+      .mic-btn { width: 48px; height: 48px; }
+      .wave i:nth-child(even) { display: none; }
+      .cta-row .btn { width: 100%; }
+      .guest-pill span.guest-extra { display: none; }
+    }
+
+    @media (max-width: 340px) {
+      .wrap, .wrap-stage { padding: 0 12px; }
+      .brand { font-size: 15px; }
+      .nav a { padding: 7px 9px; font-size: 13px; }
+      .seg-btn { font-size: 11.5px; }
+      .say { font-size: 20px; }
+      .question-en { font-size: 22px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        scroll-behavior: auto !important;
+      }
+      .btn, .mic-btn, .seg-thumb, .drawer-trigger svg, .drawer-panel, .toast {
+        transition-duration: 120ms !important;
+        transform: none !important;
+      }
+      .seg[data-active="0"] .seg-thumb { transform: translateX(0%) !important; }
+      .seg[data-active="1"] .seg-thumb { transform: translateX(100%) !important; }
+      .seg[data-active="2"] .seg-thumb { transform: translateX(200%) !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <a class="brand" href="#inicio" id="brand-link">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="6" width="14" height="14" rx="2.5"></rect>
+              <path d="M8 6V4.5A2.5 2.5 0 0 1 10.5 2h7A2.5 2.5 0 0 1 20 4.5v9A2.5 2.5 0 0 1 17.5 16H18"></path>
+            </svg>
+          </span>
+          <span>Solutions-cards</span>
+        </a>
+
+        <nav class="nav" aria-label="Pantallas">
+          <a href="#inicio" data-nav="inicio">Inicio</a>
+          <a href="#hechos" data-nav="hechos">Hechos</a>
+          <a href="#practica" data-nav="practica">Práctica</a>
+          <a href="#revision" data-nav="revision">Revisión</a>
+          <a href="#agente-revisar" data-nav="agente-revisar">Tu agente</a>
+          <a href="#progreso" data-nav="progreso">Progreso</a>
+        </nav>
+
+        <div class="guest-pill" title="Sesión local en este navegador">
+          <span class="guest-dot" aria-hidden="true"></span>
+          <span>Invitado</span><span class="guest-extra"> · Local</span>
+        </div>
+      </div>
+    </header>
+
+    <main id="contenido" tabindex="-1"></main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="dev-toggle" role="group" aria-label="Datos de revisión">
+    <button type="button" id="toggle-demo" aria-pressed="true">Demo</button>
+    <button type="button" id="toggle-worst" aria-pressed="false">Peor caso</button>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* Utilidades seguras (nunca innerHTML con texto de usuario sin escapar) */
+      const esc = (s) => String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+      const nf = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
+      const plural = (n, one, many) => `${nf.format(n)} ${n === 1 ? one : many}`;
+
+      const ICONS = {
+        check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+        warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></svg>',
+        mic: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+        stop: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+        play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>',
+        file: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg>',
+        chev: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+        arrow: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+        miss: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>'
+      };
+
+      const LEVEL_LABELS = ["Frase completa", "Palabras clave", "Sin pistas"];
+
+      /* Datos: Demo (historia Daniela Ríos) vs Peor caso (catálogo break-ui) */
+      const DATASETS = {
+        demo: {
+          candidate: "Daniela Ríos",
+          role: "Desarrolladora backend",
+          vacancy: "Backend Engineer (Remoto, LATAM)",
+          cvFile: "cv-daniela-rios.pdf",
+          cvMeta: "2 páginas · Texto leído",
+          heroPhrase: "I *migrated the *payments *service from a *monolith to a *Node.js *API.",
+          skills: [
+            {
+              title: "Presentarte",
+              question: "Tell me about yourself.",
+              desc: "Quién eres, qué haces hoy y por qué encajas en la vacante.",
+              factsNote: "Usa 2 hechos confirmados"
+            },
+            {
+              title: "Explicar un proyecto",
+              question: "Tell me about a project you worked on.",
+              desc: "El problema, lo que hiciste tú y el resultado del equipo.",
+              factsNote: "Usa 3 hechos confirmados"
+            }
+          ],
+          cvBlocks: [
+            { id: "f1", text: "Desarrolladora backend, 2021 – actualidad", pending: false },
+            { id: "f2", text: "Migración del servicio de pagos de un monolito a una API en Node.js.", pending: false },
+            { id: "f3", text: "Creación de índices en PostgreSQL para consultas lentas.", pending: false },
+            { id: "f4", text: "Participé en la reducción del tiempo de respuesta.", pending: true }
+          ],
+          facts: [
+            { id: "f1", text: "Trabajo como desarrolladora backend desde 2021.", source: "CV, pág. 1", status: "confirmed", note: "" },
+            { id: "f2", text: "Migré el servicio de pagos de un monolito a una API en Node.js.", source: "CV, pág. 1", status: "confirmed", note: "" },
+            { id: "f3", text: "Las consultas eran lentas y añadí índices en PostgreSQL.", source: "CV, pág. 1", status: "confirmed", note: "" },
+            {
+              id: "f4",
+              text: "Se redujo el tiempo de respuesta.",
+              source: "CV, pág. 1",
+              status: "pending",
+              question: "Tu CV dice «participé en». ¿Quién lo hizo?",
+              mineText: "Reduje el tiempo de respuesta del servicio.",
+              teamText: "El equipo redujo el tiempo de respuesta."
+            }
+          ],
+          practice: {
+            skillLabel: "Explicar un proyecto · Intento 1",
+            questionEn: "Tell me about a project you worked on.",
+            questionEs: "Cuéntame de un proyecto en el que trabajaste.",
+            lines: [
+              "I *migrated the *payments *service from a *monolith to a *Node.js *API.",
+              "*Queries were *slow, so I *added *indexes in *PostgreSQL.",
+              "My *team *reduced the *response *time."
+            ],
+            duration: "0:18 / 1:00",
+            writtenDraft: "I migrated the payments service from a monolith to a Node.js API. Queries were slow, so I added indexes in PostgreSQL.",
+            factsUsed: [
+              "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "Las consultas eran lentas y añadí índices en PostgreSQL.",
+              "El equipo redujo el tiempo de respuesta."
+            ]
+          },
+          review: {
+            attemptMeta: "Intento 1 · Oral · Frase completa a la vista",
+            headline: "Se entiende qué hiciste. Corrige 2 verbos.",
+            coverage: [
+              { label: "Qué migraste", ok: true },
+              { label: "Problema y solución en PostgreSQL", ok: true },
+              { label: "Qué consiguió el equipo", ok: false }
+            ],
+            transcriptParts: [
+              { t: "I " },
+              { del: "migrate", ins: "migrated" },
+              { t: " the payments service from a monolith to a Node.js API. Queries " },
+              { del: "was", ins: "were" },
+              { t: " slow, so I added indexes in PostgreSQL." }
+            ],
+            fixes: [
+              { old: "I migrate", better: "I migrated", why: "El proyecto ya terminó, así que va en pasado." },
+              { old: "Queries was slow", better: "Queries were slow", why: "«Queries» es plural y lleva «were»." }
+            ],
+            missingTip: "En el siguiente intento añade qué logró el equipo con la migración."
+          },
+          agentReview: {
+            agentName: "ChatGPT",
+            dateLabel: "Conversación del 7 de enero",
+            missingFact: "El equipo redujo el tiempo de respuesta.",
+            items: [
+              { id: "a0", said: "I work there since 2021.", better: "I have worked there since 2021.", why: "Empezó en 2021 y sigue hoy, así que va con «have worked».", type: "Gramática", opinion: false, checked: true },
+              { id: "a1", said: "It depends of the query.", better: "It depends on the query.", why: "En inglés se dice «depend on».", type: "Gramática", opinion: false, checked: true },
+              { id: "a2", said: "I put indexes for the slow queries.", better: "I added indexes to speed up slow queries.", why: "«Add indexes» es lo habitual y «to speed up» explica para qué.", type: "Vocabulario", opinion: false, checked: true },
+              { id: "a3", said: "indexes", better: "indexes", why: "La última sílaba no se entendió claramente.", type: "Pronunciación · según tu agente", opinion: true, checked: false }
+            ]
+          },
+          progress: {
+            dueCount: 1,
+            totalAttempts: 6,
+            dueItems: [
+              { title: "Explicar un proyecto", when: "Hoy · Lunes 18 de enero", cadence: "Día 3", nextHelp: "Sin pistas", detail: "La última vez usaste palabras clave.", today: true, href: "#practica" },
+              { title: "Presentarte", when: "Miércoles 20 de enero", cadence: "Día 7", nextHelp: "Palabras clave", detail: "Repaso programado de tu presentación.", today: false, href: "#practica" },
+              { title: "3 fallos de tu conversación con ChatGPT", when: "Lunes 25 de enero", cadence: "Día 7", nextHelp: "Palabras clave", detail: "Gramática y vocabulario de tu resumen.", today: false, href: "#agente-revisar" }
+            ],
+            oralDays: ["7 ene", "8 ene", "11 ene", "Hoy"],
+            oralLevels: [0, 1, 1, null],
+            writtenDays: ["4 ene", "5 ene", "8 ene"],
+            writtenLevels: [0, 0, 1]
+          }
+        },
+
+        worst: {
+          candidate: "Aleksandra Wiśniewska-Kowalczyk",
+          role: "Senior Principal Distributed Systems & Payments Infrastructure Engineer",
+          vacancy: "Staff Platform Engineer, Multi-Region Billing & Reconciliation (Remote, EMEA / LATAM)",
+          cvFile: "CV_Aleksandra_Wisniewska-Kowalczyk_Staff_Payments_Infrastructure_2026_FINAL_v12.pdf",
+          cvMeta: "10 páginas · Texto leído · aleksandra.wisniewska-kowalczyk+interviews@northwind-industries-holdings.example.com",
+          heroPhrase: "I *migrated the *payments-v2-reconciliation *service from a *legacy-monolith to an *idempotent *Node.js/PostgreSQL-16 *API.",
+          skills: [
+            {
+              title: "Presentarte en entornos distribuidos",
+              question: "Tell me about yourself, your architecture ownership, and why this multi-region payments role fits your background.",
+              desc: "Resumen de rol actual, alcance técnico sin atribuir logros ajenos y encaje directo con la vacante de plataforma.",
+              factsNote: "Usa 6 hechos confirmados"
+            },
+            {
+              title: "Explicar un proyecto crítico de migración",
+              question: "Walk me through the hardest zero-downtime migration you led end to end, including rollbacks and latency trade-offs.",
+              desc: "Contexto del cuello de botella, decisiones propias con Node.js/PostgreSQL y resultado verificable del equipo.",
+              factsNote: "Usa 9 hechos confirmados"
+            }
+          ],
+          cvBlocks: [
+            { id: "w1", text: "Aleksandra Wiśniewska-Kowalczyk — aleksandra.wisniewska-kowalczyk+interviews@northwind-industries-holdings.example.com", pending: false },
+            { id: "w2", text: "Migración de payments-v2-reconciliation-worker-eu-west-1.internal.example.test de monolito PHP a API Node.js + PostgreSQL 16.", pending: false },
+            { id: "w3", text: "Colaboración con Đặng Thị Ngọc Hân y نور الهدى en índices compuestos y particionado mensual.", pending: false },
+            { id: "w4", text: "Participé en la reducción de latencia p99 y en la documentación de <script>alert(1)<\/script> &amp; runbooks.", pending: true },
+            { id: "w5", text: "Colaboré en el diseño de alertas de Benachrichtigungseinstellungen para incidentes críticos.", pending: true }
+          ],
+          facts: [
+            { id: "w1", text: "Trabajo como Senior Principal Backend Engineer en infraestructura de pagos desde 2019.", source: "CV, pág. 1", status: "confirmed", note: "" },
+            { id: "w2", text: "Migré payments-v2-reconciliation-worker-eu-west-1.internal.example.test de un monolito heredado a una API en Node.js con claves de idempotencia.", source: "CV, pág. 2", status: "confirmed", note: "" },
+            { id: "w3", text: "Junto con Đặng Thị Ngọc Hân y نور الهدى añadí índices parciales en PostgreSQL 16 para consultas lentas de conciliación.", source: "CV, pág. 4", status: "confirmed", note: "" },
+            { id: "w6", text: "Documenté el formato literal <script>alert(1)<\/script> &amp; **markdown** en pruebas de sanitización.", source: "CV, pág. 7", status: "confirmed", note: "" },
+            {
+              id: "w4",
+              text: "Se redujo la latencia p99 de conciliación bancaria en horas pico.",
+              source: "CV, pág. 5",
+              status: "pending",
+              question: "Tu CV dice «participé en». ¿Lo ejecutaste tú directamente o fue trabajo compartido del equipo?",
+              mineText: "Reduje la latencia p99 de conciliación bancaria en horas pico.",
+              teamText: "El equipo redujo la latencia p99 de conciliación bancaria en horas pico."
+            },
+            {
+              id: "w5",
+              text: "Se configuraron alertas de Benachrichtigungseinstellungen para incidentes de producción.",
+              source: "CV, pág. 9",
+              status: "pending",
+              question: "Tu CV dice «colaboré en». Confirma autoría antes de incluirlo.",
+              mineText: "Configuré las alertas de Benachrichtigungseinstellungen para incidentes.",
+              teamText: "El equipo configuró las alertas de Benachrichtigungseinstellungen."
+            }
+          ],
+          practice: {
+            skillLabel: "Explicar un proyecto · Intento 12",
+            questionEn: "Why was payments-v2-reconciliation-worker-eu-west-1.internal.example.test timing out during peak billing, and what exact PostgreSQL changes did you ship?",
+            questionEs: "¿Por qué fallaba por tiempo de espera el worker de conciliación en hora pico y qué cambios exactos publicaste en PostgreSQL?",
+            lines: [
+              "I *migrated *payments-v2-reconciliation-worker-eu-west-1.internal.example.test from a *monolith to an *idempotent *Node.js *API.",
+              "*Reconciliation *queries were *timing *out under *peak *load, so I *added *composite *indexes in *PostgreSQL-16.",
+              "My *team *reduced *p99 *response *time without *downtime."
+            ],
+            duration: "01:58 / 02:00",
+            writtenDraft: "I migrate payments-v2-reconciliation-worker-eu-west-1.internal.example.test from monolith to Node.js API. Queries was slow so I put composite indexes in PostgreSQL-16.",
+            factsUsed: [
+              "Migré payments-v2-reconciliation-worker-eu-west-1.internal.example.test de un monolito heredado a una API en Node.js con claves de idempotencia.",
+              "Junto con Đặng Thị Ngọc Hân y نور الهدى añadí índices parciales en PostgreSQL 16 para consultas lentas de conciliación.",
+              "Documenté el formato literal <script>alert(1)<\/script> &amp; **markdown** en pruebas de sanitización.",
+              "El equipo redujo la latencia p99 de conciliación bancaria en horas pico."
+            ]
+          },
+          review: {
+            attemptMeta: "Intento 12 · Escrito · Sin pistas (abriste Palabras clave al final)",
+            headline: "Se entiende la migración, pero faltan 3 ideas clave y hay 4 ajustes.",
+            coverage: [
+              { label: "Qué servicio migraste (payments-v2-reconciliation)", ok: true },
+              { label: "Por qué fallaban las consultas en PostgreSQL 16", ok: false },
+              { label: "Qué consiguió el equipo en latencia p99", ok: false },
+              { label: "Cómo evitaste cortes durante el despliegue", ok: false }
+            ],
+            transcriptParts: [
+              { t: "I " },
+              { del: "migrate", ins: "migrated" },
+              { t: " payments-v2-reconciliation-worker-eu-west-1.internal.example.test from " },
+              { del: "monolith", ins: "a monolith" },
+              { t: " to a Node.js API. Queries " },
+              { del: "was", ins: "were" },
+              { t: " slow so I " },
+              { del: "put", ins: "added" },
+              { t: " composite indexes in PostgreSQL-16 (<script>alert(1)<\/script>)." }
+            ],
+            fixes: [
+              { old: "I migrate payments-v2-reconciliation-worker-eu-west-1.internal.example.test", better: "I migrated the payments reconciliation worker", why: "El verbo va en pasado y al hablar conviene acortar el identificador técnico." },
+              { old: "from monolith", better: "from a monolith", why: "«Monolith» es contable y necesita artículo («a»)." },
+              { old: "Queries was slow", better: "Queries were slow", why: "«Queries» es plural." },
+              { old: "I put composite indexes", better: "I added composite indexes", why: "En inglés técnico se usa «add indexes» o «create indexes»." }
+            ],
+            missingTip: "Te faltaron 3 ideas confirmadas. En el reintento prioriza el cuello de botella y el resultado del equipo."
+          },
+          agentReview: {
+            agentName: "Claude",
+            dateLabel: "Conversación del 31 de diciembre de 2026",
+            missingFact: "El equipo redujo la latencia p99 de conciliación bancaria en horas pico.",
+            items: [
+              { id: "wa0", said: "I work in createIdempotentPaymentIntentWithRetry() since 2019.", better: "I have worked on createIdempotentPaymentIntentWithRetry() since 2019.", why: "Acción que empezó en 2019 y continúa; además se usa «work on» para un módulo.", type: "Gramática", opinion: false, checked: true },
+              { id: "wa1", said: "<b>raw</b> &amp; **markdown** depends of the queue.", better: "The retry policy depends on the queue.", why: "Prueba de escape literal y corrección de preposición «depend on».", type: "Gramática", opinion: false, checked: true },
+              { id: "wa2", said: "a", better: "a monolith", why: "Faltaba el sustantivo tras el artículo en una frase interrumpida.", type: "Claridad", opinion: false, checked: true },
+              { id: "wa3", said: "Benachrichtigungseinstellungen", better: "notification settings", why: "Término largo sin espacios mezclado en inglés.", type: "Vocabulario", opinion: false, checked: true },
+              { id: "wa4", said: "idempotency / reconciliation", better: "idempotency / reconciliation", why: "El acento cayó en la sílaba equivocada según la transcripción del agente.", type: "Pronunciación · según tu agente", opinion: true, checked: false },
+              { id: "wa5", said: "PostgreSQL", better: "PostgreSQL", why: "Se oyó cortado al final de la frase.", type: "Pronunciación · según tu agente", opinion: true, checked: false }
+            ]
+          },
+          progress: {
+            dueCount: 4,
+            totalAttempts: 1284,
+            dueItems: [
+              { title: "Explicar migración de payments-v2-reconciliation-worker-eu-west-1.internal.example.test", when: "Hoy · Jueves 31 de diciembre de 2026", cadence: "Día 1", nextHelp: "Sin pistas", detail: "La última vez abriste Palabras clave a mitad del intento.", today: true, href: "#practica" },
+              { title: "Presentarte para Staff Platform Engineer, Multi-Region Billing & Reconciliation", when: "Hoy · Jueves 31 de diciembre de 2026", cadence: "Día 3", nextHelp: "Palabras clave", detail: "Pendiente desde ayer.", today: true, href: "#practica" },
+              { title: "4 fallos de tu conversación con Claude (idempotency y preposiciones)", when: "Hoy · Jueves 31 de diciembre de 2026", cadence: "Día 3", nextHelp: "Palabras clave", detail: "Incluye solo los fallos que marcaste.", today: true, href: "#agente-revisar" },
+              { title: "Explicar particionado mensual en PostgreSQL 16", when: "Domingo 3 de enero de 2027", cadence: "Día 7", nextHelp: "Sin pistas", detail: "Siguiente repaso largo.", today: false, href: "#practica" }
+            ],
+            oralDays: ["14 dic", "15 dic", "18 dic", "21 dic", "24 dic", "28 dic", "Hoy"],
+            oralLevels: [0, 0, 1, 1, 1, 2, null],
+            writtenDays: ["10 dic", "12 dic", "16 dic", "20 dic", "26 dic", "30 dic"],
+            writtenLevels: [0, 0, 0, 1, 1, 2]
+          }
+        }
+      };
+
+      /* Estado interactivo por sesión */
+      const state = {
+        mode: new URLSearchParams(location.search).get("data") === "worst" ? "worst" : "demo",
+        screen: "inicio",
+        heroLevel: 0,
+        practiceLevel: 0,
+        highestHelpUsed: 0,
+        practiceInput: "voice", // voice | text
+        isRecording: false,
+        factsTrayOpen: false,
+        factOverrides: {}, // id -> { status, text, note }
+        agentChecked: {},  // id -> boolean
+        confirmReset: false
+      };
+
+      const SCREENS = {
+        inicio: "Inicio",
+        hechos: "Hechos confirmados",
+        practica: "Práctica",
+        revision: "Revisión",
+        "agente-revisar": "Fallos de tu agente",
+        progreso: "Repasos y progreso"
+      };
+
+      const mainEl = document.getElementById("contenido");
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("is-show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("is-show"), 2600);
+      }
+
+      function getData() {
+        return DATASETS[state.mode];
+      }
+
+      function getFactState(f) {
+        const ov = state.factOverrides[`${state.mode}:${f.id}`];
+        return ov ? { ...f, ...ov } : f;
+      }
+
+      function getAgentChecked(item) {
+        const key = `${state.mode}:${item.id}`;
+        return key in state.agentChecked ? state.agentChecked[key] : item.checked;
+      }
+
+      /* Render de frase con palabras que se ocultan sin mover el layout */
+      function renderSay(text, level) {
+        const tokens = text.split(" ").map((raw) => {
+          const isKey = raw.startsWith("*");
+          const word = isKey ? raw.slice(1) : raw;
+          const visible = level === 0 || (level === 1 && isKey);
+          const cls = visible ? (isKey ? "w key" : "w") : "w gap";
+          const aria = visible ? "" : ' aria-hidden="true"';
+          return `<span class="${cls}" data-iskey="${isKey ? "1" : "0"}"${aria}><span class="w-inner">${esc(word)}</span></span>`;
+        }).join("");
+        return `<p class="say" lang="en">${tokens}</p>`;
+      }
+
+      function applySayLevel(container, level) {
+        container.querySelectorAll(".say .w").forEach((el) => {
+          const isKey = el.dataset.iskey === "1";
+          const visible = level === 0 || (level === 1 && isKey);
+          el.className = visible ? (isKey ? "w key" : "w") : "w gap";
+          if (visible) el.removeAttribute("aria-hidden");
+          else el.setAttribute("aria-hidden", "true");
+        });
+      }
+
+      function renderWave(count, played, live) {
+        const bars = Array.from({ length: count }, (_, i) => {
+          const h = Math.round(7 + 30 * Math.abs(Math.sin(i * 0.85) * Math.cos(i * 0.27 + 0.5)));
+          const off = !live && i >= played ? ' class="off"' : "";
+          return `<i${off} style="height:${h}px"></i>`;
+        }).join("");
+        return `<div class="wave${live ? " is-live" : ""}" aria-hidden="true">${bars}</div>`;
+      }
+
+      /* 1. INICIO */
+      function viewInicio(d) {
+        const demoNote = state.heroLevel === 0
+          ? "Empiezas leyendo la frase completa en voz alta."
+          : state.heroLevel === 1
+            ? "Solo quedan tus palabras clave. Rellenas los huecos hablando."
+            : "Sin pistas: dices tu experiencia con tus propias palabras.";
+
+        return `
+          <div class="wrap stack-xl">
+            <section class="hero-grid">
+              <div class="stack-l min0">
+                <div class="stack-s">
+                  <span class="eyebrow">Entrenador oral para TI · Español → Inglés</span>
+                  <h1 class="hero-title">Lee primero.<br>Habla sin guion después.</h1>
+                  <p class="lead">Si lees inglés técnico pero te bloqueas al hablar en entrevistas, aquí practicas con hechos reales de tu CV. La ayuda se retira en tres pasos hasta que respondes por tu cuenta.</p>
+                </div>
+                <div class="row cta-row">
+                  <a class="btn" href="#practica">Probar sin cuenta</a>
+                  <a class="btn sec" href="#hechos">Ver ejemplo de ${esc(d.candidate.split(" ")[0])}</a>
+                </div>
+                <p class="small muted">Sin registro ni contraseñas. Tu práctica se guarda solo en este navegador; nunca guardamos tu PDF ni tu audio.</p>
+              </div>
+
+              <div class="card-cue stack" id="hero-cue-card">
+                <div class="between">
+                  <span class="eyebrow">Prueba cómo desaparece la ayuda</span>
+                  <span class="tag accent" id="hero-level-tag">${esc(LEVEL_LABELS[state.heroLevel])}</span>
+                </div>
+                <div class="seg" id="hero-seg" role="group" aria-label="Nivel de apoyo de ejemplo" data-active="${state.heroLevel}">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  ${LEVEL_LABELS.map((l, i) => `
+                    <button type="button" class="seg-btn" data-hero-level="${i}" aria-pressed="${state.heroLevel === i}">${l}</button>
+                  `).join("")}
+                </div>
+                <div style="padding: 8px 0 4px;">
+                  ${renderSay(d.heroPhrase, state.heroLevel)}
+                </div>
+                <p class="small muted" id="hero-level-note">${esc(demoNote)}</p>
+              </div>
+            </section>
+
+            <section class="stack">
+              <div class="between">
+                <h2>Dos habilidades para empezar</h2>
+                <span class="small muted">Mismo método, solo con hechos que tú confirmas</span>
+              </div>
+              <div class="skills-grid">
+                ${d.skills.map((s) => `
+                  <article class="skill-card">
+                    <div class="stack-s">
+                      <div class="between">
+                        <h3>${esc(s.title)}</h3>
+                        <span class="tag">${esc(s.factsNote)}</span>
+                      </div>
+                      <p class="skill-quote" lang="en">“${esc(s.question)}”</p>
+                      <p class="small muted">${esc(s.desc)}</p>
+                    </div>
+                    <div>
+                      <a class="btn sec sm" href="#practica">Practicar ahora ${ICONS.arrow}</a>
+                    </div>
+                  </article>
+                `).join("")}
+              </div>
+            </section>
+
+            <section class="stack">
+              <h2>Cómo funciona una sesión</h2>
+              <div class="how-strip">
+                <div class="how-item">
+                  <span class="how-num">01 · HECHOS REALES</span>
+                  <p class="small">Subes tu CV en PDF y confirmas qué hiciste tú y qué hizo tu equipo. Nada inventado entra en tus respuestas.</p>
+                </div>
+                <div class="how-item">
+                  <span class="how-num">02 · RETIRO DE AYUDA</span>
+                  <p class="small">Pasas de frase completa a palabras clave y luego respondes una pregunta nueva sin pistas.</p>
+                </div>
+                <div class="how-item">
+                  <span class="how-num">03 · REPASO A 1, 3 Y 7 DÍAS</span>
+                  <p class="small">Vuelves días después para comprobar retención real. Opcionalmente traes fallos de tu propio agente de voz.</p>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
+      /* 2. HECHOS */
+      function viewHechos(d) {
+        const facts = d.facts.map(getFactState);
+        const confirmed = facts.filter((f) => f.status === "confirmed").length;
+        const pending = facts.filter((f) => f.status === "pending");
+        const activeTotal = facts.filter((f) => f.status !== "discarded").length;
+        const canContinue = pending.length === 0 && confirmed > 0;
+
+        // Ordenar: pendientes arriba para que el bloqueo sea imposible de perder
+        const ordered = [
+          ...facts.filter((f) => f.status === "pending"),
+          ...facts.filter((f) => f.status === "confirmed"),
+          ...facts.filter((f) => f.status === "discarded")
+        ];
+
+        return `
+          <div class="wrap stack-l">
+            <div class="between">
+              <div class="stack-xs min0">
+                <span class="eyebrow">Paso previo · Fidelidad al CV</span>
+                <h1>¿Esto es lo que hiciste tú?</h1>
+                <p class="lead">Solo los hechos confirmados entran en tus tarjetas de práctica. Si algo fue del equipo o no aplica, acláralo aquí.</p>
+              </div>
+              <div class="row-s">
+                <span class="tag ${pending.length ? "warn" : "ok"}">${pending.length ? `${ICONS.warn} ${plural(pending.length, "pendiente", "pendientes")}` : `${ICONS.check} Todo confirmado`}</span>
+                <span class="tag tnum">${nf.format(confirmed)} de ${nf.format(activeTotal)} activos</span>
+              </div>
+            </div>
+
+            <div class="facts-grid">
+              <section class="stack" aria-label="Texto extraído del CV">
+                <div class="between">
+                  <h2>Tu CV leído</h2>
+                  <span class="xs muted">No guardamos el PDF</span>
+                </div>
+                <div class="cv-paper">
+                  <div class="cv-filebar">
+                    ${ICONS.file}
+                    <div class="min0" style="flex:1">
+                      <div class="cv-filename" title="${esc(d.cvFile)}">${esc(d.cvFile)}</div>
+                      <div class="xs muted" style="overflow-wrap:anywhere">${esc(d.cvMeta)}</div>
+                    </div>
+                  </div>
+                  <div class="stack-s">
+                    <p><strong>${esc(d.candidate)}</strong><br><span class="muted">${esc(d.role)}</span></p>
+                    <p class="xs muted" style="text-transform:uppercase;letter-spacing:.05em;font-weight:700">Fragmentos detectados</p>
+                    ${d.cvBlocks.map((b) => {
+                      const f = facts.find((x) => x.id === b.id);
+                      const isPend = f ? f.status === "pending" : b.pending;
+                      return `<p><mark data-cv-id="${esc(b.id)}" class="${isPend ? "pending" : ""}">${esc(b.text)}</mark></p>`;
+                    }).join("")}
+                  </div>
+                </div>
+              </section>
+
+              <section class="stack facts-col-list" aria-label="Lista de hechos para confirmar">
+                <div class="between">
+                  <h2>Hechos para tus respuestas</h2>
+                  <span class="small muted">Vacante: ${esc(d.vacancy)}</span>
+                </div>
+
+                <ul class="fact-list">
+                  ${ordered.map((f) => {
+                    if (f.status === "pending") {
+                      return `
+                        <li class="fact-card is-pending" data-fact-hover="${esc(f.id)}">
+                          <div class="fact-top">
+                            <p class="fact-text">${esc(f.text)}</p>
+                            <span class="tag warn">Falta tu respuesta</span>
+                          </div>
+                          <p class="small" style="color:var(--warn-text)">${esc(f.question)}</p>
+                          <div class="row-s">
+                            <button type="button" class="btn sm" data-fact-action="mine" data-fact-id="${esc(f.id)}">Lo hice yo</button>
+                            <button type="button" class="btn sec sm" data-fact-action="team" data-fact-id="${esc(f.id)}">Fue del equipo</button>
+                            <button type="button" class="btn ghost sm" data-fact-action="discard" data-fact-id="${esc(f.id)}">Descartar</button>
+                          </div>
+                          <span class="xs muted">Origen: ${esc(f.source)}</span>
+                        </li>
+                      `;
+                    }
+                    if (f.status === "discarded") {
+                      return `
+                        <li class="fact-card is-discarded" data-fact-hover="${esc(f.id)}">
+                          <div class="fact-top">
+                            <p class="fact-text" style="text-decoration:line-through">${esc(f.text)}</p>
+                            <span class="tag">Descartado</span>
+                          </div>
+                          <div class="between">
+                            <span class="xs muted">No entrará en tus respuestas.</span>
+                            <button type="button" class="btn ghost sm" data-fact-action="restore" data-fact-id="${esc(f.id)}">Recuperar</button>
+                          </div>
+                        </li>
+                      `;
+                    }
+                    return `
+                      <li class="fact-card" data-fact-hover="${esc(f.id)}">
+                        <div class="fact-top">
+                          <p class="fact-text">${esc(f.text)}</p>
+                          <span class="tag ok">${ICONS.check} Confirmado</span>
+                        </div>
+                        <div class="between">
+                          <span class="xs muted">Origen: ${esc(f.source)}${f.note ? ` · ${esc(f.note)}` : ""}</span>
+                          <button type="button" class="btn ghost sm" data-fact-action="discard" data-fact-id="${esc(f.id)}">Quitar</button>
+                        </div>
+                      </li>
+                    `;
+                  }).join("")}
+                </ul>
+
+                <div class="row cta-row" style="padding-top:4px">
+                  ${canContinue
+                    ? `<a class="btn" href="#practica">Empezar a practicar ${ICONS.arrow}</a>`
+                    : `<button type="button" class="btn" disabled>Responde ${plural(pending.length, "el hecho pendiente", "los hechos pendientes")} para continuar</button>`
+                  }
+                  <a class="btn sec" href="#practica">Ir a práctica con los confirmados</a>
+                </div>
+              </section>
+            </div>
+          </div>
+        `;
+      }
+
+      /* 3. PRÁCTICA (Escenario enfocado con cambio real entre 3 niveles de apoyo) */
+      function viewPractica(d) {
+        const p = d.practice;
+        const lv = state.practiceLevel;
+        const highest = LEVEL_LABELS[state.highestHelpUsed];
+
+        return `
+          <div class="wrap-stage stack-l">
+            <div class="stack-xs">
+              <div class="between">
+                <span class="eyebrow">${esc(p.skillLabel)}</span>
+                <div class="mode-switch" role="group" aria-label="Modo de respuesta">
+                  <button type="button" data-input-mode="voice" aria-pressed="${state.practiceInput === "voice"}">Voz</button>
+                  <button type="button" data-input-mode="text" aria-pressed="${state.practiceInput === "text"}">Texto</button>
+                </div>
+              </div>
+              <h1 class="question-en" lang="en">${esc(p.questionEn)}</h1>
+              <p class="small muted">${esc(p.questionEs)}</p>
+            </div>
+
+            <section class="card-cue stack-l" id="practice-cue-card" aria-label="Tarjeta de ensayo">
+              <div class="stack-s">
+                <div class="between">
+                  <span class="small" style="font-weight:700">Nivel de apoyo</span>
+                  <span class="xs muted">Mayor ayuda vista en este intento: <strong id="highest-help-label" style="color:var(--ink)">${esc(highest)}</strong></span>
+                </div>
+                <div class="seg" id="practice-seg" role="group" aria-label="Nivel de apoyo" data-active="${lv}">
+                  <span class="seg-thumb" aria-hidden="true"></span>
+                  ${LEVEL_LABELS.map((l, i) => `
+                    <button type="button" class="seg-btn" data-practice-level="${i}" aria-pressed="${lv === i}">${l}</button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="cue-lines" id="practice-cue-lines" aria-live="polite">
+                ${p.lines.map((line) => renderSay(line, lv)).join("")}
+                <p class="xs muted" id="practice-level-hint">${
+                  lv === 0
+                    ? "Lee la frase completa en voz alta para ganar ritmo."
+                    : lv === 1
+                      ? "Solo quedan las palabras clave. Completa el resto hablando."
+                      : "Sin pistas a la vista: responde con tus palabras. Si subes el apoyo, queda anotado en este intento."
+                }</p>
+              </div>
+
+              ${state.practiceInput === "voice"
+                ? `<div class="stack">
+                     <div class="rec-bar">
+                       <button type="button" class="mic-btn${state.isRecording ? " is-rec" : ""}" id="btn-mic" aria-pressed="${state.isRecording}" aria-label="${state.isRecording ? "Detener grabación" : "Grabar respuesta"}">
+                         ${state.isRecording ? ICONS.stop : ICONS.mic}
+                       </button>
+                       ${renderWave(48, 34, state.isRecording)}
+                       <span class="mono small">${state.isRecording ? "0:04 · Grabando" : esc(p.duration)}</span>
+                     </div>
+                     <div class="row cta-row">
+                       <a class="btn" href="#revision">Enviar respuesta ${ICONS.arrow}</a>
+                       <button type="button" class="btn sec" id="btn-playback">${ICONS.play} Escucharme</button>
+                     </div>
+                   </div>`
+                : `<div class="stack">
+                     <div class="notice accent">
+                       <div><strong>Práctica escrita:</strong> este intento se guarda separado de tu progreso oral y no genera evaluación de pronunciación.</div>
+                     </div>
+                     <div class="stack-xs">
+                       <label for="written-answer" class="small" style="font-weight:700">Tu respuesta en inglés</label>
+                       <textarea id="written-answer" class="textarea" lang="en">${esc(p.writtenDraft)}</textarea>
+                     </div>
+                     <div class="row cta-row">
+                       <a class="btn" href="#revision">Enviar respuesta escrita ${ICONS.arrow}</a>
+                     </div>
+                   </div>`
+              }
+            </section>
+
+            <section class="drawer-box" aria-label="Hechos confirmados disponibles">
+              <button type="button" class="drawer-trigger" id="btn-facts-tray" aria-expanded="${state.factsTrayOpen}">
+                <span>Hechos confirmados para esta pregunta (${nf.format(p.factsUsed.length)})</span>
+                ${ICONS.chev}
+              </button>
+              <div class="drawer-panel${state.factsTrayOpen ? " is-open" : ""}">
+                <div class="drawer-inner">
+                  <ul class="drawer-list">
+                    ${p.factsUsed.map((f) => `<li><span style="color:var(--accent-ink)">•</span><span>${esc(f)}</span></li>`).join("")}
+                    <li style="padding-top:4px"><a href="#hechos" class="small" style="font-weight:600">Editar hechos confirmados</a></li>
+                  </ul>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
+      /* 4. REVISIÓN */
+      function viewRevision(d) {
+        const r = d.review;
+        const okCount = r.coverage.filter((c) => c.ok).length;
+        const transcriptHtml = r.transcriptParts.map((part) => {
+          if (part.del) {
+            return `<s>${esc(part.del)}</s><ins>${esc(part.ins)}</ins>`;
+          }
+          return esc(part.t);
+        }).join("");
+
+        return `
+          <div class="wrap-stage stack-l">
+            <div class="stack-s">
+              <span class="eyebrow">${esc(r.attemptMeta)}</span>
+              <h1>${esc(r.headline)}</h1>
+              <div class="coverage-list" aria-label="Ideas confirmadas comunicadas">
+                <span class="tag tnum">Ideas: ${nf.format(okCount)} de ${nf.format(r.coverage.length)}</span>
+                ${r.coverage.map((c) => `
+                  <span class="coverage-chip${c.ok ? "" : " miss"}">
+                    ${c.ok ? ICONS.check : ICONS.miss}
+                    <span>${esc(c.label)}${c.ok ? "" : " (faltó)"}</span>
+                  </span>
+                `).join("")}
+              </div>
+            </div>
+
+            <section class="card stack">
+              <div class="between">
+                <h2>Lo que dijiste</h2>
+                <button type="button" class="btn sec sm" id="btn-playback">${ICONS.play} Escucharme</button>
+              </div>
+              <p class="transcript" lang="en">${transcriptHtml}</p>
+              <p class="xs muted">Las correcciones respetan tus hechos confirmados. No asignamos notas de nivel de inglés.</p>
+            </section>
+
+            <section class="stack">
+              <h2>Para el próximo intento</h2>
+              <div class="stack-s">
+                ${r.fixes.map((fx) => `
+                  <article class="fix-card">
+                    <div class="fix-pair">
+                      <span class="fix-old" lang="en">${esc(fx.old)}</span>
+                      <span class="fix-arrow muted" aria-hidden="true">→</span>
+                      <span class="fix-new" lang="en">${esc(fx.better)}</span>
+                    </div>
+                    <p class="small muted">${esc(fx.why)}</p>
+                  </article>
+                `).join("")}
+              </div>
+            </section>
+
+            <div class="notice warn">
+              ${ICONS.warn}
+              <div><strong>Para recordar:</strong> ${esc(r.missingTip)}</div>
+            </div>
+
+            <div class="row cta-row">
+              <a class="btn" href="#practica" data-jump-level="1">Reintentar con palabras clave ${ICONS.arrow}</a>
+              <a class="btn sec" href="#progreso">Ver mis repasos</a>
+            </div>
+          </div>
+        `;
+      }
+
+      /* 5. AGENTE REVISAR */
+      function viewAgenteRevisar(d) {
+        const ag = d.agentReview;
+        const langItems = ag.items.filter((x) => !x.opinion);
+        const voiceItems = ag.items.filter((x) => x.opinion);
+        const selectedCount = ag.items.filter(getAgentChecked).length;
+
+        const renderPick = (item) => {
+          const checked = getAgentChecked(item);
+          return `
+            <li class="pick-card${item.opinion ? " is-opinion" : ""}">
+              <input class="pick-check" type="checkbox" id="pick-${esc(item.id)}" data-pick-id="${esc(item.id)}" ${checked ? "checked" : ""}>
+              <div class="pick-body">
+                <div class="between">
+                  <label class="pick-label" for="pick-${esc(item.id)}" lang="en">${esc(item.better)}</label>
+                  <span class="tag${item.opinion ? " warn" : ""}">${esc(item.type)}</span>
+                </div>
+                ${item.opinion ? "" : `<p class="small muted">Dijiste: <span class="en" lang="en" style="font-size:16px;color:var(--ink)">${esc(item.said)}</span></p>`}
+                <p class="small">${esc(item.why)}</p>
+              </div>
+            </li>
+          `;
+        };
+
+        return `
+          <div class="wrap stack-l">
+            <div class="stack-s">
+              <span class="eyebrow">Opcional · Resumen traído de ${esc(ag.agentName)}</span>
+              <h1>Elige qué fallos quieres practicar</h1>
+              <p class="lead">${esc(ag.agentName)} anotó ${plural(ag.items.length, "fallo", "fallos")} (${esc(ag.dateLabel)}). Desmarca lo que no reconozcas; nada se guarda sin tu confirmación.</p>
+            </div>
+
+            <div class="agent-grid">
+              <div class="stack-l min0">
+                <section class="stack-s">
+                  <div class="between">
+                    <h2>Expresión e idioma</h2>
+                    <span class="xs muted">Preseleccionados para practicar</span>
+                  </div>
+                  <ul class="fact-list">
+                    ${langItems.map(renderPick).join("")}
+                  </ul>
+                </section>
+
+                <section class="stack-s">
+                  <div class="between">
+                    <h2>Pronunciación (opinión de ${esc(ag.agentName)})</h2>
+                    <span class="tag warn">Sin marcar por defecto</span>
+                  </div>
+                  <p class="small muted">Tu agente no mide pronunciación acústica: esto es una opinión orientativa y no cuenta como práctica oral medida.</p>
+                  <ul class="fact-list">
+                    ${voiceItems.map(renderPick).join("")}
+                  </ul>
+                </section>
+
+                <div class="row cta-row">
+                  ${selectedCount > 0
+                    ? `<a class="btn" href="#practica" data-jump-level="1">Practicar ${plural(selectedCount, "fallo", "fallos")} ${ICONS.arrow}</a>`
+                    : `<button type="button" class="btn" disabled>Elige al menos 1 fallo</button>`
+                  }
+                  <a class="btn sec" href="#progreso">Guardar para mañana</a>
+                </div>
+              </div>
+
+              <aside class="stack min0">
+                <div class="card stack-s">
+                  <h3>Hecho confirmado que no contaste</h3>
+                  <p class="small">${esc(ag.missingFact)}</p>
+                  <a class="btn sec sm" href="#practica" data-jump-level="1">Practicarlo en mi proyecto</a>
+                </div>
+                <div class="card-soft stack-s">
+                  <h3>Límites de este resumen</h3>
+                  <p class="small muted">Lo escribió ${esc(ag.agentName)} fuera de Solutions-cards y puede equivocarse. Importar un fallo nunca modifica tus hechos confirmados.</p>
+                </div>
+              </aside>
+            </div>
+          </div>
+        `;
+      }
+
+      /* 6. PROGRESO */
+      function renderTrackTable(title, days, levels, isWritten) {
+        const rows = LEVEL_LABELS.map((label, rIdx) => {
+          const cells = days.map((_, dIdx) => {
+            const match = levels[dIdx] === rIdx;
+            const dot = match
+              ? `<span class="node-dot${isWritten ? " written" : ""}" title="${esc(days[dIdx])}: ${esc(label)}"></span>`
+              : `<span class="node-dot empty" aria-hidden="true"></span>`;
+            return `<td>${dot}</td>`;
+          }).join("");
+          return `<tr><th scope="row" class="rung">${esc(label)}</th>${cells}</tr>`;
+        }).join("");
+
+        return `
+          <article class="card stack">
+            <div class="between">
+              <h3>${esc(title)}</h3>
+              <span class="tag">${isWritten ? "Solo texto" : "Solo voz"}</span>
+            </div>
+            <div class="track-scroll">
+              <table class="track-matrix">
+                <caption class="skip-link">${esc(title)} por día y nivel de apoyo</caption>
+                <tbody>${rows}</tbody>
+                <tfoot>
+                  <tr>
+                    <td></td>
+                    ${days.map((day) => `<td>${esc(day)}</td>`).join("")}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </article>
+        `;
+      }
+
+      function viewProgreso(d) {
+        const pr = d.progress;
+        const todayCount = pr.dueItems.filter((x) => x.today).length;
+
+        return `
+          <div class="wrap stack-xl">
+            <div class="between">
+              <div class="stack-xs min0">
+                <span class="eyebrow">Retención a 1, 3 y 7 días</span>
+                <h1>${todayCount > 0 ? `Tienes ${plural(todayCount, "repaso", "repasos")} para hoy` : "Estás al día con tus repasos"}</h1>
+                <p class="lead">Medimos cuánta ayuda necesitaste en días distintos, no notas de nivel de inglés ni porcentajes de pronunciación.</p>
+              </div>
+              <span class="tag tnum">${plural(pr.totalAttempts, "intento registrado", "intentos registrados")}</span>
+            </div>
+
+            <section class="stack">
+              <h2>Próximos repasos</h2>
+              <div class="due-list">
+                ${pr.dueItems.map((item) => `
+                  <article class="due-card${item.today ? " is-today" : ""}">
+                    <div class="due-info">
+                      <div class="row-s">
+                        <span class="tag ${item.today ? "accent" : ""}">${esc(item.cadence)}</span>
+                        <span class="tag">${esc(item.nextHelp)}</span>
+                        <span class="xs muted">${esc(item.when)}</span>
+                      </div>
+                      <h3>${esc(item.title)}</h3>
+                      <p class="small muted">${esc(item.detail)}</p>
+                    </div>
+                    <a class="btn ${item.today ? "" : "sec"} sm" href="${item.href}" ${item.nextHelp === "Sin pistas" ? 'data-jump-level="2"' : 'data-jump-level="1"'}>
+                      ${item.today ? "Repasar ahora" : "Practicar antes"}
+                    </a>
+                  </article>
+                `).join("")}
+              </div>
+            </section>
+
+            <section class="stack">
+              <div class="stack-xs">
+                <h2>Ayuda que necesitaste por día</h2>
+                <p class="small muted">Explicar un proyecto. El avance oral y el avance escrito se muestran siempre por separado.</p>
+              </div>
+              <div class="tracks-grid">
+                ${renderTrackTable("Práctica oral", pr.oralDays, pr.oralLevels, false)}
+                ${renderTrackTable("Práctica escrita", pr.writtenDays, pr.writtenLevels, true)}
+              </div>
+            </section>
+
+            <section class="card-soft between">
+              <div class="stack-xs min0">
+                <h3>Tus datos viven en este navegador</h3>
+                <p class="small muted">Sin cuenta, nada sale de tu dispositivo. Si borras los datos locales, se reinician hechos y repasos.</p>
+              </div>
+              <div class="row-s">
+                ${state.confirmReset
+                  ? `<button type="button" class="btn danger sm" id="btn-reset-confirm">Confirmar borrado</button>
+                     <button type="button" class="btn sec sm" id="btn-reset-cancel">Cancelar</button>`
+                  : `<button type="button" class="btn danger sm" id="btn-reset">Borrar mis datos locales</button>`
+                }
+              </div>
+            </section>
+          </div>
+        `;
+      }
+
+      /* Renderizado principal */
+      function render() {
+        const d = getData();
+        let html = "";
+        switch (state.screen) {
+          case "hechos": html = viewHechos(d); break;
+          case "practica": html = viewPractica(d); break;
+          case "revision": html = viewRevision(d); break;
+          case "agente-revisar": html = viewAgenteRevisar(d); break;
+          case "progreso": html = viewProgreso(d); break;
+          default: html = viewInicio(d); break;
+        }
+        mainEl.innerHTML = html;
+
+        document.title = `${SCREENS[state.screen] || "Inicio"} · Solutions-cards`;
+        document.querySelectorAll("[data-nav]").forEach((a) => {
+          if (a.dataset.nav === state.screen) {
+            a.setAttribute("aria-current", "page");
+          } else {
+            a.removeAttribute("aria-current");
+          }
+        });
+
+        document.getElementById("toggle-demo").setAttribute("aria-pressed", String(state.mode === "demo"));
+        document.getElementById("toggle-worst").setAttribute("aria-pressed", String(state.mode === "worst"));
+      }
+
+      function syncHash() {
+        const id = location.hash.replace(/^#/, "");
+        state.screen = id in SCREENS ? id : "inicio";
+        state.confirmReset = false;
+        render();
+        window.scrollTo(0, 0);
+      }
+
+      function setDataMode(mode) {
+        if (state.mode === mode) return;
+        state.mode = mode;
+        const url = new URL(location.href);
+        if (mode === "worst") url.searchParams.set("data", "worst");
+        else url.searchParams.delete("data");
+        history.replaceState(null, "", url.toString());
+        render();
+      }
+
+      /* Delegación de eventos */
+      document.addEventListener("click", (e) => {
+        const heroBtn = e.target.closest("[data-hero-level]");
+        if (heroBtn) {
+          state.heroLevel = Number(heroBtn.dataset.heroLevel);
+          const card = document.getElementById("hero-cue-card");
+          const seg = document.getElementById("hero-seg");
+          if (card && seg) {
+            seg.dataset.active = String(state.heroLevel);
+            seg.querySelectorAll("[data-hero-level]").forEach((b) => {
+              b.setAttribute("aria-pressed", String(Number(b.dataset.heroLevel) === state.heroLevel));
+            });
+            applySayLevel(card, state.heroLevel);
+            const tag = document.getElementById("hero-level-tag");
+            const note = document.getElementById("hero-level-note");
+            if (tag) tag.textContent = LEVEL_LABELS[state.heroLevel];
+            if (note) {
+              note.textContent = state.heroLevel === 0
+                ? "Empiezas leyendo la frase completa en voz alta."
+                : state.heroLevel === 1
+                  ? "Solo quedan tus palabras clave. Rellenas los huecos hablando."
+                  : "Sin pistas: dices tu experiencia con tus propias palabras.";
+            }
+          }
+          return;
+        }
+
+        const pracBtn = e.target.closest("[data-practice-level]");
+        if (pracBtn) {
+          const next = Number(pracBtn.dataset.practiceLevel);
+          state.practiceLevel = next;
+          // Mayor ayuda vista: 0 (Frase completa) > 1 (Palabras clave) > 2 (Sin pistas)
+          if (next < state.highestHelpUsed) state.highestHelpUsed = next;
+          const card = document.getElementById("practice-cue-card");
+          const seg = document.getElementById("practice-seg");
+          if (card && seg) {
+            seg.dataset.active = String(next);
+            seg.querySelectorAll("[data-practice-level]").forEach((b) => {
+              b.setAttribute("aria-pressed", String(Number(b.dataset.practiceLevel) === next));
+            });
+            applySayLevel(card, next);
+            const hi = document.getElementById("highest-help-label");
+            if (hi) hi.textContent = LEVEL_LABELS[state.highestHelpUsed];
+            const hint = document.getElementById("practice-level-hint");
+            if (hint) {
+              hint.textContent = next === 0
+                ? "Lee la frase completa en voz alta para ganar ritmo."
+                : next === 1
+                  ? "Solo quedan las palabras clave. Completa el resto hablando."
+                  : "Sin pistas a la vista: responde con tus palabras. Si subes el apoyo, queda anotado en este intento.";
+            }
+          }
+          return;
+        }
+
+        const modeBtn = e.target.closest("[data-input-mode]");
+        if (modeBtn) {
+          state.practiceInput = modeBtn.dataset.inputMode;
+          state.isRecording = false;
+          render();
+          return;
+        }
+
+        const jumpLink = e.target.closest("[data-jump-level]");
+        if (jumpLink) {
+          const lv = Number(jumpLink.dataset.jumpLevel);
+          state.practiceLevel = lv;
+          state.highestHelpUsed = lv;
+          return;
+        }
+
+        const micBtn = e.target.closest("#btn-mic");
+        if (micBtn) {
+          state.isRecording = !state.isRecording;
+          showToast(state.isRecording ? "Grabando respuesta (simulado)..." : "Grabación detenida. Lista para enviar.");
+          render();
+          return;
+        }
+
+        if (e.target.closest("#btn-playback")) {
+          showToast("Reproduciendo tu último intento (simulado).");
+          return;
+        }
+
+        const trayBtn = e.target.closest("#btn-facts-tray");
+        if (trayBtn) {
+          state.factsTrayOpen = !state.factsTrayOpen;
+          trayBtn.setAttribute("aria-expanded", String(state.factsTrayOpen));
+          const panel = trayBtn.nextElementSibling;
+          if (panel) panel.classList.toggle("is-open", state.factsTrayOpen);
+          return;
+        }
+
+        const factBtn = e.target.closest("[data-fact-action]");
+        if (factBtn) {
+          const id = factBtn.dataset.factId;
+          const action = factBtn.dataset.factAction;
+          const orig = getData().facts.find((x) => x.id === id);
+          if (!orig) return;
+          const key = `${state.mode}:${id}`;
+          if (action === "mine") {
+            state.factOverrides[key] = { status: "confirmed", text: orig.mineText || orig.text, note: "Confirmado como tuyo" };
+            showToast("Hecho confirmado como tuyo.");
+          } else if (action === "team") {
+            state.factOverrides[key] = { status: "confirmed", text: orig.teamText || orig.text, note: "Confirmado como del equipo" };
+            showToast("Hecho confirmado como logro del equipo.");
+          } else if (action === "discard") {
+            state.factOverrides[key] = { status: "discarded" };
+            showToast("Hecho descartado de tus respuestas.");
+          } else if (action === "restore") {
+            delete state.factOverrides[key];
+            showToast("Hecho restaurado.");
+          }
+          render();
+          return;
+        }
+
+        if (e.target.closest("#btn-reset")) {
+          state.confirmReset = true;
+          render();
+          return;
+        }
+        if (e.target.closest("#btn-reset-cancel")) {
+          state.confirmReset = false;
+          render();
+          return;
+        }
+        if (e.target.closest("#btn-reset-confirm")) {
+          state.factOverrides = {};
+          state.agentChecked = {};
+          state.confirmReset = false;
+          showToast("Datos locales borrados en esta sesión.");
+          render();
+        }
+      });
+
+      document.addEventListener("change", (e) => {
+        const pick = e.target.closest("[data-pick-id]");
+        if (pick) {
+          state.agentChecked[`${state.mode}:${pick.dataset.pickId}`] = pick.checked;
+          render();
+        }
+      });
+
+      /* Resaltado cruzado hecho ↔ CV */
+      document.addEventListener("mouseover", (e) => {
+        const card = e.target.closest("[data-fact-hover]");
+        document.querySelectorAll("mark.is-linked").forEach((m) => m.classList.remove("is-linked"));
+        if (card) {
+          const mark = document.querySelector(`mark[data-cv-id="${card.dataset.factHover}"]`);
+          if (mark) mark.classList.add("is-linked");
+        }
+      });
+
+      document.getElementById("toggle-demo").addEventListener("click", () => setDataMode("demo"));
+      document.getElementById("toggle-worst").addEventListener("click", () => setDataMode("worst"));
+
+      window.addEventListener("hashchange", syncHash);
+      syncHash();
+    })();
+  </script>
+</body>
+</html>

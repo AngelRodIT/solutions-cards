@@ -22,6 +22,9 @@ equipo-t3/sesiones.json
 equipo-t3/tareas.json
 equipo-t3/*.local.json
 
+# Generated design screens
+docs/diseno/alternativas/inicial/pantallas/
+
 # Operating system files
 .DS_Store
 

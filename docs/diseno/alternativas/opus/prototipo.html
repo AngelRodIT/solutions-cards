@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solutions-cards</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Zilla+Slab:wght@400;500;600&display=swap">
+<style>
+/* Un solo objeto: la tarjeta. El rotulador amarillo significa siempre lo mismo: "esto te lo llevas".
+   Mesa clara para preparar y revisar; pizarra oscura para hablar. */
+:root {
+  --mesa: #dde6e1;
+  --card: #ffffff;
+  --ink: #14251f;
+  --ink-2: #45574f;
+  --rule: #d3ded8;
+  --edge: #b3c3bb;
+  --line: #6c8077;
+  --pizarra: #17352f;
+  --pizarra-2: #23463e;
+  --tiza: #f0f5f2;
+  --tiza-2: #b4cabf;
+  --marca: #ffdf3d;
+  --danger: #9a2b12;
+  --bg: var(--mesa);
+  --fg: var(--ink);
+  --fg-2: var(--ink-2);
+  --hair: var(--edge);
+  --focus: var(--ink);
+  --r: 6px;
+  --ui: "Instrument Sans", ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif;
+  --en: "Zilla Slab", "Roboto Slab", Rockwell, Georgia, serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --tool: 56px;
+}
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; }
+body { font: 400 1rem/1.5 var(--ui); background: var(--bg); color: var(--fg); min-height: 100vh; display: flex; flex-direction: column; }
+.stage { --bg: var(--pizarra); --fg: var(--tiza); --fg-2: var(--tiza-2); --hair: #3d6258; --focus: var(--marca); background: var(--bg); color: var(--fg); }
+.card { --fg: var(--ink); --fg-2: var(--ink-2); --hair: var(--rule); --focus: var(--ink); color: var(--fg); }
+h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+ul, ol { list-style: none; }
+h1 { font-size: 2.375rem; line-height: 1.12; letter-spacing: -0.018em; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+h1:focus { outline: none; }
+h2 { font-size: 1.3125rem; line-height: 1.3; letter-spacing: -0.01em; font-weight: 600; }
+h3 { font-size: 1rem; line-height: 1.4; font-weight: 600; }
+p, li, h2, h3 { overflow-wrap: anywhere; }
+svg { display: block; flex: none; }
+.en { font-family: var(--en); }
+.mute { color: var(--fg-2); }
+.small { font-size: .875rem; }
+.num { font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.wrap { width: 100%; max-width: 1184px; margin: 0 auto; padding: 0 24px; }
+.skip { position: absolute; left: 16px; top: -60px; z-index: 30; background: var(--marca); color: var(--ink); padding: 10px 16px; border-radius: var(--r); font-weight: 600; }
+.skip:focus { top: 12px; }
+#app { flex: 1; display: flex; flex-direction: column; padding-bottom: var(--tool); }
+main { flex: 1; display: flex; flex-direction: column; }
+
+/* Enlaces y botones */
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.link { background: none; border: 0; padding: 10px 0; margin: -10px 0; font: 600 .9375rem/1.4 var(--ui); color: var(--fg); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; text-align: left; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 11px 20px; border-radius: var(--r); border: 1.5px solid var(--pizarra); background: var(--pizarra); color: #fff; font: 600 1rem/1.25 var(--ui); text-decoration: none; text-align: center; cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
+.btn.sec { background: transparent; color: var(--fg); border-color: var(--line); }
+.stage .btn:not(.sec) { background: var(--marca); border-color: var(--marca); color: var(--ink); }
+.stage .btn.sec { border-color: #7f9f93; }
+.btn:active, .opt:active, .mic:active, .help:active { transform: scale(0.97); }
+.btn[aria-disabled="true"] { background: transparent; border: 1.5px dashed var(--line); color: var(--fg-2); cursor: not-allowed; transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(.sec):not([aria-disabled="true"]):hover { background: var(--pizarra-2); }
+  .stage .btn:not(.sec):hover { background: #ffe97a; }
+  .btn.sec:hover { background: rgb(20 37 31 / .07); }
+  .stage .btn.sec:hover { background: rgb(255 255 255 / .09); }
+  .link:hover { text-decoration-thickness: 2px; }
+  .help:hover { background: #eaf0ed; }
+  .opt:hover { border-color: var(--ink); }
+}
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+
+/* Cabecera */
+.top { border-bottom: 1px solid var(--hair); }
+.top .wrap { display: flex; align-items: center; gap: 8px 36px; min-height: 68px; }
+.brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; font-size: 1.0625rem; letter-spacing: -0.01em; text-decoration: none; }
+.nav { display: flex; gap: 28px; }
+.nav a { display: flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; color: var(--fg-2); }
+.nav a[aria-current] { color: var(--fg); font-weight: 600; text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 3px; text-underline-offset: 8px; }
+.stage .nav a[aria-current] { text-decoration-color: var(--marca); }
+.top .end { margin-left: auto; }
+
+/* La tarjeta */
+.card { background: var(--card); border-radius: var(--r); padding: 18px 24px 24px; display: flex; flex-direction: column; min-width: 0; }
+.card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.card-h .t { min-width: 0; padding-top: 7px; font-weight: 600; font-size: .9375rem; line-height: 1.4; display: flex; gap: 10px; }
+.card-h .t b { font-variant-numeric: tabular-nums; }
+.card-h .t span { overflow-wrap: anywhere; transition: opacity 140ms ease; }
+.card[data-l="2"] .card-h .t span { opacity: 0; }
+.help { flex: none; min-height: 36px; padding: 6px 12px; margin-right: -12px; border: 0; border-radius: var(--r); background: transparent; font: 600 .875rem/1.3 var(--ui); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; position: relative; transition: transform 160ms var(--ease-out); }
+.help::after { content: ""; position: absolute; inset: -4px 0; }
+.ink { --fs: 28px; --lh: 44px; flex: 1; margin-top: 4px; font: 500 var(--fs)/var(--lh) var(--en); background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px), var(--rule) var(--lh)); overflow-wrap: anywhere; }
+/* Si una pausa no cabe en su renglón, la continuación va sangrada. */
+.ln { display: block; padding-left: .8em; text-indent: -.8em; }
+.k, .mk { background: linear-gradient(transparent 12%, var(--marca) 12%, var(--marca) 94%, transparent 94%); padding: 0 .07em; margin: 0 -.07em; border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Pedir ayuda es inmediato (140 ms); retirarla es más lento para ver qué queda. */
+.w, .k { transition: opacity 140ms ease; }
+.card[data-l="1"] .w, .card[data-l="2"] .w, .card[data-l="2"] .k { opacity: 0; transition: opacity 280ms ease; user-select: none; }
+.card.hole { background: transparent; border: 1.5px dashed #7f9f93; color: var(--tiza); --fg: var(--tiza); --fg-2: var(--tiza-2); --focus: var(--marca); gap: 12px; }
+
+/* Selector de ayuda. La copia activa se recorta: fondo y texto cambian a la vez. */
+.seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-radius: var(--r); background: var(--seg, rgb(255 255 255 / .1)); }
+.card .seg { --seg: #e9efec; }
+.seg label, .seg .on > span { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 48px; padding: 8px 16px; font-weight: 600; font-size: .9375rem; line-height: 1.25; cursor: pointer; }
+.seg small { font-size: .875rem; font-weight: 400; line-height: 1.4; margin-top: 2px; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; z-index: 2; }
+.seg .on { position: absolute; inset: 0; display: grid; grid-template-columns: inherit; background: var(--marca); color: var(--ink); pointer-events: none; transition: clip-path 250ms var(--ease-in-out); }
+.seg[data-l="0"] .on { clip-path: inset(4px calc(66.66% + 2px) 4px 4px round 4px); }
+.seg[data-l="1"] .on { clip-path: inset(4px calc(33.33% + 2px) 4px calc(33.33% + 2px) round 4px); }
+.seg[data-l="2"] .on { clip-path: inset(4px 4px 4px calc(66.66% + 2px) round 4px); }
+
+/* Inicio */
+.hero { padding: 48px 0 64px; }
+.hero-top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 64px; align-items: end; margin-bottom: 40px; }
+.hero h1 { font-size: 3.5rem; line-height: 1.06; letter-spacing: -0.025em; }
+.lead { font-size: 1.125rem; line-height: 1.5; color: var(--fg-2); max-width: 52ch; }
+.hero .lead { margin-bottom: 24px; }
+.big { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px 56px; padding: 28px 36px 36px; }
+.big .ink { --fs: 50px; --lh: 72px; letter-spacing: -0.01em; }
+.big .seg { grid-template-columns: 1fr; grid-auto-rows: 1fr; align-self: stretch; }
+.big .seg label, .big .seg .on > span { align-items: flex-start; text-align: left; padding: 10px 20px; font-size: 1.0625rem; }
+.big .seg .on { grid-auto-rows: 1fr; }
+.big .seg[data-l="0"] .on { clip-path: inset(4px 4px calc(66.66% + 2px) 4px round 4px); }
+.big .seg[data-l="1"] .on { clip-path: inset(calc(33.33% + 2px) 4px calc(33.33% + 2px) 4px round 4px); }
+.big .seg[data-l="2"] .on { clip-path: inset(calc(66.66% + 2px) 4px 4px 4px round 4px); }
+.asks { padding-block: 56px 64px; display: flex; flex-direction: column; gap: 28px; }
+.ask { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 8px 32px; align-items: center; padding: 24px 0; border-top: 1px solid var(--hair); }
+.ask .en { font-size: 1.75rem; line-height: 1.2; font-weight: 500; }
+.asks ul { border-bottom: 1px solid var(--hair); }
+
+/* Páginas de mesa */
+.page { padding-block: 48px 64px; display: flex; flex-direction: column; gap: 36px; }
+.head { display: flex; flex-direction: column; gap: 12px; }
+
+/* Hechos */
+.ask-card { gap: 20px; padding: 26px 28px 28px; }
+.quote { font-size: 1.3125rem; line-height: 1.45; font-weight: 500; text-wrap: pretty; }
+.opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.opt { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px 18px; min-height: 48px; background: #fff; color: var(--ink); border: 1.5px solid var(--line); border-radius: var(--r); font: 600 1rem/1.35 var(--ui); cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease; }
+.opt > span { font-weight: 400; font-size: .875rem; color: var(--ink-2); }
+.opt .en { font-size: 1.25rem; line-height: 1.3; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.opt .t { display: flex; align-items: flex-start; gap: 10px; }
+.opt .t::before { content: ""; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; }
+.opt[aria-pressed="true"] { border-color: var(--ink); background: #fff7c9; }
+.opt[aria-pressed="true"] .t::before { border: 6px solid var(--ink); }
+.facts { border-bottom: 1px solid var(--hair); }
+.fact { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto; gap: 4px 32px; padding: 16px 0; border-top: 1px solid var(--hair); align-items: baseline; }
+.fact strong { font-weight: 600; }
+.cols-h { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 42px; gap: 32px; padding-bottom: 12px; align-items: end; }
+.field { width: 100%; border: 1.5px solid var(--line); border-radius: var(--r); background: #fff; color: var(--ink); padding: 12px 14px; font: 400 1rem/1.5 var(--ui); resize: vertical; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+
+/* Práctica */
+.talk { flex: 1; display: flex; flex-direction: column; gap: 32px; padding-block: 36px 0; }
+.talk-h { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 20px 48px; align-items: end; }
+.q { font: 500 2.5rem/1.12 var(--en); letter-spacing: -0.015em; }
+h1.q.es { font-family: var(--ui); font-weight: 600; font-size: 2.25rem; }
+.talk-h .head { gap: 8px; }
+.talk-h .seg small { display: none; }
+.q[data-long] { font-size: 1.875rem; line-height: 1.2; }
+.hand { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px; flex: 1; align-content: start; }
+.hand[data-n="1"] { max-width: 640px; }
+.dock { position: sticky; bottom: var(--tool); z-index: 5; margin: 0 -24px; padding: 18px 24px 20px; background: var(--pizarra); border-top: 1px solid var(--hair); }
+/* Tapa la franja de la herramienta de revisión para que no asomen tarjetas debajo. */
+.dock::after, .bar::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: var(--tool); background: inherit; }
+.dock-in { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px 28px; align-items: center; }
+.dock-in > :last-child { justify-self: end; }
+.dock .mid { display: flex; align-items: center; gap: 18px; }
+.mic { position: relative; width: 72px; height: 72px; border-radius: 50%; border: 0; background: var(--marca); color: var(--ink); display: grid; place-items: center; cursor: pointer; flex: none; transition: transform 160ms var(--ease-out); }
+.mic:focus-visible { border-radius: 50%; }
+.mic i { position: absolute; inset: 0; border-radius: 50%; background: var(--marca); opacity: .28; z-index: -1; transition: transform 140ms linear; }
+.mic-l { font-weight: 600; font-size: 1.0625rem; line-height: 1.3; }
+.mic-l .num { display: block; font-weight: 400; font-size: .9375rem; color: var(--fg-2); }
+.quiet { transition: opacity 200ms ease; }
+[data-rec="1"] .quiet { opacity: .3; }
+.write { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: end; }
+.write label { grid-column: 1 / -1; font-weight: 600; font-size: .9375rem; }
+.write .field { font: 500 1.25rem/1.45 var(--en); min-height: 76px; }
+.write .acts { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+
+@media (min-width: 1200px) {
+  .hand .ink { --fs: 33px; --lh: 54px; }
+  .hand[data-n="1"] .ink, .hand[data-n="2"] .ink { --fs: 42px; --lh: 64px; }
+  .hand[data-long] .ink { --fs: 28px; --lh: 44px; }
+}
+
+/* Revisión */
+.marks { display: flex; flex-direction: column; gap: 12px; }
+.mark { display: grid; grid-template-columns: 176px minmax(0, 1fr) 272px; gap: 12px 32px; padding: 22px 24px; align-items: start; }
+.mark .said { font: 500 1.625rem/1.5 var(--en); overflow-wrap: anywhere; }
+.mark .said s { color: var(--ink-2); text-decoration-thickness: 2px; }
+.mark .st { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.mark .st span { display: flex; gap: 8px; align-items: center; font-size: .9375rem; color: var(--ink-2); }
+.mark .why { display: flex; flex-direction: column; gap: 8px; font-size: .9375rem; padding-top: 8px; }
+.mark.gone { background: transparent; border: 1.5px dashed var(--line); }
+.mk { position: relative; background: none; white-space: normal; }
+.mk::before { content: ""; position: absolute; z-index: -1; inset: 8% 0 4%; border-radius: 3px; background: var(--marca); transform-origin: left; animation: marcar 300ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
+.said, .agent .en { position: relative; z-index: 0; }
+.mk { display: inline-block; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
+/* Una palabra se marca de un trazo; un texto de varias líneas lleva el fondo por línea y no se anima. */
+.mk.long { display: inline; background: linear-gradient(transparent 12%, var(--marca) 12%, var(--marca) 94%, transparent 94%); }
+.mk.long::before { content: none; }
+.pick:not(:has(:checked)) .mk.long { background: #c9d5cf; }
+@keyframes marcar { from { transform: scaleX(0.02); opacity: 0; } }
+
+/* Agente */
+.agent { display: flex; flex-direction: column; gap: 10px; }
+.pick { display: grid; grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; padding: 20px 24px; border-radius: var(--r); background: transparent; border: 1.5px solid var(--edge); cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; }
+.pick:has(:checked) { background: #fff; border-color: #fff; }
+.pick:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+.pick input { width: 24px; height: 24px; margin: 3px 0 0; accent-color: var(--pizarra); cursor: pointer; }
+.pick input:focus-visible { outline: none; }
+.pick .en { font-size: 1.3125rem; line-height: 1.4; overflow-wrap: anywhere; }
+.pick .b { font-weight: 600; }
+.pick .mk::before { animation: none; }
+.pick .mk { transition: none; }
+.pick:not(:has(:checked)) .mk::before { background: #c9d5cf; }
+.pick .lbl { font-size: .875rem; color: var(--ink-2); display: block; }
+.pick .two { display: flex; justify-content: space-between; gap: 16px; }
+.pick .note { grid-column: 3; font-size: .9375rem; }
+.pick.solo { grid-template-columns: 24px minmax(0, 1fr); border-style: dashed; border-color: var(--line); }
+.pick.solo .note { grid-column: 2; }
+.bar { position: sticky; bottom: var(--tool); z-index: 4; background: var(--mesa); border-top: 1px solid var(--edge); padding: 16px 24px; margin: 0 -24px; }
+
+/* Repasos */
+.now { border-radius: var(--r); padding: 32px 36px 36px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 48px; align-items: end; }
+.now h2 { text-wrap: balance; font-size: 1.75rem; letter-spacing: -0.02em; line-height: 1.2; }
+.now .head { gap: 8px; }
+.rail { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: .9375rem; color: var(--fg-2); }
+.rail li { display: flex; align-items: center; gap: 8px; }
+.rail li[data-on] { color: var(--fg); font-weight: 600; }
+.next { border-bottom: 1px solid var(--hair); }
+.next > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px 32px; align-items: center; padding: 18px 0; border-top: 1px solid var(--hair); }
+.hist { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 56px; }
+.hist > section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 16px; }
+.tries li { display: flex; flex-direction: column; gap: 2px; font-size: .875rem; line-height: 1.4; }
+.tries svg { width: 100%; max-width: 124px; height: auto; margin-bottom: 8px; }
+.danger { color: var(--danger); }
+
+/* Aviso */
+#toast { position: fixed; z-index: 20; top: 80px; right: max(24px, calc((100vw - 1136px) / 2)); width: max-content; max-width: min(480px, calc(100vw - 32px)); background: var(--ink); color: #fff; border: 1px solid #5d7a70; border-radius: var(--r); padding: 12px 18px; font-size: .9375rem; transform: translateY(-100%); opacity: 0; visibility: hidden; transition: transform 400ms ease, opacity 400ms ease, visibility 0s 400ms; }
+#toast.in { transform: none; opacity: 1; visibility: visible; transition-delay: 0s; }
+
+/* Herramienta de revisión, ajena al diseño */
+#tool { position: fixed; z-index: 15; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: #d4d4d8; font: 500 13px/1 system-ui, sans-serif; box-shadow: 0 0 0 1px rgb(0 0 0 / .18); }
+#tool button { border: 0; background: transparent; font: inherit; color: #3f3f46; padding: 0 12px; height: 30px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+#tool button[aria-pressed="true"] { background: #fff; color: #18181b; }
+#tool button:focus-visible { outline: 2px solid #18181b; outline-offset: 1px; }
+
+@media (max-width: 1040px) {
+  .hand { grid-template-columns: 1fr; gap: 12px; }
+  .hand .ink, .hand[data-n="2"] .ink { --fs: 26px; --lh: 40px; }
+  .talk-h { grid-template-columns: 1fr; }
+  .mark { grid-template-columns: 150px minmax(0, 1fr); }
+  .mark .why { grid-column: 2; padding-top: 0; }
+  .big { grid-template-columns: minmax(0, 1fr) 240px; gap: 16px 32px; }
+  .big .ink { --fs: 38px; --lh: 58px; }
+}
+@media (max-width: 760px) {
+  .wrap { padding: 0 16px; }
+  h1 { font-size: 1.75rem; }
+  .top .wrap { flex-wrap: wrap; gap: 0 12px; padding-top: 8px; min-height: 0; }
+  .top .nav { order: 3; width: 100%; gap: 24px; }
+  .top.solo .wrap { padding-bottom: 8px; }
+  .top .link { font-size: .875rem; }
+  /* Al practicar, cada píxel vertical es para las tarjetas. */
+  .talking .top .wrap { flex-wrap: nowrap; padding-top: 0; gap: 16px; }
+  .talking .top .brand span, .talking .top .end { display: none; }
+  .talking .top .nav { order: 0; width: auto; }
+  .hero { padding: 28px 0 32px; }
+  .hero-top { grid-template-columns: 1fr; gap: 16px; margin-bottom: 28px; }
+  .hero h1 { font-size: 2.25rem; }
+  .lead { font-size: 1rem; }
+  .hero .btn, .cta .btn { width: 100%; }
+  .big { display: flex; padding: 16px 18px 18px; }
+  .big .ink { --fs: 29px; --lh: 44px; }
+  .big .seg, .big .seg .on { grid-template-columns: repeat(3, 1fr); }
+  .big .seg small { display: none; }
+  .seg label, .seg .on > span, .big .seg label, .big .seg .on > span { align-items: center; text-align: center; padding: 6px 8px; font-size: .875rem; }
+  .big .seg[data-l="0"] .on { clip-path: inset(4px calc(66.66% + 2px) 4px 4px round 4px); }
+  .big .seg[data-l="1"] .on { clip-path: inset(4px calc(33.33% + 2px) 4px calc(33.33% + 2px) round 4px); }
+  .big .seg[data-l="2"] .on { clip-path: inset(4px 4px 4px calc(66.66% + 2px) round 4px); }
+  .asks { padding-block: 36px 48px; }
+  .ask { grid-template-columns: 1fr; padding: 20px 0; }
+  .ask .en { font-size: 1.5rem; }
+  .page { padding-block: 28px 40px; gap: 28px; }
+  .ask-card { padding: 18px; }
+  .quote { font-size: 1.125rem; }
+  .opts { grid-template-columns: 1fr; }
+  .cols-h { display: block; }
+  .cols-h p { display: none; }
+  .fact { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; }
+  .fact .src { grid-column: 1; grid-row: 2; font-size: .875rem; }
+  .fact .link { grid-row: 1; grid-column: 2; }
+  .fact.edit { grid-template-columns: 1fr; }
+  .talk { padding-top: 14px; gap: 12px; }
+  .talk-h { gap: 10px; }
+  .q { font-size: 1.5rem; }
+  .q[data-long] { font-size: 1.3125rem; }
+  .talk-h .head { gap: 4px; }
+  .talk-h .seg label, .talk-h .seg .on > span { min-height: 44px; line-height: 1.15; }
+  h1.q.es { font-size: 1.625rem; }
+  .hand { gap: 8px; }
+  .hand .card { padding: 2px 16px 8px; }
+  .hand .card-h { padding-bottom: 4px; }
+  .hand .ink, .hand[data-n="2"] .ink { --fs: 21px; --lh: 30px; }
+  .dock { margin: 0 -16px; padding: 10px 16px 12px; }
+  .dock-in { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; }
+  .dock-in .note { grid-column: 1 / -1; }
+  .mic { width: 56px; height: 56px; }
+  .dock .mid { gap: 14px; }
+  .dock .ready { grid-column: 1 / -1; flex-wrap: wrap; gap: 8px 20px; }
+  .dock .ready .btn { flex: 1 1 100%; }
+  .write { grid-template-columns: 1fr; }
+  .write .acts { flex-direction: row; align-items: center; gap: 20px; }
+  .write .acts .btn { flex: 1; }
+  .mark { grid-template-columns: 1fr; padding: 16px 18px 18px; gap: 10px; }
+  .mark .why { grid-column: 1; }
+  .mark .said { font-size: 1.375rem; }
+  .mark .st { padding: 0; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+  .pick { grid-template-columns: 24px minmax(0, 1fr); padding: 16px; gap: 8px 14px; }
+  .pick input { grid-row: 1; }
+  .pick > div, .pick .note { grid-column: 2; }
+  .bar { margin: 0 -16px; padding: 12px 16px; }
+  .bar .cta { gap: 10px; flex-wrap: nowrap; align-items: stretch; }
+  .bar .cta .btn { padding: 10px 12px; font-size: .9375rem; flex: 1 1 0; }
+  .bar .cta p { display: none; }
+  .now { grid-template-columns: 1fr; padding: 22px 20px 24px; }
+  .now h2 { font-size: 1.5rem; }
+  .next > li { grid-template-columns: 1fr; gap: 8px; }
+  .hist { grid-template-columns: 1fr; }
+  #toast { top: 8px; right: 16px; left: 16px; width: auto; }
+  .tries { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 16px 12px; }
+}
+@media (max-width: 360px) { .brand { font-size: 1rem; gap: 8px; } }
+@media (max-height: 600px) { .dock, .bar { position: static; } }
+
+/* Con teclado no se anima nada. */
+html[data-kb] *, html[data-kb] *::before { transition-duration: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .opt, .mic, .help { transition-property: background-color, border-color; }
+  .btn:active, .opt:active, .mic:active, .help:active { transform: none; }
+  .seg .on { transition: none; }
+  .mic i { display: none; }
+  .mk::before { animation-name: aparecer; }
+  #toast { transform: none; transition: opacity 200ms ease, visibility 0s 200ms; }
+}
+@keyframes aparecer { from { opacity: 0; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#contenido" id="skip">Ir al contenido</a>
+<div id="app"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tool" role="group" aria-label="Datos de prueba"><button type="button" data-set="demo">Demo</button><button type="button" data-set="worst">Peor caso</button></div>
+
+<script>
+(() => {
+"use strict";
+/* ---------- Datos. En las frases: [palabra clave] y | para una pausa al hablar ---------- */
+const DEMO = {
+  cv: { file: "cv-daniela-rios.pdf", pages: 2 },
+  facts: [
+    { id: "rol", es: "Trabajo como desarrolladora backend desde 2021.", cv: "Desarrolladora backend, 2021 – actualidad", page: 1 },
+    { id: "migra", es: "Migré el servicio de pagos de un monolito a una API en Node.js.", cv: "Migración del servicio de pagos de un monolito a una API en Node.js.", page: 1 },
+    { id: "indices", es: "Las consultas eran lentas y añadí índices en PostgreSQL.", cv: "Creación de índices en PostgreSQL para consultas lentas.", page: 1 },
+  ],
+  pending: [
+    { id: "tiempo", cv: "Participé en la reducción del tiempo de respuesta.", page: 1, q: "¿Quién lo hizo?", story: "equipo", opts: [
+      { id: "yo", label: "Lo hice yo", es: "Reduje el tiempo de respuesta.", en: "I [reduced] | the [response time]." },
+      { id: "equipo", label: "Fue del equipo", es: "El equipo redujo el tiempo de respuesta.", en: "My [team reduced] | the [response time]." },
+    ] },
+  ],
+  decks: {
+    proyecto: { name: "Explicar un proyecto", q: "Tell me about a project you worked on.", es: "Cuéntame de un proyecto en el que trabajaste.", cards: [
+      { fact: "migra", idea: "Qué migraste", en: "I [migrated] | the [payments service] | from a [monolith] | to a [Node.js API]." },
+      { fact: "indices", idea: "Qué problema había", en: "[Queries] were [slow], | so I [added indexes] | in [PostgreSQL].", en2: "[Queries were slow], | so I [added indexes] | in [PostgreSQL]." },
+      { fact: "tiempo", idea: "Qué consiguió el equipo" },
+    ] },
+    presentarte: { name: "Presentarte", q: "Tell me about yourself.", es: "Háblame de ti.", cards: [
+      { fact: "rol", idea: "Qué haces y desde cuándo", en: "I have [worked] | as a [backend developer] | [since 2021]." },
+      { fact: "migra", idea: "Tu experiencia con pagos", en: "I [migrated] | a [payments service] | to a [Node.js API]." },
+    ] },
+    nueva: { name: "Pregunta nueva", q: "Why was the payments service slow, and what did you change?", es: "¿Por qué era lento el servicio de pagos y qué cambiaste?", cards: [
+      { fact: "indices", idea: "Por qué era lento", en: "It was [slow] | because the [queries] | were [slow]." },
+      { fact: "indices", idea: "Qué cambiaste", en: "I [added indexes] | in [PostgreSQL]." },
+    ] },
+  },
+  review: [
+    { heard: ["I ", ["migrate", "migrated"], " the payments service from a monolith to a Node.js API."], why: ["El proyecto ya terminó, así que va en pasado."] },
+    { heard: ["Queries ", ["was", "were"], " slow, so I added indexes in PostgreSQL."], why: ["«Queries» es plural."] },
+    null,
+  ],
+  agent: { name: "ChatGPT", when: "7 de enero", items: [
+    { said: "I work there since 2021.", better: "I have worked there since 2021.", why: "Empezó en 2021 y sigue hoy, así que va con «have worked».", type: "Gramática" },
+    { said: "It depends of the query.", better: "It depends on the query.", why: "En inglés se dice «depend on».", type: "Gramática" },
+    { said: "I put indexes for the slow queries.", better: "I added indexes to speed up slow queries.", why: "«Add indexes» es lo habitual y «to speed up» explica para qué.", type: "Vocabulario" },
+    { said: "indexes", better: "indexes", why: "La última sílaba no se entendió.", type: "Pronunciación" },
+  ], missed: ["El equipo redujo el tiempo de respuesta."] },
+  due: [
+    { title: "Explicar un proyecto", when: "Lunes 18 de enero", today: true, text: "Te haremos una pregunta nueva sobre la migración de pagos.", level: 2, n: 3, deck: "nueva" },
+    { title: "Presentarte", when: "Miércoles 20 de enero", level: 1, n: 2, deck: "presentarte" },
+    { title: "3 frases de tu conversación con ChatGPT", when: "Lunes 25 de enero", level: 1, n: 3, deck: "agente" },
+  ],
+  oral: { total: 3, last: [["7 ene", 0], ["8 ene", 1], ["11 ene", 1]] },
+  written: { total: 3, last: [["4 ene", 0], ["5 ene", 0], ["8 ene", 1]] },
+};
+
+const WORST = {
+  cv: { file: "CV María Fernanda de los Ángeles Etxeberria-Goikoetxea — FINAL (revisado) v12 [inglés].pdf", pages: 1 },
+  facts: [
+    { id: "a", es: "Trabajo como ingeniera sénior de confiabilidad y plataforma de infraestructura desde 2009, con dos pausas.", cv: "Ingeniera Sénior de Confiabilidad de Sitios y Plataforma de Infraestructura (SRE / Platform), 2009 – actualidad, con pausas en 2014 y 2019", page: 1 },
+    { id: "b", es: "Desplegué payments-reconciliation-service.eu-west-1.internal.example.com con Infrastructure-as-Code.", cv: "Despliegue de https://payments-reconciliation-service.eu-west-1.internal.example.com/v2/healthz?verbose=true", page: 1 },
+    { id: "c", es: "Hago QA.", cv: "QA", page: 1 },
+    { id: "d", es: "Traduje 1284 mensajes de error, incluidos <b>HTML</b> & emojis 👩🏽‍💻.", cv: "i18n: 1284 strings, <b>HTML</b> & emojis 👩🏽‍💻", page: 1 },
+    { id: "e", es: "Coordiné la migración con equipos de Łódź, Đà Nẵng y São Paulo.", cv: "Coordinación con Łódź, Đà Nẵng, São Paulo", page: 1 },
+  ],
+  pending: [
+    { id: "f", cv: "Se colaboró activamente en la reducción del tiempo medio de recuperación ante incidentes críticos de producción en los entornos de preproducción, producción y recuperación ante desastres.", page: 1, q: "¿Quién lo hizo?", story: "equipo", opts: [
+      { id: "yo", label: "Lo hice yo", es: "Reduje el tiempo medio de recuperación.", en: "I [reduced] the [mean time to recovery] | for [critical production incidents] | across every environment." },
+      { id: "equipo", label: "Fue del equipo de confiabilidad y operaciones", es: "El equipo redujo el tiempo medio de recuperación.", en: "Our site reliability and operations [team reduced] | the [mean time to recovery] | for [critical production incidents] | across every environment." },
+    ] },
+    { id: "g", cv: "Apoyo en K8s.", page: 1, q: "¿Qué hiciste tú?", story: null, opts: [
+      { id: "yo", label: "Lo hice yo", es: "Mantuve K8s.", en: "I [ran K8s]." },
+      { id: "equipo", label: "Fue del equipo", es: "El equipo mantuvo K8s.", en: "My [team ran K8s]." },
+    ] },
+  ],
+  decks: {
+    proyecto: { name: "Explicar un proyecto", q: "Could you walk me through a technically challenging cross-functional project, and explain the trade-offs you had to make?", es: "¿Podrías explicarme paso a paso un proyecto técnicamente difícil entre varios equipos y las decisiones que tuviste que tomar?", cards: [
+      { fact: "b", idea: "Qué desplegaste y con qué herramienta de infraestructura", en: "I deployed | [payments-reconciliation-service.eu-west-1.internal.example.com] | with [Infrastructure-as-Code]." },
+      { fact: "c", idea: "QA", en: "I [do QA]." },
+      { fact: "d", idea: "Qué tradujiste", en: "I translated 1284 error messages, including <b>HTML</b> & emojis 👩🏽‍💻." },
+      { fact: "e", idea: "Con quién lo coordinaste", en: "I [coordinated] the migration | with teams in [Łódź, Đà Nẵng and São Paulo], | which meant working across eleven hours of time zones." },
+      { fact: "f", idea: "Qué consiguió el equipo" },
+      { fact: "g", idea: "Qué mantuviste" },
+    ] },
+    presentarte: { name: "Presentarte", q: "Tell me about yourself.", es: "Háblame de ti.", cards: [{ fact: "a", idea: "Qué haces", en: "I have [worked] as a [senior site reliability and platform infrastructure engineer] | since 2009." }] },
+    nueva: { name: "Pregunta nueva", q: "Why?", es: "¿Por qué?", cards: [{ fact: "c", idea: "QA", en: "I [do QA]." }] },
+  },
+  review: [
+    { heard: ["I ", ["deploy", "deployed"], " ", ["payments reconciliation service dot e u west one", "payments-reconciliation-service.eu-west-1.internal.example.com"], " with ", ["infrastructure is code", "Infrastructure-as-Code"], "."], why: ["Ya terminó, así que va en pasado.", "El nombre del servicio no se transcribió bien. Puedes decir solo «the reconciliation service», que es más fácil de entender.", "«As code», no «is code»."] },
+    { heard: ["I do QA."], why: [] },
+    null, null,
+    { heard: ["Our team ", ["have reduce", "reduced"], " the time."], why: ["Pasado simple."] },
+  ],
+  agent: { name: "Gemini", when: "31 de diciembre de 2026", items: [
+    { said: "In my actual job I am the responsible of the payments-reconciliation-service.eu-west-1.internal.example.com since fifteen years ago and I have the 24/7 on-call.", better: "In my current job I have been responsible for payments-reconciliation-service.eu-west-1.internal.example.com for fifteen years, and I am on call 24/7.", why: "«Actual» significa «real». Para «actual» se usa «current». Además, «responsible» va con «for», y la duración con «for», no con «since».", type: "Vocabulario" },
+    { said: "<script>alert('hola')<\/script>", better: "I use **bold** & <b>HTML</b> in docs.", why: "", type: "Claridad" },
+    { said: "Yes.", better: "Yes, I do.", why: "Más completo.", type: "" },
+    { said: "I work there.", better: "I work there.", why: "Tu agente no explicó la diferencia.", type: "Gramática" },
+    { said: "Infrastructure", better: "Infrastructure", why: "Según tu agente, la sílaba fuerte no se oyó y costó distinguir la palabra de «in structure» durante buena parte de la conversación.", type: "Pronunciación" },
+  ], missed: ["Coordiné la migración con equipos de Łódź, Đà Nẵng y São Paulo.", "Hago QA."] },
+  due: [
+    { title: "Explicar un proyecto técnicamente difícil entre varios equipos", when: "Venció hace 12 días", today: true, text: "Te haremos una pregunta nueva sobre payments-reconciliation-service.eu-west-1.internal.example.com.", level: 2, n: 1, deck: "nueva" },
+    { title: "Presentarte", when: "Hoy, miércoles 30 de septiembre", today: true, text: "", level: 1, n: 3, deck: "presentarte" },
+    { title: "1 frase de tu conversación con Gemini", when: "Miércoles 30 de septiembre de 2027", level: 0, n: 1, deck: "agente" },
+  ],
+  oral: { total: 1284, last: [["24 sept", 1], ["25 sept", 0], ["26 sept", 2], ["27 sept", 0], ["28 sept", 0], ["29 sept", 0]] },
+  written: { total: 0, last: [] },
+};
+/* Solo por URL, ?data=vacio: primera visita, sin nada guardado */
+const EMPTY = { ...DEMO, facts: [], pending: [], review: [], agent: { name: "ChatGPT", when: "", items: [], missed: [] }, due: [], oral: { total: 0, last: [] }, written: { total: 0, last: [] } };
+const SETS = { demo: DEMO, worst: WORST, vacio: EMPTY };
+
+/* ---------- Estado ---------- */
+const LV = ["Frase completa", "Palabras clave", "Sin pistas"];
+const LVD = ["Lees la respuesta entera.", "Solo quedan las marcadas.", "La dices tú."];
+const withHelp = ["con la frase completa", "con palabras clave", "sin pistas"];
+let D, S, timers = [];
+const params = new URLSearchParams(location.search);
+let setName = SETS[params.get("data")] ? params.get("data") : "demo";
+const IDS = ["inicio", "hechos", "practica", "revision", "agente-revisar", "progreso"];
+const here = () => { const h = location.hash.slice(1); return IDS.includes(h) ? h : "inicio"; };
+const same = (x) => x.said.trim().toLowerCase() === x.better.trim().toLowerCase();
+function load() {
+  D = SETS[setName];
+  S = { deck: "proyecto", lvl: 0, attempt: 0, mode: "oral", help: 0, answers: {}, edits: {}, editing: null, asking: false, today: null };
+  // Entrar por enlace directo a una pantalla posterior carga ese punto de la historia.
+  if (!["inicio", "hechos"].includes(here())) D.pending.forEach((p) => { if (p.story) S.answers[p.id] = p.story; });
+  if (here() === "revision") S.attempt = 1;
+  S.picks = new Set(D.agent.items.map((x, i) => (x.type === "Pronunciación" || same(x) ? -1 : i)).filter((i) => i >= 0));
+}
+
+/* ---------- Utilidades ---------- */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nf = new Intl.NumberFormat("es");
+const mk = (t, d = 0) => `<span class="mk${t.length > 22 ? " long" : ""}" style="--d:${d}ms">${esc(t)}</span>`;
+const quote = (t) => `«${esc(t.replace(/\.$/, ""))}»`;
+const pl = (n, one, many) => `${nf.format(n)} ${n === 1 ? one : many}`;
+const plain = (s) => s.replace(/\[([^\]]+)\]/g, "$1").replace(/ \| /g, " ");
+const ico = (d, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  mic: ico('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', 30),
+  stop: ico('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>', 30),
+  check: ico('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 18),
+  ring: ico('<circle cx="12" cy="12" r="7.5"/>', 18),
+  dot: ico('<circle cx="12" cy="12" r="6" fill="currentColor"/>', 18),
+};
+const LOGO = `<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="4" width="28" height="22" rx="3" fill="#fff" stroke="#14251f" stroke-width="1.5"/><rect x="5" y="9" width="12" height="5" rx="1" fill="#ffdf3d"/><path d="M5 20h20" stroke="#14251f" stroke-width="1.8"/></svg>`;
+
+// Si una frase llega sin palabras clave, se marcan las tres más largas: nunca queda una tarjeta vacía en ese nivel.
+function ensureKeys(en) {
+  if (en.includes("[")) return en;
+  const words = en.split(" ");
+  const top = new Set([...words.keys()].filter((i) => /\p{L}/u.test(words[i])).sort((a, b) => words[b].length - words[a].length).slice(0, Math.min(3, Math.ceil(words.length / 2))));
+  return words.map((w, i) => (top.has(i) ? `[${w}]` : w)).join(" ");
+}
+const ink = (en) => `<p class="ink" lang="en">${ensureKeys(en).split(" | ").map((l) => `<span class="ln">${l.split(/\[([^\]]+)\]/).map((t, i) => (t ? `<span class="${i % 2 ? "k" : "w"}">${esc(t)}</span>` : "")).join("")} </span>`).join("")}</p>`;
+// Palabras de la versión mejorada que no estaban en lo que dijo la persona.
+function diff(a, b) {
+  const A = a.split(" "), B = b.split(" "), n = (w) => w.toLowerCase().replace(/[.,]/g, "");
+  const L = Array.from({ length: A.length + 1 }, () => Array(B.length + 1).fill(0));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) L[i][j] = n(A[i]) === n(B[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (j < B.length) {
+    if (i < A.length && n(A[i]) === n(B[j])) { out.push([B[j], false]); i++; j++; }
+    else if (i < A.length && L[i + 1][j] >= L[i][j + 1]) i++;
+    else { out.push([B[j], true]); j++; }
+  }
+  return out;
+}
+const diffGroups = (a, b) => diff(a, b).reduce((g, [w, k]) => { const l = g[g.length - 1]; if (l && l[1] === k) l[0] += " " + w; else g.push([w, k]); return g; }, []);
+
+/* ---------- Hechos y tarjetas ---------- */
+const answered = (p) => S.answers[p.id] && S.answers[p.id] !== "no" ? p.opts.find((o) => o.id === S.answers[p.id]) : null;
+const open = () => D.pending.filter((p) => !S.answers[p.id]);
+const confirmed = () => [...D.facts, ...D.pending.filter(answered).map((p) => ({ id: p.id, es: answered(p).es, cv: p.cv, page: p.page }))];
+function cards() {
+  if (S.deck === "agente") return [...S.picks].sort((a, b) => a - b).map((i) => D.agent.items[i]).map((x) => ({
+    idea: x.type === "Pronunciación" ? "Pronunciación, según tu agente" : x.type || "Sin tipo",
+    en: diffGroups(x.said, x.better).map(([w, k]) => (k ? `[${w}]` : w)).join(" "),
+  }));
+  return D.decks[S.deck].cards.map((c, i) => {
+    const p = D.pending.find((x) => x.id === c.fact);
+    if (p) { const o = answered(p); return o ? { ...c, en: o.en, i, idea: o.id === "yo" ? c.idea.replace("consiguió el equipo", "conseguiste") : c.idea } : S.answers[p.id] === "no" ? null : { ...c, i, hole: true }; }
+    return D.facts.some((f) => f.id === c.fact) ? { ...c, i, en: (S.attempt && c.en2) || c.en } : null;
+  }).filter(Boolean);
+}
+
+/* ---------- Piezas ---------- */
+const top = (id) => `<header class="top${id === "inicio" ? " solo" : ""}"><div class="wrap quiet" data-quiet>
+  <a class="brand" href="#inicio" aria-label="Solutions-cards, inicio">${LOGO}<span>Solutions-cards</span></a>
+  ${id === "inicio" ? "" : `<nav class="nav" aria-label="Principal">${[["hechos", "Hechos"], ["practica", "Practicar"], ["progreso", "Repasos"]].map(([h, l]) => `<a href="#${h}"${h === id || (h === "practica" && (id === "revision" || id === "agente-revisar")) ? ' aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`}
+  <button class="link end" type="button" data-proto="La cuenta es opcional y está en el prototipo de partida.">${id === "inicio" ? "Entrar" : "Guardar historial"}</button></div></header>`;
+const seg = (l, name) => `<fieldset class="seg" data-seg data-l="${l}"><legend class="sr">Cuánta ayuda quieres ver</legend>
+  ${LV.map((t, i) => `<label><input type="radio" name="${name}" value="${i}"${i === l ? " checked" : ""}>${t}<small>${LVD[i]}</small></label>`).join("")}
+  <div class="on" aria-hidden="true">${LV.map((t, i) => `<span>${t}<small>${LVD[i]}</small></span>`).join("")}</div></fieldset>`;
+const HELP = ["Quitar ayuda", "Ver la frase", "Ver palabras"];
+const card = (c, n, l) => (c.hole
+  ? `<li class="card hole"><h3>Falta confirmar un hecho</h3><p class="mute">Esta tarjeta aparecerá cuando respondas quién lo hizo.</p><a class="link" style="margin-top:0" href="#hechos">Responder en Hechos</a></li>`
+  : `<li class="card" data-card="${n}" data-l="${l}"><div class="card-h"><p class="t"><b><span class="sr">Tarjeta </span>${n}</b><span data-idea>${esc(c.idea)}</span></p><button class="help" type="button" data-help>${HELP[l]}</button></div>${ink(c.en)}<span class="sr" data-blank></span></li>`);
+
+/* ---------- Pantallas ---------- */
+const V = {
+  inicio: ["Inicio", () => {
+    const first = D.decks.proyecto.cards[0], en = first.en || DEMO.decks.proyecto.cards[0].en;
+    return `<main id="contenido"><section class="stage hero"><div class="wrap">
+      <div class="hero-top"><h1 tabindex="-1">Cuenta tu experiencia en inglés sin quedarte en blanco</h1>
+        <div><p class="lead">Convertimos tu CV en tarjetas con frases que puedes decir en una entrevista. Cada vez que practicas, la tarjeta te ayuda menos.</p>
+          <div class="row"><a class="btn" href="#hechos">Probar sin cuenta</a><button class="link" type="button" data-proto="Aquí se elige el PDF. El prototipo sigue con el CV de ejemplo." data-go="hechos">Subir mi CV en PDF</button></div></div></div>
+      <div class="card big" data-card="1" data-l="0">${ink(en)}${seg(0, "demo")}</div></div></section>
+    <section class="wrap asks"><h2>Vas a practicar dos respuestas</h2>
+      <ul>${["presentarte", "proyecto"].map((k) => `<li class="ask"><h3>${D.decks[k].name}</h3><p class="en" lang="en">${esc(D.decks[k].q)}</p><a class="btn sec" href="#practica" data-deck="${k}" data-lvl="0">Practicar<span class="sr"> ${D.decks[k].name.toLowerCase()}</span></a></li>`).join("")}</ul>
+      <p class="mute">¿Ya conversas en inglés con ChatGPT, Claude, Gemini o Grok? <a href="#agente-revisar">Trae aquí lo que falló</a> y practícalo con tarjetas.</p></section></main>`;
+  }],
+
+  hechos: ["Hechos", () => {
+    const o = open().length, c = confirmed();
+    return `<main id="contenido"><div class="wrap page">
+      <div class="head"><h1 tabindex="-1" data-h>${factsTitle(o, c.length)}</h1><p class="lead">En tus respuestas solo entra lo que confirmes.</p><p class="mute">Leído de ${esc(D.cv.file)} <button class="link" type="button" data-proto="Aquí se elige otro PDF.">Cambiar archivo</button></p></div>
+      ${D.pending.map((p) => `<section class="card ask-card" data-p="${p.id}"><div><p class="mute small">Tu CV, página ${p.page}</p><p class="quote">${quote(p.cv)}</p></div>
+        <fieldset><legend class="sr">${esc(p.q)}</legend><h2 style="margin-bottom:12px" aria-hidden="true">${esc(p.q)}</h2><div class="opts">
+        ${p.opts.map((x) => `<button class="opt" type="button" data-ans="${x.id}" aria-pressed="${S.answers[p.id] === x.id}"><span class="t" style="font:inherit;color:inherit">${esc(x.label)}</span><span>Dirás:</span><span class="en" lang="en">${esc(plain(x.en))}</span></button>`).join("")}
+        <button class="opt" type="button" data-ans="no" aria-pressed="${S.answers[p.id] === "no"}"><span class="t" style="font:inherit;color:inherit">Prefiero no contarlo</span><span>No saldrá en tus respuestas.</span></button></div></fieldset></section>`).join("")}
+      ${D.facts.length ? `<section><div class="cols-h"><h2>Ya confirmados</h2><p class="mute">Lo que dice tu CV</p></div><ul class="facts">${D.facts.map(factRow).join("")}</ul></section>` : `<section class="card ask-card"><h2>Aún no hay hechos</h2><p class="mute">Sube tu CV en PDF o responde unas preguntas en español.</p></section>`}
+      <div class="cta" data-cta>${factsCta()}</div></div></main>`;
+  }],
+
+  practica: ["Practicar", () => {
+    const cs = cards(), d = S.deck === "agente" ? null : D.decks[S.deck], real = cs.filter((c) => !c.hole).length;
+    const sub = d ? (S.deck === "proyecto" ? `${d.name}, ${S.attempt ? "segundo" : "primer"} intento` : d.name) : `De tu conversación con ${esc(D.agent.name)}`;
+    return `<main id="contenido" class="stage" data-talk><div class="wrap talk">
+      <div class="talk-h"><div class="head"><p class="small mute">${sub}</p>
+        <h1 tabindex="-1" class="q${d ? "" : " es"}"${d && d.q.length > 80 ? " data-long" : ""}${d ? ' lang="en"' : ""}>${d ? esc(d.q) : "Di estas frases con la corrección"}</h1>
+        ${!d ? "" : S.deck === "nueva" ? `<p class="mute"><button class="link" type="button" data-es="${esc(d.es)}">Ver la pregunta en español</button></p>` : `<p class="mute">${esc(d.es)}</p>`}</div>
+        ${real ? `<div class="quiet" data-quiet>${seg(S.lvl, "nivel")}</div>` : ""}</div>
+      ${cs.length ? `<ol class="hand" data-n="${cs.length}"${cs.some((c) => c.en && (plain(c.en).length > 72 || plain(c.en).split(" ").some((w) => w.length > 18))) ? " data-long" : ""}>${cs.map((c, i) => card(c, i + 1, S.lvl)).join("")}</ol>` : `<div class="card ask-card" style="max-width:640px"><h2>Todavía no hay tarjetas</h2><p class="mute">Las tarjetas salen de los hechos que confirmas.</p><div class="cta"><a class="btn" style="background:var(--pizarra);color:#fff;border-color:var(--pizarra)" href="#hechos">Confirmar hechos</a></div></div>`}
+      ${real ? `<div class="dock" data-dock></div>` : ""}</div></main>`;
+  }],
+
+  revision: ["Revisión", () => {
+    S.deck = "proyecto";
+    const cs = cards().filter((c) => !c.hole), again = S.attempt > 1;
+    const rs = cs.map((c) => (again ? { heard: [plain(c.en)], why: [] } : D.review[c.i] || null));
+    const ok = rs.filter(Boolean).length, fixes = rs.reduce((n, r) => n + (r ? r.heard.filter(Array.isArray).length : 0), 0);
+    if (!cs.length) return `<main id="contenido"><div class="wrap page"><h1 tabindex="-1">Aún no hay nada que revisar</h1><p class="lead">Responde una pregunta y aquí verás qué se entendió.</p><div class="cta"><a class="btn" href="#practica">Practicar</a></div></div></main>`;
+    let d = 0;
+    return `<main id="contenido"><div class="wrap page">
+      <div class="head"><h1 tabindex="-1">${ok === cs.length ? (cs.length === 1 ? "Contaste tu idea y se entendió" : `Contaste las ${cs.length} ideas y se entendieron`) : `Contaste ${ok} de ${pl(cs.length, "idea", "ideas")}`}</h1>
+        <p class="lead">${again ? "Segundo" : "Primer"} intento ${S.mode === "oral" ? "oral" : "escrito"}, ${withHelp[S.help]}. ${fixes ? "Las palabras marcadas serán tus pistas en el siguiente." : ""}</p></div>
+      <ol class="marks">${cs.map((c, n) => { const r = rs[n]; return `<li class="card mark${r ? "" : " gone"}"><div class="st"><h2 style="font-size:1rem">${n + 1}. ${esc(c.idea)}</h2><span>${r ? I.check : I.ring}${r ? "Se entendió" : "No la contaste"}</span></div>
+        <p class="said" lang="en">${r ? r.heard.map((t) => (Array.isArray(t) ? `<s><span class="sr" lang="es">Dijiste </span>${esc(t[0])}</s> <span class="sr" lang="es">mejor </span>${mk(t[1], 120 + 70 * d++)}` : esc(t))).join("") : `<span class="mute">${esc(plain(c.en))}</span>`}</p>
+        <div class="why">${r ? (r.why.length ? r.why.map((w) => `<p>${esc(w)}</p>`).join("") : `<p class="mute">Sin correcciones.</p>`) : `<p>Puedes decirla así la próxima vez.</p>`}</div></li>`; }).join("")}</ol>
+      <div class="cta">${again ? `<a class="btn" href="#practica" data-deck="nueva" data-lvl="2">Responder una pregunta nueva</a><a class="link" href="#progreso">Dejarlo para mañana</a>` : `<a class="btn" href="#practica" data-deck="proyecto" data-lvl="1">Repetir con palabras clave</a>`}
+        ${S.mode === "oral" ? `<button class="link" type="button" data-proto="El audio y la corrección de la transcripción no están en este prototipo.">No dije eso: corregir la transcripción</button>` : ""}</div></div></main>`;
+  }],
+
+  "agente-revisar": ["Frases de tu agente", () => {
+    const A = D.agent, its = A.items.map((x, i) => ({ ...x, i, same: same(x) })), voz = its.filter((x) => x.type === "Pronunciación"), rest = its.filter((x) => x.type !== "Pronunciación");
+    if (!its.length) return `<main id="contenido"><div class="wrap page"><h1 tabindex="-1">Aún no has traído ninguna conversación</h1><p class="lead">Habla en inglés con tu agente, pídele el resumen y pégalo aquí.</p><div class="cta"><button class="btn" type="button" data-proto="Pegar el resumen está en el prototipo de partida.">Pegar un resumen</button></div></div></main>`;
+    const mark = (x) => diffGroups(x.said, x.better).map(([w, k]) => (k ? mk(w) : esc(w))).join(" ");
+    return `<main id="contenido"><div class="wrap page">
+      <div class="head"><h1 tabindex="-1">¿Qué frases quieres practicar?</h1><p class="lead">${esc(A.name)} anotó ${pl(its.length, "fallo", "fallos")} en tu conversación del ${esc(A.when)}. Puede equivocarse: quita lo que no reconozcas.</p></div>
+      ${rest.length ? `<section class="agent"><h2 class="sr">Frases</h2>${rest.map((x) => `<label class="pick"><input type="checkbox" data-pick="${x.i}"${S.picks.has(x.i) ? " checked" : ""}>
+        <div><span class="lbl">Dijiste</span><span class="en" lang="en">${esc(x.said)}</span></div><div><span class="lbl two"><span>${x.same ? "Es la misma frase" : "Mejor"}</span><span>${esc(x.type || "Sin tipo")}</span></span><span class="en b" lang="en">${mark(x)}</span></div>${x.why ? `<p class="note">${esc(x.why)}</p>` : ""}</label>`).join("")}</section>` : ""}
+      ${voz.length ? `<section class="agent"><h2>Lo que opina de tu pronunciación</h2><p class="mute" style="margin-bottom:6px">Es la opinión de ${esc(A.name)}, no una medición. No cuenta en tu progreso oral.</p>${voz.map((x) => `<label class="pick solo"><input type="checkbox" data-pick="${x.i}"${S.picks.has(x.i) ? " checked" : ""}><div><span class="en b" lang="en">${esc(x.better)}</span></div><p class="note">${esc(x.why)}</p></label>`).join("")}</section>` : ""}
+      ${A.missed.length ? `<section class="head"><h2>Lo que no contaste</h2><ul class="head" style="gap:4px">${A.missed.map((m) => `<li>${esc(m)}</li>`).join("")}</ul><p><a href="#practica" data-deck="proyecto" data-lvl="1">Practicarlo en tu proyecto</a></p></section>` : ""}
+      <div class="bar"><div class="cta" data-bar>${agentBar()}</div></div></div></main>`;
+  }],
+
+  progreso: ["Repasos", () => {
+    const now = D.due.filter((x) => x.today && !(S.today !== null && x.deck === "nueva")), later = D.due.filter((x) => !x.today), done = S.today !== null;
+    const DAYS = ["1 día", "3 días", "7 días"];
+    const rail = (n, today) => `<ol class="rail" aria-label="Repasos a 1, 3 y 7 días">${DAYS.map((d, i) => `<li${i === n - 1 ? " data-on" : ""}>${i < n - 1 ? I.check : i === n - 1 ? I.dot : I.ring}<span>${d}<span class="sr">${i < n - 1 ? ", hecho" : i === n - 1 ? (today ? ", toca hoy" : ", es el próximo") : ", pendiente"}</span></span></li>`).join("")}</ol>`;
+    const h = now.length ? (now.length === 1 ? "Hoy toca un repaso" : `Hoy tocan ${now.length} repasos`) : D.due.length ? (done ? "Terminaste el repaso de hoy" : "Hoy no toca repasar") : "Aún no tienes repasos";
+    const hist = (t, H, extra, none) => `<section><h3>${t}</h3>${H.last.length || extra ? `<ol class="tries">${[...H.last.slice(extra ? -5 : -6), ...(extra || [])].map(([d, l, plan]) => `<li>${glyph(l, plan)}<strong>${esc(d)}</strong><span class="mute">${plan ? "Toca " + LV[l].toLowerCase() : LV[l]}</span></li>`).join("")}</ol>${H.total > H.last.length ? `<p class="small mute">Ves los últimos ${extra ? 5 : 6} de ${pl(H.total, "intento", "intentos")}.</p>` : ""}` : `<p class="mute">${none}</p>`}</section>`;
+    const nx = now.find((x) => x.deck === "nueva"), isO = S.today && S.today.mode === "oral";
+    const today = done ? [["Hoy", S.today.help]] : null;
+    return `<main id="contenido"><div class="wrap page"><h1 tabindex="-1">${h}</h1>
+      ${now.map((x) => `<section class="stage now"><div class="head"><p class="mute">${esc(x.when)}</p><h2>${esc(x.title)}, ${withHelp[x.level]}</h2>${x.text ? `<p>${esc(x.text)}</p>` : ""}<div style="margin-top:8px">${rail(x.n, true)}</div></div><a class="btn" href="#practica" data-deck="${x.deck}" data-lvl="${x.level}">Empezar repaso</a></section>`).join("")}
+      ${!D.due.length ? `<p class="lead">Cuando practiques una respuesta, te la volveremos a preguntar a 1, 3 y 7 días.</p><div class="cta"><a class="btn" href="#hechos">Preparar mi primera respuesta</a></div>` : ""}
+      ${later.length ? `<section><h2 style="margin-bottom:14px">Después</h2><ul class="next">${later.map((x) => `<li><div><h3>${esc(x.title)}</h3><p class="mute">${esc(x.when)}, ${withHelp[x.level]}</p></div>${rail(x.n, false)}<a class="link" href="#practica" data-deck="${x.deck}" data-lvl="${x.level}">Practicar antes<span class="sr">: ${esc(x.title)}</span></a></li>`).join("")}</ul></section>` : ""}
+      <section class="head" style="gap:20px"><div><h2>Cuánta ayuda necesitaste</h2><p class="mute">Explicar un proyecto. Lo que dices y lo que escribes se cuentan por separado.</p></div>
+        <div class="hist">${hist("Hablando", D.oral, done ? (isO ? today : null) : nx ? [["Hoy", nx.level, true]] : null, "Aún no has practicado hablando.")}${hist("Escribiendo", D.written, done && !isO ? today : null, "Aún no has practicado por escrito.")}</div></section>
+      <div data-del class="row">${delRow()}</div></div></main>`;
+  }],
+};
+const factsTitle = (o, c) => (o ? (o === 1 ? "Falta una respuesta sobre tu CV" : `Faltan ${o} respuestas sobre tu CV`) : c ? (c === 1 ? "Tu hecho está confirmado" : `Tus ${c} hechos están confirmados`) : "Empecemos por lo que hiciste");
+const factRow = (f) => (S.editing === f.id
+  ? `<li class="fact edit" data-f="${f.id}"><div><label class="sr" for="ed">Tu hecho</label><textarea class="field" id="ed" rows="3">${esc(S.edits[f.id] || f.es)}</textarea><div class="row" style="margin-top:10px"><button class="btn" type="button" data-save>Guardar</button><button class="link" type="button" data-cancel>Cancelar</button></div></div><p class="mute src">${quote(f.cv)}, página ${f.page}</p></li>`
+  : `<li class="fact" data-f="${f.id}"><strong>${esc(S.edits[f.id] || f.es)}</strong><p class="mute src">${quote(f.cv)}, página ${f.page}</p><button class="link" type="button" data-edit>Editar<span class="sr">: ${esc(S.edits[f.id] || f.es)}</span></button></li>`);
+const factsCta = () => { const o = open().length, c = confirmed().length;
+  if (!c) return "";
+  return `<a class="btn" href="#practica" data-deck="proyecto" data-lvl="0">Practicar con ${pl(c, "hecho", "hechos")}</a>${o ? `<p class="mute">${o === 1 ? "La respuesta que falta no entrará" : "Las respuestas que faltan no entrarán"} hasta que la${o === 1 ? "" : "s"} confirmes.</p>` : ""}`; };
+const agentBar = () => { const n = S.picks.size;
+  return n ? `<a class="btn" href="#practica" data-deck="agente" data-lvl="1">Practicar ${pl(n, "frase", "frases")}</a><button class="btn sec" type="button" data-later>Guardar para mañana</button>` : `<span class="btn" aria-disabled="true" role="link">Practicar</span><span role="status">Elige al menos una frase.</span>`; };
+const delRow = () => (S.asking ? `<p><strong>¿Borrar tus hechos, respuestas y repasos de este navegador?</strong> No se puede deshacer.</p><button class="btn sec danger" type="button" data-wipe>Sí, borrar todo</button><button class="link" type="button" data-nowipe>Cancelar</button>` : `<button class="link danger" type="button" data-askwipe>Borrar mis datos de este navegador</button>`);
+// La misma tarjeta en miniatura: cuánta tinta quedaba ese día.
+function glyph(l, plan) {
+  const Y = [15, 30, 45], full = [[10, 56], [10, 74], [10, 46]], keys = [[26, 34], [44, 38], [18, 28]];
+  return `<svg viewBox="0 0 96 60" aria-hidden="true"><rect x="1" y="1" width="94" height="58" rx="5" fill="${plan ? "none" : "#fff"}" stroke="${plan ? "#6c8077" : "#b3c3bb"}" stroke-width="1.5"${plan ? ' stroke-dasharray="5 4"' : ""}/>
+    ${Y.map((y, i) => `<path d="M10 ${y + 6}H86" stroke="${plan ? "#b3c3bb" : "#d3ded8"}"/>${l < 2 && !plan ? `<rect x="${keys[i][0] - 2}" y="${y - 6}" width="${keys[i][1] + 4}" height="11" rx="1" fill="#ffdf3d"/><path d="M${l ? keys[i][0] + 1 : full[i][0]} ${y}h${l ? keys[i][1] - 2 : full[i][1]}" stroke="#14251f" stroke-width="3"/>` : ""}`).join("")}</svg>`;
+}
+
+/* ---------- Grabadora simulada: no usa el micrófono ---------- */
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+let rec = { st: "idle", t: 0, seen: new Map() };
+const levels = () => [...document.querySelectorAll(".hand [data-card]")].map((c) => +c.dataset.l);
+function seenNow() { document.querySelectorAll(".hand [data-card]").forEach((c) => { const k = c.dataset.card, l = +c.dataset.l; rec.seen.set(k, Math.min(rec.seen.get(k) ?? 2, l)); }); }
+function noteText() {
+  const src = rec.st === "idle" ? levels() : [...rec.seen.values()];
+  if (!src.length) return "";
+  const best = Math.min(...src), n = src.filter((x) => x === best).length, all = n === src.length;
+  const where = all ? "" : best === 2 ? "" : ` en ${n} de ${src.length} tarjetas`;
+  return rec.st === "idle" ? `Empiezas ${withHelp[best]}${where}.` : `${best === 2 ? "No has visto pistas" : `Has visto ${["la frase completa", "palabras clave"][best]}${where}`}.`;
+}
+function dock(focus) {
+  const el = document.querySelector("[data-dock]"); if (!el) return;
+  const note = `<p class="small mute note" data-note aria-live="polite">${noteText()}</p>`;
+  if (S.mode === "escrito") el.innerHTML = `<form class="write" data-write novalidate><label for="resp">Tu respuesta en inglés</label><textarea class="field" id="resp" lang="en" rows="3" aria-describedby="wr">${esc(S.text || "")}</textarea><div class="acts"><button class="btn" type="submit">Enviar respuesta</button><button class="link" type="button" data-mode="oral">Prefiero hablar</button></div><p class="small mute" id="wr" role="status">Se guarda como práctica escrita.</p></form>`;
+  else if (rec.st === "done") el.innerHTML = `<div class="dock-in">${note}<div class="mid ready"><button class="btn" type="button" data-send>Enviar respuesta</button><button class="link" type="button" data-proto="El prototipo no graba audio.">Escucharme, <span class="num">${mmss(rec.t)}</span></button></div><button class="link" type="button" data-again>Grabar otra vez</button></div>`;
+  else el.innerHTML = `<div class="dock-in">${note}<div class="mid"><button class="mic" type="button" data-mic aria-label="${rec.st === "rec" ? "Terminar" : "Hablar"}">${rec.st === "rec" ? "<i></i>" + I.stop : I.mic}</button><p class="mic-l">${rec.st === "rec" ? "Te escuchamos" : "Hablar"}<span class="num" data-time>${rec.st === "rec" ? mmss(rec.t) + " de 1:00" : "Hasta 1 minuto"}</span></p></div>${rec.st === "rec" ? "<span></span>" : `<button class="link" type="button" data-mode="escrito">Prefiero escribir</button>`}</div>`;
+  const on = rec.st === "rec";
+  document.querySelector("#app").dataset.rec = on ? 1 : 0;
+  document.querySelectorAll("[data-quiet]").forEach((q) => { q.inert = on; });
+  if (focus) el.querySelector(focus)?.focus({ preventScroll: true });
+}
+function stopTimers() { timers.forEach(clearInterval); timers = []; }
+function start() {
+  stopTimers(); rec = { st: "rec", t: 0, seen: new Map() }; seenNow(); dock("[data-mic]");
+  timers.push(setInterval(() => { rec.t++; const t = document.querySelector("[data-time]"); if (t) t.textContent = mmss(rec.t) + " de 1:00"; if (rec.t >= 60) finish(); }, 1000));
+  timers.push(setInterval(() => { const r = document.querySelector(".mic i"); if (r) r.style.transform = `scale(${(1.08 + Math.random() * .3).toFixed(2)})`; }, 140));
+}
+function finish() { stopTimers(); rec.st = "done"; dock("[data-send]"); }
+function send() {
+  S.help = S.mode === "oral" && rec.seen.size ? Math.min(...rec.seen.values()) : Math.min(...levels());
+  if (S.deck === "proyecto") { S.attempt++; go("revision"); toast("Prototipo: esta revisión es la del ejemplo."); }
+  else { if (S.deck === "nueva") S.today = { mode: S.mode, help: S.help }; go("progreso"); toast(`Guardado como práctica ${S.mode === "oral" ? "oral" : "escrita"}, ${withHelp[S.help]}.`); }
+}
+
+/* ---------- Ayuda por tarjeta ---------- */
+function setLevel(c, l) {
+  c.dataset.l = l;
+  c.querySelectorAll(".w").forEach((x) => x.setAttribute("aria-hidden", l > 0));
+  c.querySelectorAll(".k").forEach((x) => x.setAttribute("aria-hidden", l > 1));
+  c.querySelector("[data-idea]")?.setAttribute("aria-hidden", l > 1);
+  const b = c.querySelector("[data-help]"); if (b) b.textContent = HELP[l];
+  const s = c.querySelector("[data-blank]"); if (s) s.textContent = l === 2 ? "Tarjeta tapada." : l === 1 ? "Hay palabras tapadas." : "";
+}
+function afterHelp() { if (rec.st === "rec") seenNow(); const n = document.querySelector("[data-note]"); if (n) n.textContent = noteText(); }
+
+/* ---------- Navegación ---------- */
+let tt;
+function toast(m) { const t = document.getElementById("toast"); t.textContent = m; t.classList.add("in"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("in"), 4200); }
+function go(id) { if (here() === id) render(true); else location.hash = id; }
+function render(focus) {
+  stopTimers(); rec = { st: "idle", t: 0, seen: new Map() };
+  const id = here(), [name, view] = V[id], app = document.getElementById("app");
+  const talk = id === "practica";
+  app.dataset.rec = 0; app.className = talk ? "talking" : "";
+  document.body.classList.toggle("stage", talk);
+  app.innerHTML = (id === "inicio" ? `<div class="stage">${top(id)}</div>` : top(id)) + view();
+  document.title = `${name} | Solutions-cards`;
+  document.querySelectorAll("[data-card]").forEach((c) => setLevel(c, +c.dataset.l));
+  if (talk) dock();
+  document.querySelectorAll("#tool button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.set === setName));
+  if (focus) { scrollTo(0, 0); document.querySelector("h1")?.focus({ preventScroll: true }); }
+}
+addEventListener("hashchange", () => { if (location.hash !== "#contenido") render(true); });
+addEventListener("keydown", () => { document.documentElement.dataset.kb = ""; }, true);
+addEventListener("pointerdown", () => { delete document.documentElement.dataset.kb; }, true);
+
+document.addEventListener("change", (e) => {
+  const seg = e.target.closest("[data-seg]");
+  if (seg) {
+    const l = +e.target.value; seg.dataset.l = l;
+    const one = seg.closest("[data-card]");
+    (one ? [one] : document.querySelectorAll(".hand [data-card]")).forEach((c) => setLevel(c, l));
+    if (!one) { S.lvl = l; afterHelp(); }
+  }
+  if (e.target.dataset.pick) { const i = +e.target.dataset.pick; S.picks[e.target.checked ? "add" : "delete"](i); document.querySelector("[data-bar]").innerHTML = agentBar(); }
+});
+document.addEventListener("submit", (e) => {
+  e.preventDefault(); const t = document.getElementById("resp");
+  if (!t.value.trim()) { document.getElementById("wr").textContent = "Escribe tu respuesta antes de enviarla."; t.focus(); return; }
+  S.text = ""; send();
+});
+document.addEventListener("input", (e) => { if (e.target.id === "resp") S.text = e.target.value; });
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a"); if (!t) return; const d = t.dataset;
+  if (t.id === "skip") { e.preventDefault(); document.querySelector("h1").focus(); return; }
+  if (d.set) { setName = d.set; const u = new URL(location.href); if (setName === "demo") u.searchParams.delete("data"); else u.searchParams.set("data", setName); try { history.replaceState(null, "", u); } catch {} const y = scrollY; load(); render(); scrollTo(0, y); return; }
+  if (d.deck) { S.deck = d.deck; S.lvl = +d.lvl; if (d.deck === "proyecto" && here() !== "revision") S.attempt = 0; if (here() === "practica") { e.preventDefault(); render(true); } return; }
+  if (t.matches('.nav a[href="#practica"]')) { S.deck = "proyecto"; S.lvl = 0; S.attempt = 0; if (here() === "practica") { e.preventDefault(); render(true); } return; }
+  if (d.proto) { toast("Prototipo: " + d.proto.charAt(0).toLowerCase() + d.proto.slice(1)); if (d.go) go(d.go); return; }
+  if ("help" in d) { const c = t.closest("[data-card]"), l = +c.dataset.l; setLevel(c, l === 0 ? 1 : l - 1); afterHelp(); return; }
+  if ("mic" in d) { rec.st === "rec" ? finish() : start(); return; }
+  if ("again" in d) { start(); return; }
+  if ("send" in d) { send(); return; }
+  if (d.mode) { S.mode = d.mode; stopTimers(); rec = { st: "idle", t: 0, seen: new Map() }; dock(d.mode === "oral" ? "[data-mic]" : "#resp"); return; }
+  if (d.es) { const p = t.parentElement; p.textContent = d.es; p.tabIndex = -1; p.focus(); return; }
+  if (d.ans) { const box = t.closest("[data-p]"); S.answers[box.dataset.p] = d.ans; box.querySelectorAll("[data-ans]").forEach((b) => b.setAttribute("aria-pressed", b === t)); document.querySelector("[data-h]").textContent = factsTitle(open().length, confirmed().length); document.querySelector("[data-cta]").innerHTML = factsCta(); return; }
+  const f = t.closest("[data-f]");
+  if (f && ("edit" in d || "save" in d || "cancel" in d)) {
+    const fact = D.facts.find((x) => x.id === f.dataset.f);
+    if ("edit" in d) { const prev = S.editing; S.editing = fact.id; if (prev && prev !== fact.id) { const o = D.facts.find((x) => x.id === prev); S.editing = null; document.querySelector(`[data-f="${prev}"]`).outerHTML = factRow(o); S.editing = fact.id; } }
+    else { if ("save" in d) { const v = f.querySelector("textarea").value.trim(); if (v && v !== (S.edits[fact.id] || fact.es)) { S.edits[fact.id] = v; toast("Prototipo: la app volvería a escribir esta frase en inglés."); } } S.editing = null; }
+    f.outerHTML = factRow(fact);
+    document.querySelector(`[data-f="${fact.id}"] ${S.editing ? "textarea" : "[data-edit]"}`).focus(); return;
+  }
+  if ("later" in d) { toast(`${pl(S.picks.size, "frase guardada", "frases guardadas")} para mañana.`); return; }
+  const del = document.querySelector("[data-del]");
+  if ("askwipe" in d) { S.asking = true; del.innerHTML = delRow(); del.querySelector("[data-nowipe]").focus(); return; }
+  if ("nowipe" in d) { S.asking = false; del.innerHTML = delRow(); del.querySelector("button").focus(); return; }
+  if ("wipe" in d) { setName = "vacio"; load(); render(true); toast("Borramos tus datos de este navegador."); }
+});
+load(); render();
+})();
+</script>
+</body>
+</html>
