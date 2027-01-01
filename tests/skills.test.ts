@@ -6,7 +6,7 @@ import {
   findSkillBySlug,
 } from "../src/lib/skills.ts";
 
-test("resuelve exactamente las dos habilidades confirmadas para v1", () => {
+test("resuelve exactamente las dos habilidades confirmadas para v1 con recorrido escrito disponible", () => {
   assert.equal(V1_SKILLS.length, 2);
 
   const presentarse = findSkillBySlug("presentarse");
@@ -14,8 +14,8 @@ test("resuelve exactamente las dos habilidades confirmadas para v1", () => {
 
   assert.ok(presentarse);
   assert.ok(explicarProyecto);
-  assert.equal(presentarse.implementationStatus, "planned");
-  assert.equal(explicarProyecto.implementationStatus, "planned");
+  assert.equal(presentarse.implementationStatus, "written-available");
+  assert.equal(explicarProyecto.implementationStatus, "written-available");
 });
 
 test("rechaza slugs fuera de v1 o inválidos devolviendo undefined", () => {

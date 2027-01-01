@@ -7,12 +7,18 @@ import {
   inspectAmplifyBackendEnv,
 } from "../src/lib/runtime-status.ts";
 
-test("arranca en estado ok sin ninguna variable de entorno cloud ni local", () => {
+test("arranca en estado ok con recorrido de texto disponible y sin claves cloud", () => {
   const status = getRuntimeStatus({ env: {} });
 
   assert.equal(status.status, "ok");
-  assert.equal(status.phase, "p0-base");
+  assert.equal(status.phase, "p1-guest-text");
   assert.equal(status.cloudKeysRequired, false);
+  assert.equal(status.capabilities.webBase, "available");
+  assert.equal(status.capabilities.guestTextFlow, "available");
+  assert.equal(status.capabilities.pdfCvImport, "pending");
+  assert.equal(status.capabilities.rlsPersistenceAndUsage, "pending");
+  assert.equal(status.capabilities.bedrockTextTutor, "pending");
+  assert.equal(status.capabilities.voicePronunciation, "standby");
   assert.deepEqual(status.providers.amplifyBackend, { kind: "unconfigured" });
   assert.equal(status.providers.textTutor.kind, "not_configured");
   assert.equal(status.providers.textTutor.configured, false);
@@ -95,7 +101,7 @@ test("nunca filtra secretos, URLs crudas ni datos de cuenta en el estado seriali
 test("mantiene voz en standby sin métricas acústicas incluso si existen variables Azure en el entorno", () => {
   const status = getRuntimeStatus({
     env: {
-      AZURE_SPEECH_KEY: "unused-in-p0",
+      AZURE_SPEECH_KEY: "unused-in-p1",
       AZURE_SPEECH_REGION: "eastus",
     },
   });
