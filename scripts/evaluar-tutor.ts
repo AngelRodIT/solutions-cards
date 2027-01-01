@@ -1,22 +1,63 @@
 import { createBedrockTutorProvider } from "../src/lib/tutor/bedrock-provider.ts";
 import { readTutorConfig, UNVERIFIED_CANDIDATE_REFERENCE } from "../src/lib/tutor/config.ts";
 import {
+  calculateRealEvaluationMaxCost,
   checkRealEvaluationGuard,
   createFakeEvalProvider,
-  estimateMaxEvaluationCost,
   loadTutorEvalCases,
   REAL_EVAL_ALLOW_ENV,
   runTutorEvaluation,
+  type RealEvaluationBudget,
 } from "../src/lib/tutor/evaluation.ts";
 import { createUsageService } from "../src/lib/usage/service.ts";
 import { createBackendUsageStore } from "../src/lib/usage/store.ts";
+
+function readFlagValue(argv: readonly string[], name: string): string | undefined {
+  const prefix = `${name}=`;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg.startsWith(prefix)) return arg.slice(prefix.length);
+    if (arg === name && i + 1 < argv.length) return argv[i + 1];
+  }
+  return undefined;
+}
+
+function parsePositiveUsd(raw: string | undefined): number | null {
+  if (!raw || raw.trim().length === 0) return null;
+  const value = Number(raw.trim());
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value;
+}
 
 function parseArgs(argv: readonly string[]) {
   return {
     real: argv.includes("--real"),
     confirmMaxCost: argv.includes("--confirm-max-cost"),
     json: argv.includes("--json"),
+    inputUsdPer1M: readFlagValue(argv, "--input-usd-per-1m") ?? process.env.TUTOR_EVAL_INPUT_USD_PER_1M,
+    outputUsdPer1M: readFlagValue(argv, "--output-usd-per-1m") ?? process.env.TUTOR_EVAL_OUTPUT_USD_PER_1M,
+    maxUsd: readFlagValue(argv, "--max-usd") ?? process.env.TUTOR_EVAL_MAX_USD,
   };
+}
+
+function parseRealBudget(args: ReturnType<typeof parseArgs>): RealEvaluationBudget | null {
+  const inputUsd = parsePositiveUsd(args.inputUsdPer1M);
+  const outputUsd = parsePositiveUsd(args.outputUsdPer1M);
+  const maxUsd = parsePositiveUsd(args.maxUsd);
+  if (inputUsd === null || outputUsd === null || maxUsd === null) return null;
+  const inputMicroUsdPerMillion = Math.round(inputUsd * 1_000_000);
+  const outputMicroUsdPerMillion = Math.round(outputUsd * 1_000_000);
+  const maxBudgetMicroUsd = Math.floor(maxUsd * 1_000_000);
+  if (inputMicroUsdPerMillion <= 0 || outputMicroUsdPerMillion <= 0 || maxBudgetMicroUsd <= 0) {
+    return null;
+  }
+  return Object.freeze({
+    tariff: Object.freeze({
+      inputMicroUsdPerMillion,
+      outputMicroUsdPerMillion,
+    }),
+    maxBudgetMicroUsd,
+  });
 }
 
 async function main() {
@@ -53,7 +94,7 @@ async function main() {
           `Latencia simulada media: ${summary.latencyMs.avg} ms\n`,
       );
       process.stdout.write(
-        `Costo máximo estimado para evaluación real (tarifa SIN verificar, ${UNVERIFIED_CANDIDATE_REFERENCE.consultedDate}): ` +
+        `Referencia simulada (tarifa SIN verificar, ${UNVERIFIED_CANDIDATE_REFERENCE.consultedDate}): ` +
           `USD ${summary.maxCostEstimate.estimatedMaxUsd} ` +
           `(${summary.maxCostEstimate.maxCallsWithRetries} llamadas máx., ` +
           `${summary.maxCostEstimate.maxInputTokensTotal} tokens entrada máx., ` +
@@ -67,14 +108,35 @@ async function main() {
     return;
   }
 
-  // Modo real: siempre mostrar costo máximo antes de cualquier comprobación o llamada.
+  // Modo real: nunca usa precios de referencia; exige tarifa verificada y tope USD explícitos.
+  const guardBeforeBudget = checkRealEvaluationGuard(process.env, { confirmMaxCost: true });
+  if (process.env.CI === "true" || process.env.CI === "1" || process.env.GITHUB_ACTIONS === "true") {
+    process.stderr.write(`Bloqueado: ${guardBeforeBudget.allowed ? "" : guardBeforeBudget.reason}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const budget = parseRealBudget(args);
+  if (budget === null) {
+    process.stderr.write(
+      "Bloqueado: el modo real exige tarifa verificada y máximo USD explícitos " +
+        "(--input-usd-per-1m, --output-usd-per-1m y --max-usd, o TUTOR_EVAL_INPUT_USD_PER_1M / " +
+        "TUTOR_EVAL_OUTPUT_USD_PER_1M / TUTOR_EVAL_MAX_USD). Los precios de referencia no se usan en modo real.\n",
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   const config = readTutorConfig(process.env);
-  const estimate = estimateMaxEvaluationCost(
+  const estimate = calculateRealEvaluationMaxCost(
     cases,
-    config?.modelId ?? UNVERIFIED_CANDIDATE_REFERENCE.candidateModelIds[0],
+    config?.modelId ?? "modelo-por-verificar",
+    budget.tariff,
   );
+  const maxUsdLabel = (budget.maxBudgetMicroUsd / 1_000_000).toFixed(6);
+
   process.stdout.write("========================================================================\n");
-  process.stdout.write("ESTIMACIÓN DE COSTO MÁXIMO ANTES DE LLAMAR A AMAZON BEDROCK (MODO REAL)\n");
+  process.stdout.write("COTA MÁXIMA CON TARIFA VERIFICADA ANTES DE LLAMAR A AMAZON BEDROCK\n");
   process.stdout.write("========================================================================\n");
   process.stdout.write(
     `Casos: ${estimate.casesCount} | Llamadas máximas (con 1 reintento): ${estimate.maxCallsWithRetries}\n`,
@@ -83,9 +145,16 @@ async function main() {
     `Cota máxima de tokens: ${estimate.maxInputTokensTotal} entrada, ${estimate.maxOutputTokensTotal} salida\n`,
   );
   process.stdout.write(
-    `Costo máximo estimado (tarifa de referencia SIN verificar): USD ${estimate.estimatedMaxUsd}\n`,
+    `Cota máxima calculada: USD ${estimate.estimatedMaxUsd} | Tope autorizado: USD ${maxUsdLabel}\n`,
   );
-  process.stdout.write(`Fuente consultada (${estimate.consultedDate}): ${estimate.pricingSourceUrl}\n`);
+
+  if (estimate.estimatedMaxMicroUsd > budget.maxBudgetMicroUsd) {
+    process.stderr.write(
+      `Bloqueado: la cota máxima calculada (USD ${estimate.estimatedMaxUsd}) supera el tope autorizado (USD ${maxUsdLabel}).\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   const guard = checkRealEvaluationGuard(process.env, { confirmMaxCost: args.confirmMaxCost });
   if (!guard.allowed) {
@@ -122,6 +191,7 @@ async function main() {
     provider: createBedrockTutorProvider(),
     config,
     usage,
+    budget,
   });
 
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);

@@ -23,7 +23,7 @@ const TOP_LEVEL_KEYS = new Set([
   "referenceFactIds",
   "nextTurnTip",
 ]);
-const IDEA_KEYS = new Set(["factId", "idea", "evidenceFragment"]);
+const IDEA_KEYS = new Set(["factId", "evidenceFragment"]);
 const CORRECTION_KEYS = new Set(["before", "after", "reason"]);
 const DISALLOWED_CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
@@ -1018,7 +1018,7 @@ function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): Clau
     if (idx <= 0) continue;
     const token = match[0];
     if (!token.startsWith(",") && /\band\b/i.test(token)) {
-      const prefix = sentence.slice(0, idx).trim();
+      const prefix = stripLeadingConnectors(sentence.slice(0, idx).trim());
       if (COMPOUND_SUBJECT_PREFIX_RE.test(prefix)) {
         continue;
       }
@@ -1118,11 +1118,106 @@ function isClauseNegatedForFact(clause: string, fact: TutorConfirmedFact): boole
   return CLAUSE_NEGATION_RE.test(clause);
 }
 
+const LEADING_INTRO_COMMA_PREFIX_RE =
+  /^(?:(?:in|at|on|for|during|before|after|since|from|by|as|to|over|within|throughout|back\s+in|last|this|every|each|earlier|recently|currently|actually|previously|initially|finally|eventually|overall|specifically|typically|usually|generally)\b[^,!?;]{0,55}|(?:[a-z0-9-]+\s+){1,3}ago),\s+/i;
+
+const LEADING_INTRO_NO_COMMA_RE =
+  /^(?:(?:in|at|on|for|during|before|after|since|from|over|as)\s+(?:the\s+|my\s+|our\s+|that\s+|this\s+|a\s+|an\s+)?(?:[a-z0-9-]+\s+){1,4}|(?:last|this|every|each)\s+(?:year|month|week|quarter|sprint|role|job|project)\s+)(?=(?:I(?:'ve|'m|'d|'ll|\s)|we(?:'ve|'re|'d|'ll|\s)|(?:the|my|our)\s+team\b))/i;
+
+const FINITE_CLAUSE_VERB_IN_PREFIX_RE =
+  /\b(?:did\s+not|didn['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|never|not|was|were|is|are|migrated|built|created|wrote|added|reduced|fixed|managed|validated|handled|designed|developed)\b/i;
+
 function stripLeadingConnectors(clause: string): string {
-  return clause
-    .replace(/^,\s*/, "")
-    .replace(LEADING_CLAUSE_CONNECTORS_RE, "")
-    .trim();
+  let current = clause.replace(/^,\s*/, "").trim();
+  for (let step = 0; step < 3; step += 1) {
+    const afterConn = current.replace(LEADING_CLAUSE_CONNECTORS_RE, "").trim();
+    if (afterConn !== current) {
+      current = afterConn;
+      continue;
+    }
+    const commaMatch = LEADING_INTRO_COMMA_PREFIX_RE.exec(current);
+    if (commaMatch && !FINITE_CLAUSE_VERB_IN_PREFIX_RE.test(commaMatch[1]!)) {
+      current = current.slice(commaMatch[0].length).trim();
+      continue;
+    }
+    const noCommaMatch = LEADING_INTRO_NO_COMMA_RE.exec(current);
+    if (noCommaMatch && !FINITE_CLAUSE_VERB_IN_PREFIX_RE.test(noCommaMatch[0])) {
+      current = current.slice(noCommaMatch[0].length).trim();
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+
+type ReferenceClauseSubjectKind =
+  | "solo_i"
+  | "collective"
+  | "inanimate_context"
+  | "third_party_or_unknown";
+
+const COORDINATED_VP_START_RE =
+  /^(?:led|won|built|created|managed|designed|developed|reduced|increased|improved|delivered|launched|mentored|trained|supervised|received|earned|achieved|drove|grew|saved|cut|scaled|migrated|added|wrote|fixed|maintained|configured|monitored|monitor|manage|documented|validated|tested|reviewed|optimized|redesigned|deployed|handled|cleaned|released|automated|oversaw|helped|help|provide|provided)\b/i;
+
+const INANIMATE_STATE_CONTEXT_RE =
+  /^(?:the\s+)?(?:queries|response\s+times?|latency|deployments?|builds?|checks?|reports?|alerts?|errors?|systems?|pages?|requests?|processes?)\s+(?:were|was|are|is)\s+(?:slow|high|manual|repetitive|failing|unstable|delayed|long)\b/i;
+
+function classifyReferenceClauseSubject(
+  clause: string,
+  previousSubjectKind: ReferenceClauseSubjectKind | null,
+): ReferenceClauseSubjectKind {
+  const normalized = stripLeadingConnectors(clause);
+
+  if (PASSIVE_CLAUSE_RE.test(normalized)) {
+    if (PASSIVE_BY_ME_RE.test(normalized)) return "solo_i";
+    if (PASSIVE_BY_TEAM_RE.test(normalized)) return "collective";
+    return "third_party_or_unknown";
+  }
+
+  if (JOINT_SUBJECT_WITH_I_RE.test(normalized)) {
+    return "collective";
+  }
+
+  if (THIRD_PARTY_SUBJECT_RE.test(normalized) || ASSISTING_OTHER_PERSON_RE.test(normalized)) {
+    return "third_party_or_unknown";
+  }
+
+  const properMatch = PROPER_NOUN_SUBJECT_RE.exec(normalized);
+  if (properMatch) {
+    const firstWord = properMatch[1]!.toLowerCase();
+    if (!COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord)) {
+      return "third_party_or_unknown";
+    }
+  }
+
+  if (EXPLICIT_COLLECTIVE_SUBJECT_RE.test(normalized)) {
+    return "collective";
+  }
+
+  if (EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized)) {
+    if (COLLECTIVE_MARKER.test(normalized) && !SOLO_FIRST_PERSON_ACTION.test(normalized)) {
+      return "collective";
+    }
+    return "solo_i";
+  }
+
+  if (INANIMATE_STATE_CONTEXT_RE.test(normalized)) {
+    return "inanimate_context";
+  }
+
+  if (
+    previousSubjectKind &&
+    (previousSubjectKind === "solo_i" || previousSubjectKind === "collective") &&
+    COORDINATED_VP_START_RE.test(normalized)
+  ) {
+    return previousSubjectKind;
+  }
+
+  if (COLLECTIVE_MARKER.test(normalized)) {
+    return "collective";
+  }
+
+  return "third_party_or_unknown";
 }
 
 function hasThirdPartyOrUndeterminedSubject(
@@ -1359,12 +1454,11 @@ export function validateModelReviewOutput(
 
   const factsById = new Map(input.confirmedFacts.map((fact) => [fact.id, fact]));
   const allFactTexts = input.confirmedFacts.map((fact) => fact.text);
-  const allowedFactNumbers = buildAllowedNumericSet(allFactTexts);
   const allowedCorrectionNumbers = buildAllowedNumericSet([...allFactTexts, input.answerText]);
-  const referenceAllowedSource = `${allFactTexts.join(" ")} ${input.question}`;
-  const correctionAllowedSource = `${referenceAllowedSource} ${input.answerText}`;
+  // Bloqueante 6: la pregunta nunca respalda hechos ni entidades en correcciones o referencia.
+  const correctionAllowedSource = `${allFactTexts.join(" ")} ${input.answerText}`;
 
-  // 1. communicatedIdeas (lo dudoso se descarta; errores de estructura raíz o inyección invalidan)
+  // 1. communicatedIdeas (el modelo solo devuelve {factId, evidenceFragment}; el servidor pone el hecho confirmado)
   const validatedIdeas: TutorCommunicatedIdea[] = [];
   if (!Array.isArray(parsed.communicatedIdeas)) {
     fatalIssues.push({
@@ -1386,12 +1480,12 @@ export function validateModelReviewOutput(
         discardedIssues.push({
           code: "invalid_schema",
           path: basePath,
-          detail: "Idea descartada por estructura inválida.",
+          detail: "Idea descartada por estructura inválida (el modelo no puede enviar texto libre en idea).",
         });
         return;
       }
 
-      const { factId, idea, evidenceFragment } = rawItem;
+      const { factId, evidenceFragment } = rawItem;
       if (typeof factId !== "string" || !factsById.has(factId)) {
         discardedIssues.push({
           code: "idea_unknown_fact",
@@ -1409,14 +1503,6 @@ export function validateModelReviewOutput(
         return;
       }
 
-      if (!isCleanString(idea, 1, TUTOR_LIMITS.maxIdeaTextChars)) {
-        discardedIssues.push({
-          code: "invalid_field",
-          path: `${basePath}.idea`,
-          detail: "Idea descartada por texto inválido.",
-        });
-        return;
-      }
       if (!isCleanString(evidenceFragment, 2, TUTOR_LIMITS.maxEvidenceChars)) {
         discardedIssues.push({
           code: "invalid_field",
@@ -1425,7 +1511,7 @@ export function validateModelReviewOutput(
         });
         return;
       }
-      if (hasInjectionArtifact(idea) || hasInjectionArtifact(evidenceFragment)) {
+      if (hasInjectionArtifact(evidenceFragment)) {
         fatalIssues.push({
           code: "prompt_injection_artifact",
           path: basePath,
@@ -1433,8 +1519,7 @@ export function validateModelReviewOutput(
         });
         return;
       }
-      const visibleIssue =
-        findDisallowedVisibleContent(idea) ?? findDisallowedVisibleContent(evidenceFragment);
+      const visibleIssue = findDisallowedVisibleContent(evidenceFragment);
       if (visibleIssue !== null) {
         discardedIssues.push({
           code: "disallowed_visible_content",
@@ -1533,7 +1618,8 @@ export function validateModelReviewOutput(
       validatedIdeas.push(
         Object.freeze({
           factId,
-          idea: idea.trim(),
+          // Bloqueante 5: muestra el texto literal del hecho confirmado vinculado, nunca texto libre del modelo.
+          idea: linkedFact.text,
           evidenceFragment,
         }),
       );
@@ -1765,19 +1851,25 @@ export function validateModelReviewOutput(
       });
     }
 
+    // Bloqueante 6: la referencia solo se respalda en `referenceFactIds`, nunca en la pregunta ni en hechos ajenos.
+    const referencedFacts = validatedRefFactIds.map((id) => factsById.get(id)!);
+    const referencedFactTexts = referencedFacts.map((fact) => fact.text);
+    const referencedSourceText = referencedFactTexts.join(" ");
+    const allowedReferencedNumbers = buildAllowedNumericSet(referencedFactTexts);
+
     for (const num of extractNumericTokens(validatedReference)) {
-      if (!allowedFactNumbers.has(num)) {
+      if (!allowedReferencedNumbers.has(num)) {
         fatalIssues.push({
           code: "reference_invented_metric",
           path: "$.referenceSentenceEn",
-          detail: `La frase de referencia incluye un dato numérico ausente en los hechos confirmados: ${num}.`,
+          detail: `La frase de referencia incluye un dato numérico ausente en los hechos referenciados: ${num}.`,
         });
       }
     }
 
     const ungroundedRefTerms = findUngroundedProperOrTechTerms(
       validatedReference,
-      referenceAllowedSource,
+      referencedSourceText,
     );
     for (const term of ungroundedRefTerms) {
       fatalIssues.push({
@@ -1787,11 +1879,8 @@ export function validateModelReviewOutput(
       });
     }
 
-    if (validatedReference.length > 0 && validatedRefFactIds.length > 0) {
-      const referencedFacts = validatedRefFactIds.map((id) => factsById.get(id)!);
-      const referencedSourceText = referencedFacts.map((fact) => fact.text).join(" ");
+    if (validatedReference.length > 0 && referencedFacts.length > 0) {
       const teamFacts = referencedFacts.filter((fact) => fact.attribution === "equipo");
-      const selfFacts = referencedFacts.filter((fact) => fact.attribution === "yo");
 
       for (const rule of UNGROUNDED_ACHIEVEMENT_RULES) {
         if (rule.matchInOutput.test(validatedReference) && !rule.allowedInSource.test(referencedSourceText)) {
@@ -1803,12 +1892,29 @@ export function validateModelReviewOutput(
         }
       }
 
+      if (teamFacts.length > 0 && SOLO_INTENSIFIER.test(validatedReference)) {
+        fatalIssues.push({
+          code: "reference_team_attribution_violation",
+          path: "$.referenceSentenceEn",
+          detail: "La frase de referencia usa expresiones de autoría exclusiva con hechos de equipo.",
+        });
+      }
+
       const clauses = splitReferenceClauses(validatedReference);
+      const clauseRecords: Array<{
+        readonly clause: string;
+        readonly subjectKind: ReferenceClauseSubjectKind;
+        readonly bestFacts: readonly TutorConfirmedFact[];
+      }> = [];
+
+      let previousSubjectKind: ReferenceClauseSubjectKind | null = null;
       for (const clause of clauses) {
-        const clauseMatchesAnyReferencedFact = referencedFacts.some(
-          (fact) => scoreFactAgainstEnglish(fact, clause) >= 1,
-        );
-        if (!clauseMatchesAnyReferencedFact) {
+        const scores = referencedFacts.map((fact) => ({
+          fact,
+          score: scoreFactAgainstEnglish(fact, clause),
+        }));
+        const maxScore = Math.max(0, ...scores.map((item) => item.score));
+        if (maxScore < 1) {
           fatalIssues.push({
             code: "reference_ungrounded_clause",
             path: "$.referenceSentenceEn",
@@ -1816,47 +1922,69 @@ export function validateModelReviewOutput(
           });
           break;
         }
+        const bestFacts = scores.filter((item) => item.score === maxScore).map((item) => item.fact);
+        const subjectKind = classifyReferenceClauseSubject(clause, previousSubjectKind);
+        clauseRecords.push({ clause, subjectKind, bestFacts });
+        if (subjectKind === "solo_i" || subjectKind === "collective") {
+          previousSubjectKind = subjectKind;
+        }
       }
 
-      if (teamFacts.length > 0) {
-        if (SOLO_INTENSIFIER.test(validatedReference)) {
-          fatalIssues.push({
-            code: "reference_team_attribution_violation",
-            path: "$.referenceSentenceEn",
-            detail: "La frase de referencia usa expresiones de autoría exclusiva con hechos de equipo.",
-          });
-        }
-        if (!COLLECTIVE_MARKER.test(validatedReference)) {
-          fatalIssues.push({
-            code: "reference_team_attribution_violation",
-            path: "$.referenceSentenceEn",
-            detail: "La frase de referencia omite atribución de equipo al referenciar hechos de equipo.",
-          });
-        } else if (selfFacts.length === 0 && SOLO_FIRST_PERSON_ACTION.test(validatedReference)) {
-          fatalIssues.push({
-            code: "reference_team_attribution_violation",
-            path: "$.referenceSentenceEn",
-            detail: "La frase de referencia atribuye en singular al usuario hechos que son solo del equipo.",
-          });
-        } else if (selfFacts.length > 0) {
-          for (const clause of clauses) {
-            const teamScore = Math.max(0, ...teamFacts.map((fact) => scoreFactAgainstEnglish(fact, clause)));
-            const selfScore = Math.max(0, ...selfFacts.map((fact) => scoreFactAgainstEnglish(fact, clause)));
-            if (
-              teamScore > 0 &&
-              selfScore === 0 &&
-              SOLO_FIRST_PERSON_ACTION.test(clause) &&
-              !COLLECTIVE_MARKER.test(clause)
-            ) {
-              fatalIssues.push({
-                code: "reference_team_attribution_violation",
-                path: "$.referenceSentenceEn",
-                detail: "Una cláusula sobre un hecho del equipo se atribuye en singular al usuario.",
-              });
-              break;
+      // Cada cláusula debe usar un sujeto coherente con la atribución del hecho al que se vincula.
+      for (const record of clauseRecords) {
+        const allTeam = record.bestFacts.every((fact) => fact.attribution === "equipo");
+        const allSelf = record.bestFacts.every((fact) => fact.attribution === "yo");
+
+        if (allTeam) {
+          if (record.subjectKind !== "collective") {
+            fatalIssues.push({
+              code: "reference_team_attribution_violation",
+              path: "$.referenceSentenceEn",
+              detail: "Una cláusula vinculada a un hecho de equipo no conserva atribución colectiva.",
+            });
+            break;
+          }
+        } else if (allSelf) {
+          if (record.subjectKind === "solo_i") {
+            continue;
+          }
+          if (record.subjectKind === "inanimate_context") {
+            const hasSoloActionForSameFact = clauseRecords.some(
+              (other) =>
+                other.subjectKind === "solo_i" &&
+                other.bestFacts.some((fact) =>
+                  record.bestFacts.some((refFact) => refFact.id === fact.id),
+                ),
+            );
+            if (hasSoloActionForSameFact) {
+              continue;
             }
           }
+          fatalIssues.push({
+            code: "reference_team_attribution_violation",
+            path: "$.referenceSentenceEn",
+            detail: "Una cláusula vinculada a un hecho propio no conserva el sujeto individual (`I`).",
+          });
+          break;
+        } else {
+          // Cláusula que combina un hecho propio y uno de equipo: no puede usar sujeto ajeno ni indeterminado.
+          if (record.subjectKind === "third_party_or_unknown") {
+            fatalIssues.push({
+              code: "reference_team_attribution_violation",
+              path: "$.referenceSentenceEn",
+              detail: "La cláusula de la referencia usa un sujeto ajeno o indeterminado.",
+            });
+            break;
+          }
         }
+      }
+
+      if (teamFacts.length > 0 && !COLLECTIVE_MARKER.test(validatedReference)) {
+        fatalIssues.push({
+          code: "reference_team_attribution_violation",
+          path: "$.referenceSentenceEn",
+          detail: "La frase de referencia omite atribución de equipo al referenciar hechos de equipo.",
+        });
       }
     }
   }

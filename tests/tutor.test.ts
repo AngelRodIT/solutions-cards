@@ -49,12 +49,10 @@ function validJsonOutput(overrides: Record<string, unknown> = {}): string {
     communicatedIdeas: [
       {
         factId: "f1",
-        idea: "Índices agregados en PostgreSQL para consultas lentas.",
         evidenceFragment: "I put indexes in PostgreSQL",
       },
       {
         factId: "f2",
-        idea: "Reducción del tiempo de respuesta lograda por el equipo.",
         evidenceFragment: "the team reduced response time",
       },
     ],
@@ -74,6 +72,17 @@ function validJsonOutput(overrides: Record<string, unknown> = {}): string {
       "Queries were slow, so I added indexes in PostgreSQL, and the team reduced response time.",
     referenceFactIds: ["f1", "f2"],
     nextTurnTip: "Usa «queries were» y mantén «the team» para el resultado conjunto.",
+    ...overrides,
+  });
+}
+
+function validServiceJsonOutput(overrides: Record<string, unknown> = {}): string {
+  return validJsonOutput({
+    communicatedIdeas: [
+      { factId: "h1", evidenceFragment: "I put indexes in PostgreSQL" },
+      { factId: "h2", evidenceFragment: "the team reduced response time" },
+    ],
+    referenceFactIds: ["h1", "h2"],
     ...overrides,
   });
 }
@@ -121,7 +130,7 @@ describe("criterio 1: módulo solo de servidor y función de revisión", () => {
       mode: "fake",
       async invoke() {
         return {
-          rawText: validJsonOutput(),
+          rawText: validServiceJsonOutput(),
           stopReason: "end_turn",
           units: { input_token: 420, output_token: 190 },
           latencyMs: 35,
@@ -378,7 +387,6 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
         communicatedIdeas: [
           {
             factId: "f99",
-            idea: "Hecho inventado.",
             evidenceFragment: "I put indexes in PostgreSQL",
           },
         ],
@@ -394,7 +402,6 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
         communicatedIdeas: [
           {
             factId: "f1",
-            idea: "Índices en PostgreSQL.",
             evidenceFragment: "I created indexes in PostgreSQL",
           },
         ],
@@ -414,7 +421,6 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
         communicatedIdeas: [
           {
             factId: "f1",
-            idea: "Índices en PostgreSQL.",
             evidenceFragment: "Hello, um, I do not know",
           },
         ],
@@ -435,7 +441,6 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
         communicatedIdeas: [
           {
             factId: "f2",
-            idea: "Reducción del tiempo de respuesta.",
             evidenceFragment: "I reduced response time",
           },
         ],
@@ -527,7 +532,6 @@ describe("criterio 4: validación estricta por regla sobre salida no fiable del 
         communicatedIdeas: [
           {
             factId: "f1",
-            idea: "Experiencia de tres años en soporte técnico.",
             evidenceFragment: "I have worked in technical support for 3 years",
           },
         ],
@@ -550,7 +554,7 @@ describe("criterio 5: máximo un reintento con su propia reserva y clave, nunca 
       async invoke() {
         calls += 1;
         return {
-          rawText: calls === 1 ? "NO SOY JSON" : validJsonOutput(),
+          rawText: calls === 1 ? "NO SOY JSON" : validServiceJsonOutput(),
           stopReason: "end_turn",
           units: { input_token: 400, output_token: 150 },
           latencyMs: 20,
@@ -877,12 +881,10 @@ describe("regresión coordinación: puntos 1 a 10", () => {
         communicatedIdeas: [
           {
             factId: "f-soporte",
-            idea: "Atención a soporte interno.",
             evidenceFragment: "I migrate the payment service",
           },
           {
             factId: "f-pagos",
-            idea: "Migración del servicio de pagos a Node.js.",
             evidenceFragment: "I migrate the payment service from a monolith to a Node.js API",
           },
         ],
@@ -920,12 +922,10 @@ describe("regresión coordinación: puntos 1 a 10", () => {
         communicatedIdeas: [
           {
             factId: "f-pagos",
-            idea: "Migración del servicio de pagos a Node.js.",
             evidenceFragment: "migrate the payment service to Node.js",
           },
           {
             factId: "f-soporte",
-            idea: "Soporte interno a usuarios.",
             evidenceFragment: "I handle internal user support",
           },
         ],
@@ -956,12 +956,10 @@ describe("regresión coordinación: puntos 1 a 10", () => {
         communicatedIdeas: [
           {
             factId: "f-pagos",
-            idea: "Migración del servicio de pagos.",
             evidenceFragment: "My colleague migrated the payment service to Node.js",
           },
           {
             factId: "f-soporte",
-            idea: "Soporte interno a usuarios.",
             evidenceFragment: "I handle internal user support",
           },
         ],
@@ -992,7 +990,6 @@ describe("regresión coordinación: puntos 1 a 10", () => {
         communicatedIdeas: [
           {
             factId: "f-pagos",
-            idea: "Migración del servicio de pagos a Node.js.",
             evidenceFragment: "I migrate the payment service to Node.js",
           },
         ],
@@ -1107,7 +1104,6 @@ describe("regresión coordinación: puntos 1 a 10", () => {
         communicatedIdeas: [
           {
             factId: "f-pagos",
-            idea: "Migración del servicio de pagos.",
             evidenceFragment: "I migrated the payment service from a monolith to a Node.js API",
           },
         ],
@@ -1156,8 +1152,7 @@ describe("regresión coordinación: puntos 1 a 10", () => {
           rawText: JSON.stringify({
             communicatedIdeas: [
               {
-                factId: "f1",
-                idea: "Migración del servicio de pagos.",
+                factId: "h1",
                 evidenceFragment: "I migrate the payment service to Node.js",
               },
             ],
@@ -1179,7 +1174,7 @@ describe("regresión coordinación: puntos 1 a 10", () => {
               },
             ],
             referenceSentenceEn: "I migrated the payment service to Node.js.",
-            referenceFactIds: ["f1"],
+            referenceFactIds: ["h1"],
             nextTurnTip: "Usa pasado simple para acciones terminadas.",
           }),
           stopReason: "tool_use",
@@ -1281,7 +1276,6 @@ describe("regresión coordinación 2: sujeto en sub-cláusula, corrección de co
           communicatedIdeas: [
             {
               factId: "f-pagos",
-              idea: "Migración del servicio de pagos a Node.js.",
               evidenceFragment: item.evidenceFragment,
             },
           ],
@@ -1375,7 +1369,7 @@ describe("regresión coordinación 2: sujeto en sub-cláusula, corrección de co
             communicatedIdeas: [],
             corrections: [],
             referenceSentenceEn: "I handle internal user support.",
-            referenceFactIds: ["f-soporte"],
+            referenceFactIds: ["h1"],
             nextTurnTip: "Evita incluir usuarios de mensajería en la presentación.",
           }),
           stopReason: "tool_use",
@@ -1410,5 +1404,374 @@ describe("regresión coordinación 2: sujeto en sub-cláusula, corrección de co
     assert.ok(!serialized.includes("@ana.dev"), "No debe enviar @ana.dev");
     assert.ok(serialized.includes("@angular/core"), "Debe conservar @angular/core");
     assert.ok(serialized.includes("@Injectable"), "Debe conservar @Injectable");
+  });
+});
+
+describe("revisión Sol: bloqueantes 2, 4, 5, 6, 7 y sugerencias", () => {
+  const SOL_FACTS = [
+    {
+      id: "cli-daniela-pagos-99",
+      attribution: "yo" as const,
+      text: "Migré el servicio de pagos de un monolito a una API en Node.js.",
+    },
+    {
+      id: "cli-daniela-equipo-88",
+      attribution: "equipo" as const,
+      text: "El equipo redujo el tiempo de respuesta un 40%.",
+    },
+    {
+      id: "cli-daniela-soporte-77",
+      attribution: "yo" as const,
+      text: "Atiendo soporte interno a usuarios.",
+    },
+  ];
+
+  test("bloqueante 2 y variantes: no reintenta si la primera reserva quedó pending o reserved (ni por JSON inválido ni por max_tokens)", async () => {
+    for (const scenario of [
+      { settlementKind: "pending" as const, stopReason: "end_turn", rawText: "RESPUESTA INVÁLIDA" },
+      { settlementKind: "reserved" as const, stopReason: "end_turn", rawText: "RESPUESTA INVÁLIDA" },
+      { settlementKind: "pending" as const, stopReason: "max_tokens", rawText: validServiceJsonOutput() },
+    ]) {
+      let calls = 0;
+      const { usage } = makeUsageHarness({
+        async transition(_id, transition) {
+          if (scenario.settlementKind === "reserved") {
+            throw new Error("bd caída al conciliar");
+          }
+          if (transition.to === "reconciled") {
+            return { outcome: "rejected", reason: "invalid_units" };
+          }
+          return { outcome: "ok", state: transition.to };
+        },
+      });
+      const provider: TutorModelProvider = {
+        mode: "fake",
+        async invoke() {
+          calls += 1;
+          return {
+            rawText: scenario.rawText,
+            stopReason: scenario.stopReason,
+            units: { input_token: 300, output_token: 50 },
+            latencyMs: 12,
+          };
+        },
+      };
+      const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+      const result = await service.reviewAttempt({
+        identity: accountIdentity("sol-retry-check")!,
+        idempotencyKey: `sol-b2-${scenario.settlementKind}-${scenario.stopReason}`,
+        input: BASE_INPUT,
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.code, "invalid_model_output");
+      assert.equal(result.settlement, scenario.settlementKind);
+      assert.equal(result.attempts, 1, `No debe reintentar (${scenario.settlementKind}/${scenario.stopReason})`);
+      assert.equal(calls, 1, `Solo 1 llamada (${scenario.settlementKind}/${scenario.stopReason})`);
+    }
+  });
+
+  test("bloqueante 4: oculta IDs del cliente asignando h1/h2..., traduce de vuelta y sanea contactos en la pregunta", async () => {
+    const { usage } = makeUsageHarness();
+    let capturedCommand: ConverseCommandInput | undefined;
+    const provider: TutorModelProvider = {
+      mode: "fake",
+      async invoke({ commandInput }) {
+        capturedCommand = commandInput;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [
+              {
+                factId: "h1",
+                evidenceFragment: "I migrated the payment service to Node.js",
+              },
+            ],
+            corrections: [],
+            referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+            referenceFactIds: ["h1"],
+            nextTurnTip: "Practica decirlo sin mirar notas.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 310, output_token: 90 },
+          latencyMs: 14,
+        };
+      },
+    };
+    const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+    const result = await service.reviewAttempt({
+      identity: accountIdentity("sol-alias-check")!,
+      idempotencyKey: "sol-b4-alias-01",
+      input: {
+        skill: "explicar-proyecto",
+        question: "Tell me about your project (email recruiter@empresa.test or telegram @rrhh_bot).",
+        confirmedFacts: SOL_FACTS,
+        answerText: "I migrated the payment service to Node.js.",
+      },
+    });
+
+    assert.equal(result.ok, true);
+    const serialized = JSON.stringify(capturedCommand);
+    const firstBlock = capturedCommand?.messages?.[0]?.content?.[0];
+    const userText = firstBlock && "text" in firstBlock ? firstBlock.text ?? "" : "";
+    assert.ok(!serialized.includes("cli-daniela-pagos-99"), "No debe enviar IDs del cliente");
+    assert.ok(!serialized.includes("cli-daniela-equipo-88"), "No debe enviar IDs del cliente");
+    assert.ok(!serialized.includes("recruiter@empresa.test"), "Debe sanear correo en la pregunta");
+    assert.ok(!serialized.includes("@rrhh_bot"), "Debe sanear usuario social en la pregunta");
+    assert.ok(userText.includes('"h1"'));
+    assert.ok(userText.includes('"h2"'));
+    assert.deepEqual(
+      result.review.communicatedIdeas.map((item) => item.factId),
+      ["cli-daniela-pagos-99"],
+    );
+    assert.deepEqual(result.review.referenceFactIds, ["cli-daniela-pagos-99"]);
+  });
+
+  test("bloqueante 5: el esquema no acepta texto libre en `idea` y muestra el texto literal del hecho confirmado", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Migré el servicio de pagos de un monolito a una API en Node.js." },
+      ],
+      answerText: "I migrated the payment service to Node.js.",
+    };
+
+    const withModelIdea = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "h1",
+            idea: "Texto inventado por el modelo que no debe mostrarse.",
+            evidenceFragment: "I migrated the payment service to Node.js",
+          },
+        ],
+        corrections: [],
+        referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+        referenceFactIds: ["h1"],
+        nextTurnTip: "Mantén frases claras.",
+      }),
+      input,
+    );
+    assert.equal(withModelIdea.ok, true);
+    assert.deepEqual(withModelIdea.review.communicatedIdeas, []);
+
+    const validWithoutIdea = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [
+          {
+            factId: "h1",
+            evidenceFragment: "I migrated the payment service to Node.js",
+          },
+        ],
+        corrections: [],
+        referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+        referenceFactIds: ["h1"],
+        nextTurnTip: "Mantén frases claras.",
+      }),
+      input,
+    );
+    assert.equal(validWithoutIdea.ok, true);
+    assert.deepEqual(validWithoutIdea.review.communicatedIdeas, [
+      {
+        factId: "h1",
+        idea: "Migré el servicio de pagos de un monolito a una API en Node.js.",
+        evidenceFragment: "I migrated the payment service to Node.js",
+      },
+    ]);
+  });
+
+  test("bloqueante 6 y variantes: la pregunta no respalda hechos y cada cláusula de la referencia exige el sujeto del hecho vinculado", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "How did you use AWS Lambda with 50 microservices to handle payments?",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Migré el servicio de pagos de un monolito a una API en Node.js." },
+        { id: "h2", attribution: "equipo", text: "El equipo redujo el tiempo de respuesta un 40%." },
+      ],
+      answerText: "I migrated the payment service to Node.js, and the team reduced response time by 40%.",
+    };
+
+    const badReferences = [
+      // Entidad presente solo en la pregunta (AWS Lambda), no en los hechos:
+      {
+        ref: "I migrated the payment service from a monolith to AWS Lambda.",
+        ids: ["h1"],
+        label: "pregunta no respalda entidades",
+      },
+      // Cifra presente solo en la pregunta (50), no en los hechos:
+      {
+        ref: "I migrated 50 payment services from a monolith to a Node.js API.",
+        ids: ["h1"],
+        label: "pregunta no respalda números",
+      },
+      // Atribución cruzada: hecho propio (h1) atribuido al equipo:
+      {
+        ref: "The team migrated the payment service from a monolith to a Node.js API, and the team reduced response time by 40%.",
+        ids: ["h1", "h2"],
+        label: "hecho propio atribuido al equipo",
+      },
+      // Atribución invertida entre cláusulas:
+      {
+        ref: "The team migrated the payment service to a Node.js API, and I reduced response time by 40%.",
+        ids: ["h1", "h2"],
+        label: "sujetos invertidos",
+      },
+      // Cláusula coordinada sin sujeto propio que hereda `I` para un hecho de equipo:
+      {
+        ref: "I migrated the payment service to a Node.js API and reduced response time by 40%.",
+        ids: ["h1", "h2"],
+        label: "verbo coordinado hereda sujeto I en hecho de equipo",
+      },
+      // Voz pasiva sin agente para hecho de equipo:
+      {
+        ref: "I migrated the payment service to a Node.js API, and response time was reduced by 40%.",
+        ids: ["h1", "h2"],
+        label: "pasiva sin agente en hecho de equipo",
+      },
+      // Cifra de h2 usada cuando referenceFactIds solo incluye h1:
+      {
+        ref: "I migrated the payment service to a Node.js API and improved speed by 40%.",
+        ids: ["h1"],
+        label: "cifra de hecho no referenciado",
+      },
+    ];
+
+    for (const item of badReferences) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [],
+          corrections: [],
+          referenceSentenceEn: item.ref,
+          referenceFactIds: item.ids,
+          nextTurnTip: "Mantén la atribución de cada hecho.",
+        }),
+        input,
+      );
+      assert.equal(out.ok, false, `Debió invalidar: ${item.label}`);
+    }
+
+    // Corrección que intenta inyectar una tecnología presente solo en la pregunta (AWS Lambda) -> descartada.
+    const corrFromQuestion = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          {
+            before: "to Node.js",
+            after: "to AWS Lambda",
+            reason: "Usa tecnología de la pregunta.",
+          },
+        ],
+        referenceSentenceEn:
+          "In my previous role, I migrated the payment service from a monolith to a Node.js API, and during the release, the team reduced response time by 40%.",
+        referenceFactIds: ["h1", "h2"],
+        nextTurnTip: "Mantén la atribución de cada hecho.",
+      }),
+      input,
+    );
+    assert.equal(corrFromQuestion.ok, true);
+    assert.deepEqual(corrFromQuestion.review.corrections, []);
+  });
+
+  test("bloqueante 7 y variantes: complementos iniciales no cambian el sujeto válido y sí detectan terceros o negación", () => {
+    const facts = [
+      { id: "h1", attribution: "yo" as const, text: "Migré el servicio de pagos de un monolito a una API en Node.js." },
+      { id: "h2", attribution: "equipo" as const, text: "El equipo redujo el tiempo de respuesta un 40%." },
+    ];
+
+    const validAnswers = [
+      { factId: "h1", answer: "In my previous role, I migrated the payment service to Node.js." },
+      { factId: "h1", answer: "Last year, I migrated the payment service to Node.js." },
+      { factId: "h1", answer: "At my current company, I migrated the payment service to Node.js." },
+      { factId: "h1", answer: "At my current company, last year, I migrated the payment service to Node.js." },
+      { factId: "h1", answer: "Two years ago, I migrated the payment service to Node.js." },
+      { factId: "h1", answer: "Last year I migrated the payment service to Node.js." },
+      { factId: "h2", answer: "During the migration, the team reduced response time by 40%." },
+    ];
+
+    for (const item of validAnswers) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [
+            { factId: item.factId, evidenceFragment: item.answer.replace(/\.$/, "") },
+          ],
+          corrections: [],
+          referenceSentenceEn:
+            item.factId === "h1"
+              ? "I migrated the payment service from a monolith to a Node.js API."
+              : "The team reduced response time by 40%.",
+          referenceFactIds: [item.factId],
+          nextTurnTip: "Buen uso del contexto inicial.",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "Tell me about a project you worked on.",
+          confirmedFacts: facts,
+          answerText: item.answer,
+        },
+      );
+      assert.equal(out.ok, true, item.answer);
+      assert.equal(out.review.communicatedIdeas.length, 1, `No debió descartar: ${item.answer}`);
+    }
+
+    // Variantes negativas: complemento inicial + sujeto ajeno, conjunto, compañía o negación sigue descartándose.
+    for (const badAnswer of [
+      "In my previous role, Ana migrated the payment service to Node.js.",
+      "Last year, I did not migrate the payment service to Node.js.",
+      "In my previous role, Ana and I migrated the payment service to Node.js.",
+      "With Ana, I migrated the payment service to Node.js.",
+      "In my previous role, the payment service was migrated to Node.js.",
+    ]) {
+      const fragment = badAnswer.includes("did not")
+        ? "migrate the payment service to Node.js"
+        : badAnswer.includes("was migrated")
+          ? "the payment service was migrated to Node.js"
+          : "migrated the payment service to Node.js";
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: fragment }],
+          corrections: [],
+          referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+          referenceFactIds: ["h1"],
+          nextTurnTip: "Usa solo hechos realizados por ti.",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "Tell me about a project you worked on.",
+          confirmedFacts: facts,
+          answerText: badAnswer,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `Debió descartar: ${badAnswer}`);
+    }
+  });
+
+  test("sugerencia sanitize: peor caso de 2000 caracteres en todas las expresiones sin retroceso catastrófico", async () => {
+    const { containsSocialHandle, redactContactInfo } = await import("../src/lib/tutor/sanitize.ts");
+    const adversarialInputs = [
+      `telegram${" ".repeat(1985)}@no`,
+      `telegram${" : - / ".repeat(280)}x`,
+      `x${" ".repeat(1990)}@end`,
+      `contact me on ${"at ".repeat(650)}@end`,
+      `${"@".repeat(1990)} telegram`,
+      `${"a@b ".repeat(495)}x`,
+      `${"a@b c d e ".repeat(195)}.com`,
+      `${"calle ".repeat(330)}123`,
+      `${"123 Main ".repeat(220)}St.`,
+      `${"tel ".repeat(490)}1234567`,
+      `${"tel: +1 ".repeat(245)}x`,
+      `${"(555) ".repeat(330)}x`,
+      `${"123-456-".repeat(245)}x`,
+      `${"c.p. ".repeat(390)}12345`,
+      `${"https://".repeat(245)}`,
+      `${"site.dev/".repeat(220)}x`,
+    ].map((s) => s.slice(0, 2000));
+
+    const start = performance.now();
+    for (const sample of adversarialInputs) {
+      containsSocialHandle(sample);
+      redactContactInfo(sample);
+    }
+    const elapsedMs = performance.now() - start;
+    assert.ok(elapsedMs < 500, `sanitize tardó demasiado: ${elapsedMs.toFixed(1)} ms`);
   });
 });

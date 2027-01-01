@@ -33,19 +33,17 @@ function validModelJson() {
   return JSON.stringify({
     communicatedIdeas: [
       {
-        factId: "f1",
-        idea: "Índices en PostgreSQL.",
+        factId: "h1",
         evidenceFragment: "I added indexes in PostgreSQL",
       },
       {
-        factId: "f2",
-        idea: "Reducción del tiempo de respuesta por el equipo.",
+        factId: "h2",
         evidenceFragment: "the team reduced response time",
       },
     ],
     corrections: [],
     referenceSentenceEn: "I added indexes in PostgreSQL, and the team reduced response time.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Buena claridad y separación entre tu acción y el resultado del equipo.",
   });
 }
@@ -84,6 +82,7 @@ function createHarness(options: {
   secret?: string | undefined;
   provider?: TutorModelProvider;
   timeoutMs?: number;
+  now?: () => Date;
 } = {}) {
   let providerCalls = 0;
   let guestRegistrations = 0;
@@ -110,6 +109,7 @@ function createHarness(options: {
   const usage = createUsageService({
     store: options.secret === undefined && "secret" in options ? undefined : store,
     secret: "secret" in options ? options.secret : TEST_SECRET,
+    now: options.now,
     log: (entry) => usageLogs.push(entry),
   });
 
@@ -203,18 +203,19 @@ describe("criterio 7: ruta POST /api/tutor", () => {
         .repeat(25)
         .slice(0, 2000);
 
-    const res = await handler(
-      makeRequest(
-        validBody({
-          confirmedFacts: [
-            { id: "f1", attribution: "yo", text: fact300 },
-            { id: "f2", attribution: "equipo", text: "El equipo redujo el tiempo de respuesta." },
-          ],
-          answerText: answer2000,
-          idempotencyKey: "clave-multibyte-01",
-        }),
-      ),
-    );
+    const payload = validBody({
+      confirmedFacts: [
+        { id: "f1", attribution: "yo", text: fact300 },
+        { id: "f2", attribution: "equipo", text: "El equipo redujo el tiempo de respuesta." },
+      ],
+      answerText: answer2000,
+      idempotencyKey: "clave-multibyte-01",
+    });
+    const init = await handler(makeRequest(payload));
+    assert.equal(init.status, 401);
+    const cookiePair = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
+
+    const res = await handler(makeRequest(payload, { cookie: cookiePair }));
     assert.equal(res.status, 200);
     assert.equal(getProviderCalls(), 1);
   });
@@ -239,26 +240,64 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(noUsage.getProviderCalls(), 0);
   });
 
-  test("emite y reutiliza sesión de invitado en cookie sin registrar hechos, respuestas ni salida del modelo", async () => {
-    const { handler, getGuestRegistrations, usageLogs, tutorLogs } = createHarness();
+  test("bloqueante 3 y variantes: primera visita o cookie inválida/caducada devuelve 401 sesion_iniciada sin llamar al modelo y el reenvío con cookie usa la misma clave", async () => {
+    let nowMs = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const { handler, getProviderCalls, getGuestRegistrations, usageLogs, tutorLogs } = createHarness({
+      now: () => new Date(nowMs),
+    });
 
-    const first = await handler(makeRequest(validBody()));
-    assert.equal(first.status, 200);
+    // 1. Primera visita sin cookie (incluso doble clic concurrente) -> 401 sesion_iniciada + Set-Cookie, 0 llamadas al proveedor.
+    const [first, concurrent] = await Promise.all([
+      handler(makeRequest(validBody({ idempotencyKey: "clave-primera-01" }))),
+      handler(makeRequest(validBody({ idempotencyKey: "clave-primera-01" }))),
+    ]);
+    assert.equal(first.status, 401);
+    assert.equal(concurrent.status, 401);
     assert.equal(first.headers.get("cache-control"), "no-store");
+    const firstJson = (await first.json()) as { ok: boolean; status: string };
+    assert.equal(firstJson.ok, false);
+    assert.equal(firstJson.status, "sesion_iniciada");
     const setCookie = first.headers.get("set-cookie") ?? "";
     assert.ok(setCookie.startsWith(`${GUEST_COOKIE_NAME}=`));
     assert.ok(setCookie.includes("HttpOnly"));
     assert.ok(setCookie.includes("Secure"));
     assert.ok(setCookie.includes("SameSite=Lax"));
-    assert.equal(getGuestRegistrations(), 1);
+    assert.equal(getGuestRegistrations(), 2);
+    assert.equal(getProviderCalls(), 0);
 
+    // 2. Cookie manipulada -> también 401 sesion_iniciada sin llamar al proveedor.
+    const tampered = await handler(
+      makeRequest(validBody({ idempotencyKey: "clave-primera-01" }), {
+        cookie: `${GUEST_COOKIE_NAME}=v1.manipulada.9999999999.firma`,
+      }),
+    );
+    assert.equal(tampered.status, 401);
+    assert.equal(getProviderCalls(), 0);
+
+    // 3. Reenvío con la cookie emitida y la misma clave idempotente -> 200 y 1 llamada al proveedor.
     const cookiePair = setCookie.split(";")[0]!;
     const second = await handler(
-      makeRequest(validBody({ idempotencyKey: "clave-ruta-0002" }), { cookie: cookiePair }),
+      makeRequest(validBody({ idempotencyKey: "clave-primera-01" }), { cookie: cookiePair }),
     );
     assert.equal(second.status, 200);
     assert.equal(second.headers.get("set-cookie"), null);
-    assert.equal(getGuestRegistrations(), 1);
+    const secondJson = (await second.json()) as {
+      ok: boolean;
+      review: { communicatedIdeas: Array<{ factId: string; idea: string }> };
+    };
+    assert.equal(secondJson.ok, true);
+    assert.equal(secondJson.review.communicatedIdeas[0]?.factId, "f1");
+    assert.equal(secondJson.review.communicatedIdeas[0]?.idea, "Agregué índices en PostgreSQL.");
+    assert.equal(getProviderCalls(), 1);
+
+    // 4. Cookie caducada (pasan 45 días) -> 401 sesion_iniciada con cookie nueva, 0 llamadas extra.
+    nowMs += 45 * 24 * 60 * 60 * 1000;
+    const expired = await handler(
+      makeRequest(validBody({ idempotencyKey: "clave-caducada-01" }), { cookie: cookiePair }),
+    );
+    assert.equal(expired.status, 401);
+    assert.ok((expired.headers.get("set-cookie") ?? "").startsWith(`${GUEST_COOKIE_NAME}=`));
+    assert.equal(getProviderCalls(), 1);
 
     const allLogs = JSON.stringify({ usageLogs, tutorLogs });
     for (const sensitive of [
@@ -296,7 +335,13 @@ describe("criterio 7: ruta POST /api/tutor", () => {
       timeoutMs: 15,
     });
 
-    const response = await handler(makeRequest(validBody({ idempotencyKey: "clave-late-0001" })));
+    const init = await handler(makeRequest(validBody({ idempotencyKey: "clave-late-0001" })));
+    assert.equal(init.status, 401);
+    const cookiePair = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
+
+    const response = await handler(
+      makeRequest(validBody({ idempotencyKey: "clave-late-0001" }), { cookie: cookiePair }),
+    );
     assert.equal(response.status, 503);
     assert.equal(afterTasks.length, 1);
     assert.deepEqual(transitions, [{ to: "pending" }]);

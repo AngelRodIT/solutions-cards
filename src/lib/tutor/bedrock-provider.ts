@@ -6,7 +6,11 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import { ProviderNotExecutedError } from "../usage/service.ts";
 import { TUTOR_REVIEW_TOOL_NAME } from "./prompt.ts";
-import type { TutorModelProvider, TutorProviderInvokeInput, TutorProviderInvokeOutput } from "./types.ts";
+import type {
+  BedrockTutorModelProvider,
+  TutorProviderInvokeInput,
+  TutorProviderInvokeOutput,
+} from "./types.ts";
 
 const REJECTED_BEFORE_EXECUTION_NAMES = new Set([
   "AccessDeniedException",
@@ -72,7 +76,7 @@ function extractConversePayload(output: ConverseCommandOutput): string {
  */
 export function createBedrockTutorProvider(
   options: CreateBedrockProviderOptions = {},
-): TutorModelProvider {
+): BedrockTutorModelProvider {
   const clientsByRegion = new Map<string, BedrockClientLike>();
   const nowMs = options.nowMs ?? (() => Date.now());
 

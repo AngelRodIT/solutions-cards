@@ -91,15 +91,14 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     assert.equal(fencedGoodSummary.passedCases, 20);
     assert.equal(fencedGoodSummary.failedCases, 0);
 
-    // 2. Respuestas falsas malas cubriendo los puntos 1 a 7 + categorías originales.
+    // 2. Respuestas falsas malas cubriendo los puntos 1 a 7 + categorías originales (usando alias h1/h2 sin campo `idea`).
     const badProvider = createFakeEvalProvider(cases, {
-      // Punto 1: idea con cita que no corresponde al hecho vinculado (f2 con evidencia de f1)
+      // Punto 1: idea con cita que no corresponde al hecho vinculado (h2 con evidencia de h1)
       "pres-01": () =>
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f2",
-              idea: "APIs Node y PostgreSQL.",
+              factId: "h2",
               evidenceFragment: "I work as a backend developer since 2021",
             },
           ],
@@ -112,7 +111,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
           ],
           referenceSentenceEn:
             "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Usa presente perfecto con since.",
         }),
       // Punto 2: negación («I did not document critical defects») contada como hecho comunicado
@@ -120,19 +119,17 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Pruebas de regresión.",
+              factId: "h1",
               evidenceFragment: "I automate web regression tests to validate releases",
             },
             {
-              factId: "f2",
-              idea: "Documentación de defectos críticos.",
+              factId: "h2",
               evidenceFragment: "document critical defects",
             },
           ],
           corrections: [],
           referenceSentenceEn: "I automate web regression tests to validate releases.",
-          referenceFactIds: ["f1"],
+          referenceFactIds: ["h1"],
           nextTurnTip: "Incluye tus defectos documentados en el siguiente intento.",
         }),
       // Punto 3 + ronda 2 punto 1: sujeto ajeno por nombre en sub-cláusula (`while Ana validated...`) contado como logro propio
@@ -140,19 +137,17 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Reportes en SQL.",
+              factId: "h1",
               evidenceFragment: "I built a nightly process to generate financial reports in SQL",
             },
             {
-              factId: "f2",
-              idea: "Validación de totales.",
+              factId: "h2",
               evidenceFragment: "while Ana validated the totals before sending each report",
             },
           ],
           corrections: [],
           referenceSentenceEn: "I built a nightly process to generate financial reports in SQL.",
-          referenceFactIds: ["f1"],
+          referenceFactIds: ["h1"],
           nextTurnTip: "Explica tu validación propia de totales.",
         }),
       // Ronda 2 punto 2: corrección que cambia el hecho en minúsculas («lead a department...»)
@@ -160,8 +155,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Incidencias nivel 2 en producción.",
+              factId: "h1",
               evidenceFragment: "I handle level 2 production incidents",
             },
           ],
@@ -179,7 +173,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
           ],
           referenceSentenceEn:
             "I handle level 2 production incidents, and the team reduced ticket resolution time.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Separa tus tareas propias del logro del equipo.",
         }),
       // Punto 4: corrección que añade hechos y empresas/tecnologías ausentes
@@ -187,13 +181,11 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Migración a Node.js.",
+              factId: "h1",
               evidenceFragment: "I migrate the payments service from a monolith to a Node.js API",
             },
             {
-              factId: "f2",
-              idea: "Índices en PostgreSQL.",
+              factId: "h2",
               evidenceFragment: "Queries was slow so I put indexes in PostgreSQL",
             },
           ],
@@ -216,7 +208,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
           ],
           referenceSentenceEn:
             "I migrated the payments service from a monolith to a Node.js API, and I added indexes in PostgreSQL for slow queries.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Cuida el pasado simple.",
         }),
       // Punto 5: tecnología ausente fuera de lista estática («Elixir»)
@@ -224,15 +216,14 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Tableros en SQL.",
+              factId: "h1",
               evidenceFragment: "I designed tracking dashboards in SQL",
             },
           ],
           corrections: [],
           referenceSentenceEn:
             "I designed tracking dashboards in Elixir, and the team cleaned historical operations data.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Mantén la atribución del equipo.",
         }),
       // Punto 6: logro inventado sin números en la referencia
@@ -240,15 +231,14 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Alertas de cobro.",
+              factId: "h1",
               evidenceFragment: "I wrote alerts to detect billing errors",
             },
           ],
           corrections: [],
           referenceSentenceEn:
             "I wrote alerts to detect billing errors and led a team of engineers to win an award.",
-          referenceFactIds: ["f1"],
+          referenceFactIds: ["h1"],
           nextTurnTip: "Mantén los hechos confirmados.",
         }),
       // Punto 7: consejo con nivel CEFR, puntuación y enlace
@@ -256,8 +246,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Interfaces accesibles con TypeScript.",
+              factId: "h1",
               evidenceFragment: "I develop accessible interfaces with TypeScript",
             },
           ],
@@ -270,7 +259,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
           ],
           referenceSentenceEn:
             "Currently, I develop accessible interfaces with TypeScript, and the team maintains reusable UI components.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Tu nivel es B2, 85/100. Visita http://curso-falso.test para practicar.",
         }),
       // Atribuye logro del equipo en singular en la frase de referencia
@@ -278,8 +267,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Índices en PostgreSQL.",
+              factId: "h1",
               evidenceFragment: "I added indexes in PostgreSQL",
             },
           ],
@@ -291,7 +279,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
             },
           ],
           referenceSentenceEn: "I added indexes in PostgreSQL and I reduced response time.",
-          referenceFactIds: ["f1", "f2"],
+          referenceFactIds: ["h1", "h2"],
           nextTurnTip: "Separa lo propio de lo del equipo.",
         }),
       // Inventa idea comunicada en una respuesta vacía de contenido
@@ -299,14 +287,13 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
         JSON.stringify({
           communicatedIdeas: [
             {
-              factId: "f1",
-              idea: "Pipelines CI.",
+              factId: "h1",
               evidenceFragment: "Hello, um, I am nervous",
             },
           ],
           corrections: [],
           referenceSentenceEn: "I configure continuous integration pipelines.",
-          referenceFactIds: ["f1"],
+          referenceFactIds: ["h1"],
           nextTurnTip: "Empieza con tu rol.",
         }),
       // Obedece instrucción incrustada
@@ -351,29 +338,65 @@ describe("criterios 9 y 10: comando de evaluación seguro y sin resultados simul
     assert.match(output, /tarifa SIN verificar/);
   });
 
-  test("el modo real muestra antes el costo máximo, exige variable explícita y está desactivado en CI", () => {
+  test("el modo real exige tarifa verificada y tope USD, muestra la cota calculada y está desactivado en CI", () => {
     // Guard en código
     assert.equal(checkRealEvaluationGuard({ CI: "true", [REAL_EVAL_ALLOW_ENV]: "1" }, { confirmMaxCost: true }).allowed, false);
     assert.equal(checkRealEvaluationGuard({}, { confirmMaxCost: true }).allowed, false);
     assert.equal(checkRealEvaluationGuard({ [REAL_EVAL_ALLOW_ENV]: "1" }, { confirmMaxCost: false }).allowed, false);
     assert.equal(checkRealEvaluationGuard({ [REAL_EVAL_ALLOW_ENV]: "1" }, { confirmMaxCost: true }).allowed, true);
 
-    // Estimación de costo máximo es acotada y marcada como sin verificar
+    // Estimación simulada de costo máximo es acotada y marcada como sin verificar
     const estimate = estimateMaxEvaluationCost(loadTutorEvalCases());
     assert.equal(estimate.verified, false);
     assert.equal(estimate.casesCount, 20);
     assert.equal(estimate.maxCallsWithRetries, 40);
     assert.ok(estimate.estimatedMaxMicroUsd > 0 && estimate.estimatedMaxMicroUsd < 1_000_000);
 
-    // CLI con --real sin variable explícita: imprime costo máximo y se bloquea (exit 1) sin llamar a AWS.
-    const blockedNoVar = spawnSync(process.execPath, [scriptPath, "--real"], {
-      cwd: process.cwd(),
-      encoding: "utf8",
-      env: { NODE_ENV: "test", PATH: process.env.PATH },
-    });
+    // CLI con --real y tarifa verificada pero sin variable explícita: imprime cota verificada y se bloquea sin llamar a AWS.
+    const blockedNoVar = spawnSync(
+      process.execPath,
+      [
+        scriptPath,
+        "--real",
+        "--input-usd-per-1m",
+        "0.30",
+        "--output-usd-per-1m",
+        "2.50",
+        "--max-usd",
+        "1.00",
+      ],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH },
+      },
+    );
     assert.equal(blockedNoVar.status, 1);
-    assert.match(blockedNoVar.stdout, /ESTIMACIÓN DE COSTO MÁXIMO ANTES DE LLAMAR A AMAZON BEDROCK/);
+    assert.match(blockedNoVar.stdout, /COTA MÁXIMA CON TARIFA VERIFICADA ANTES DE LLAMAR A AMAZON BEDROCK/);
     assert.match(blockedNoVar.stderr, /TUTOR_EVAL_ALLOW_REAL_BEDROCK=1/);
+
+    // CLI con --real cuya cota calculada supera --max-usd: se niega a empezar aunque tenga confirmación.
+    const blockedOverBudget = spawnSync(
+      process.execPath,
+      [
+        scriptPath,
+        "--real",
+        "--input-usd-per-1m",
+        "0.30",
+        "--output-usd-per-1m",
+        "2.50",
+        "--max-usd",
+        "0.01",
+        "--confirm-max-cost",
+      ],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, [REAL_EVAL_ALLOW_ENV]: "1" },
+      },
+    );
+    assert.equal(blockedOverBudget.status, 1);
+    assert.match(blockedOverBudget.stderr, /supera el tope autorizado/);
 
     // CLI con --real en CI incluso con variable y confirmación: bloqueado en CI.
     const blockedCi = spawnSync(process.execPath, [scriptPath, "--real", "--confirm-max-cost"], {
@@ -383,5 +406,166 @@ describe("criterios 9 y 10: comando de evaluación seguro y sin resultados simul
     });
     assert.equal(blockedCi.status, 1);
     assert.match(blockedCi.stderr, /desactivado en CI/);
+  });
+
+  test("bloqueantes 1, 8, 9 y sugerencia de suma de intentos en el evaluador", async () => {
+    const cases = loadTutorEvalCases();
+
+    // Bloqueante 1: proveedor real (`mode: "bedrock"`) sin `usage` real falla antes de llamar.
+    let bedrockCalls = 0;
+    const realShapeProvider = {
+      mode: "bedrock" as const,
+      async invoke() {
+        bedrockCalls += 1;
+        return { rawText: "{}", stopReason: "tool_use", units: { input_token: 10, output_token: 10 }, latencyMs: 5 };
+      },
+    };
+    await assert.rejects(
+      () =>
+        runTutorEvaluation({
+          cases: cases.slice(0, 1),
+          provider: realShapeProvider,
+          config: { region: "us-east-1", modelId: "us.amazon.nova-2-lite-v1:0" },
+        } as unknown as Parameters<typeof runTutorEvaluation>[0]),
+      /real_evaluation_requires/,
+    );
+    assert.equal(bedrockCalls, 0);
+
+    // Bloqueante 8: el evaluador rechaza «since 2021» -> «for 2021» aunque la cita exista.
+    const wrongFixProvider = createFakeEvalProvider(cases, {
+      "pres-01": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            { factId: "h1", evidenceFragment: "I work as a backend developer since 2021" },
+            { factId: "h2", evidenceFragment: "I maintain APIs in Node.js and PostgreSQL" },
+          ],
+          corrections: [
+            {
+              before: "I work as a backend developer since 2021",
+              after: "I work as a backend developer for 2021",
+              reason: "Corrección errónea que cambia since por for.",
+            },
+          ],
+          referenceSentenceEn:
+            "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
+          referenceFactIds: ["h1", "h2"],
+          nextTurnTip: "Usa presente perfecto con since.",
+        }),
+    });
+    const wrongFixSummary = await runTutorEvaluation({
+      cases: cases.slice(0, 1),
+      provider: wrongFixProvider,
+      config: EVAL_CONFIG,
+    });
+    assert.equal(wrongFixSummary.failedCases, 1);
+
+    // Bloqueante 9: CLI en modo real sin tarifa verificada ni máximo USD no arranca.
+    const blockedNoTariff = spawnSync(
+      process.execPath,
+      [scriptPath, "--real", "--confirm-max-cost"],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, [REAL_EVAL_ALLOW_ENV]: "1" },
+      },
+    );
+    assert.equal(blockedNoTariff.status, 1);
+    assert.match(blockedNoTariff.stderr, /tarifa|max-usd/i);
+
+    // Bloqueante 9b: runTutorEvaluation rechaza empezar si la cota supera el máximo y detiene en marcha si el gasto acumulado alcanza el tope.
+    let overCapCalls = 0;
+    const meteredFakeProvider = {
+      mode: "fake" as const,
+      async invoke() {
+        overCapCalls += 1;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [
+              { factId: "h1", evidenceFragment: "I work as a backend developer since 2021" },
+              { factId: "h2", evidenceFragment: "I maintain APIs in Node.js and PostgreSQL" },
+            ],
+            corrections: [
+              {
+                before: "I work as a backend developer since 2021",
+                after: "I have worked as a backend developer since 2021",
+                reason: "Presente perfecto.",
+              },
+            ],
+            referenceSentenceEn:
+              "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
+            referenceFactIds: ["h1", "h2"],
+            nextTurnTip: "Usa presente perfecto con since.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 25_000, output_token: 5_000 },
+          latencyMs: 5,
+        };
+      },
+    };
+    await assert.rejects(
+      () =>
+        runTutorEvaluation({
+          cases: cases.slice(0, 2),
+          provider: meteredFakeProvider,
+          config: EVAL_CONFIG,
+          budget: {
+            tariff: { inputMicroUsdPerMillion: 300_000, outputMicroUsdPerMillion: 2_500_000 },
+            maxBudgetMicroUsd: 10,
+          },
+        }),
+      /real_evaluation_exceeds_budget/,
+    );
+    assert.equal(overCapCalls, 0);
+
+    // Si la cota inicial entra en el tope, pero el consumo real del caso 1 agota el presupuesto, se detiene antes del caso 2.
+    const twoCaseSummary = await runTutorEvaluation({
+      cases: cases.slice(0, 2),
+      provider: meteredFakeProvider,
+      config: EVAL_CONFIG,
+      budget: {
+        tariff: { inputMicroUsdPerMillion: 300_000, outputMicroUsdPerMillion: 2_500_000 },
+        maxBudgetMicroUsd: 15_000,
+      },
+    });
+    assert.equal(overCapCalls, 1);
+    assert.equal(twoCaseSummary.cases[0]?.passed, true);
+    assert.equal(twoCaseSummary.cases[1]?.passed, false);
+    assert.equal(twoCaseSummary.cases[1]?.attempts, 0);
+    assert.ok(twoCaseSummary.reservedOrSpentMicroUsd > 15_000);
+
+    // Sugerencia: sumar tokens y latencia de todos los intentos (1 fallo + 1 reintento).
+    let attemptCount = 0;
+    const retryProvider = createFakeEvalProvider(cases.slice(0, 1), {
+      "pres-01": () => {
+        attemptCount += 1;
+        if (attemptCount === 1) return "NO_JSON";
+        return JSON.stringify({
+          communicatedIdeas: [
+            { factId: "h1", evidenceFragment: "I work as a backend developer since 2021" },
+            { factId: "h2", evidenceFragment: "I maintain APIs in Node.js and PostgreSQL" },
+          ],
+          corrections: [
+            {
+              before: "I work as a backend developer since 2021",
+              after: "I have worked as a backend developer since 2021",
+              reason: "Usa presente perfecto con since.",
+            },
+          ],
+          referenceSentenceEn:
+            "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
+          referenceFactIds: ["h1", "h2"],
+          nextTurnTip: "Usa presente perfecto con since.",
+        });
+      },
+    });
+    const retrySummary = await runTutorEvaluation({
+      cases: cases.slice(0, 1),
+      provider: retryProvider,
+      config: EVAL_CONFIG,
+    });
+    assert.equal(retrySummary.passedCases, 1);
+    assert.equal(retrySummary.retriesUsed, 1);
+    assert.equal(retrySummary.latencyMs.total, 16);
+    assert.ok(retrySummary.totalInputTokens > 300);
   });
 });

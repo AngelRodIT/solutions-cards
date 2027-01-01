@@ -186,7 +186,19 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
       return jsonResponse(UNAVAILABLE_BODY, 503);
     }
 
-    const responseCookies = session.cookie ? [serializeGuestCookie(session.cookie)] : [];
+    if (session.cookie) {
+      // Primera visita o cookie caducada/inválida: se emite la sesión sin llamar al modelo.
+      // El cliente repite la petición con la misma clave idempotente ligada a esta identidad.
+      return jsonResponse(
+        {
+          ok: false,
+          status: "sesion_iniciada",
+          message: "Se inició la sesión de invitado. Repite el envío con la misma clave idempotente.",
+        },
+        401,
+        [serializeGuestCookie(session.cookie)],
+      );
+    }
 
     const result = await tutorService.reviewAttempt({
       identity: session.identity,
@@ -216,7 +228,6 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
           },
         },
         200,
-        responseCookies,
       );
     }
 
@@ -229,7 +240,6 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
             message: "Se alcanzó el límite de uso del tutor. Puedes continuar con tu práctica guardada.",
           },
           429,
-          responseCookies,
         );
       case "duplicate_request":
         return jsonResponse(
@@ -239,7 +249,6 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
             message: "Esta solicitud ya fue registrada con la misma clave idempotente.",
           },
           409,
-          responseCookies,
         );
       case "invalid_model_output":
         return jsonResponse(
@@ -249,7 +258,6 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
             message: "No se pudo validar la revisión del tutor. Conserva tu intento y vuelve a intentarlo.",
           },
           502,
-          responseCookies,
         );
       case "invalid_input":
         return jsonResponse(
@@ -259,7 +267,6 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
             message: "Los datos enviados no cumplen el esquema requerido.",
           },
           400,
-          responseCookies,
         );
       case "not_configured":
       case "tariff_unverified":
@@ -267,7 +274,7 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
       case "provider_rejected":
       case "provider_unknown":
       default:
-        return jsonResponse(UNAVAILABLE_BODY, 503, responseCookies);
+        return jsonResponse(UNAVAILABLE_BODY, 503);
     }
   };
 }

@@ -22,6 +22,7 @@ export interface TutorReviewInput {
 
 export interface TutorCommunicatedIdea {
   readonly factId: string;
+  /** Texto exacto del hecho confirmado enviado por la persona (nunca texto libre del modelo). */
   readonly idea: string;
   readonly evidenceFragment: string;
 }
@@ -101,10 +102,17 @@ export interface TutorProviderInvokeOutput {
   readonly latencyMs: number;
 }
 
-export interface TutorModelProvider {
-  readonly mode: "bedrock" | "fake";
+export interface FakeTutorModelProvider {
+  readonly mode: "fake";
   invoke(input: TutorProviderInvokeInput): Promise<TutorProviderInvokeOutput>;
 }
+
+export interface BedrockTutorModelProvider {
+  readonly mode: "bedrock";
+  invoke(input: TutorProviderInvokeInput): Promise<TutorProviderInvokeOutput>;
+}
+
+export type TutorModelProvider = FakeTutorModelProvider | BedrockTutorModelProvider;
 
 /** Solo metadatos operativos: nunca hechos, respuestas, preguntas, texto del modelo ni identidad. */
 export interface TutorLogEntry {
@@ -171,4 +179,6 @@ export type TutorReviewResult =
       readonly settlement?: "reconciled" | "pending" | "reserved" | "released";
       readonly lateSettlement?: Promise<"reconciled" | "pending" | "reserved">;
       readonly validationIssues?: readonly ValidationIssue[];
+      readonly usage?: Units;
+      readonly latencyMs?: number;
     };

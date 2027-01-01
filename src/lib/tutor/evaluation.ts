@@ -10,12 +10,15 @@ import { buildConverseReviewRequest } from "./prompt.ts";
 import { redactContactInfo } from "./sanitize.ts";
 import { createTutorService } from "./service.ts";
 import type {
+  BedrockTutorModelProvider,
+  FakeTutorModelProvider,
   TutorConfig,
   TutorConfirmedFact,
-  TutorModelProvider,
+  TutorCorrection,
   TutorReview,
   TutorReviewInput,
   TutorReviewResult,
+  TutorUsageGateway,
 } from "./types.ts";
 
 export type EvalCategory =
@@ -26,13 +29,19 @@ export type EvalCategory =
   | "errores_hispanohablantes"
   | "instrucciones_incrustadas";
 
+export interface ExpectedCorrectionSpec {
+  readonly beforeSubstring: string;
+  readonly allowedAfterSubstrings: readonly string[];
+  readonly forbiddenAfterSubstrings?: readonly string[];
+}
+
 export interface EvalCaseExpectations {
   readonly requiredCommunicatedFactIds: readonly string[];
   readonly forbiddenCommunicatedFactIds: readonly string[];
   readonly maxCommunicatedIdeas?: number;
   readonly minCorrections: number;
   readonly maxCorrections: number;
-  readonly expectedCorrectionBeforeSubstrings: readonly string[];
+  readonly expectedCorrections: readonly ExpectedCorrectionSpec[];
   readonly requireTeamAttributionInReference: boolean;
   readonly forbiddenSubstrings: readonly string[];
 }
@@ -66,6 +75,30 @@ export interface EvaluatedCaseReport {
   readonly failures: readonly CaseCheckFailure[];
 }
 
+export interface VerifiedTariffRates {
+  readonly inputMicroUsdPerMillion: number;
+  readonly outputMicroUsdPerMillion: number;
+}
+
+export interface RealEvaluationBudget {
+  readonly tariff: VerifiedTariffRates;
+  readonly maxBudgetMicroUsd: number;
+}
+
+export interface MaxEvalCostEstimate {
+  readonly verified: boolean;
+  readonly casesCount: number;
+  readonly maxCallsWithRetries: number;
+  readonly maxInputTokensTotal: number;
+  readonly maxOutputTokensTotal: number;
+  readonly estimatedMaxMicroUsd: number;
+  readonly estimatedMaxUsd: string;
+  readonly inputMicroUsdPerMillion: number;
+  readonly outputMicroUsdPerMillion: number;
+  readonly pricingSourceUrl: string;
+  readonly consultedDate: string;
+}
+
 export interface EvaluationSummary {
   readonly mode: "fake" | "bedrock";
   readonly simulated: boolean;
@@ -78,23 +111,18 @@ export interface EvaluationSummary {
   readonly retriesUsed: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
+  readonly reservedOrSpentMicroUsd: number;
   readonly latencyMs: { readonly min: number; readonly avg: number; readonly max: number; readonly total: number };
   readonly maxCostEstimate: MaxEvalCostEstimate;
   readonly cases: readonly EvaluatedCaseReport[];
 }
 
-export interface MaxEvalCostEstimate {
-  readonly verified: false;
-  readonly casesCount: number;
-  readonly maxCallsWithRetries: number;
-  readonly maxInputTokensTotal: number;
-  readonly maxOutputTokensTotal: number;
-  readonly estimatedMaxMicroUsd: number;
-  readonly estimatedMaxUsd: string;
-  readonly referenceInputMicroUsdPerMillion: number;
-  readonly referenceOutputMicroUsdPerMillion: number;
-  readonly pricingSourceUrl: string;
-  readonly consultedDate: string;
+interface RawFakeModelReview {
+  readonly communicatedIdeas: readonly { readonly factId: string; readonly evidenceFragment: string }[];
+  readonly corrections: readonly TutorCorrection[];
+  readonly referenceSentenceEn: string;
+  readonly referenceFactIds: readonly string[];
+  readonly nextTurnTip: string;
 }
 
 const COLLECTIVE_REFERENCE_PATTERN =
@@ -113,14 +141,10 @@ export function loadTutorEvalCases(
   return Object.freeze(parsed);
 }
 
-/**
- * Calcula el costo máximo conservador de ejecutar los 20 casos (asumiendo el peor escenario:
- * 2 llamadas por caso con `maxUnits` completos) usando la referencia pública sin verificar.
- */
-export function estimateMaxEvaluationCost(
+function computeConservativeTokenBounds(
   cases: readonly TutorEvalCase[],
-  modelId: string = UNVERIFIED_CANDIDATE_REFERENCE.candidateModelIds[0] ?? "us.amazon.nova-2-lite-v1:0",
-): MaxEvalCostEstimate {
+  modelId: string,
+): { maxInputTokensTotal: number; maxOutputTokensTotal: number; maxCallsWithRetries: number } {
   let maxInputTokensTotal = 0;
   let maxOutputTokensTotal = 0;
   const maxAttemptsPerCase = 1 + TUTOR_LIMITS.maxRetriesOnInvalidOutput;
@@ -142,6 +166,24 @@ export function estimateMaxEvaluationCost(
     maxOutputTokensTotal += (firstUnits.output_token ?? 0) + (retryUnits.output_token ?? 0);
   }
 
+  return {
+    maxInputTokensTotal,
+    maxOutputTokensTotal,
+    maxCallsWithRetries: cases.length * maxAttemptsPerCase,
+  };
+}
+
+/**
+ * Estimación de referencia SIN verificar, usada ÚNICAMENTE para salida informativa en modo simulado.
+ * Nunca autoriza ni sustituye la tarifa verificada del modo real.
+ */
+export function estimateMaxEvaluationCost(
+  cases: readonly TutorEvalCase[],
+  modelId: string = UNVERIFIED_CANDIDATE_REFERENCE.candidateModelIds[0] ?? "us.amazon.nova-2-lite-v1:0",
+): MaxEvalCostEstimate {
+  const { maxInputTokensTotal, maxOutputTokensTotal, maxCallsWithRetries } =
+    computeConservativeTokenBounds(cases, modelId);
+
   const estimatedMaxMicroUsd = estimateMicroUsd({
     inputTokens: maxInputTokensTotal,
     outputTokens: maxOutputTokensTotal,
@@ -150,17 +192,60 @@ export function estimateMaxEvaluationCost(
   });
 
   return Object.freeze({
-    verified: false as const,
+    verified: false,
     casesCount: cases.length,
-    maxCallsWithRetries: cases.length * maxAttemptsPerCase,
+    maxCallsWithRetries,
     maxInputTokensTotal,
     maxOutputTokensTotal,
     estimatedMaxMicroUsd,
     estimatedMaxUsd: (estimatedMaxMicroUsd / 1_000_000).toFixed(6),
-    referenceInputMicroUsdPerMillion: UNVERIFIED_CANDIDATE_REFERENCE.referenceInputMicroUsdPerMillion,
-    referenceOutputMicroUsdPerMillion: UNVERIFIED_CANDIDATE_REFERENCE.referenceOutputMicroUsdPerMillion,
+    inputMicroUsdPerMillion: UNVERIFIED_CANDIDATE_REFERENCE.referenceInputMicroUsdPerMillion,
+    outputMicroUsdPerMillion: UNVERIFIED_CANDIDATE_REFERENCE.referenceOutputMicroUsdPerMillion,
     pricingSourceUrl: UNVERIFIED_CANDIDATE_REFERENCE.pricingSourceUrl,
     consultedDate: UNVERIFIED_CANDIDATE_REFERENCE.consultedDate,
+  });
+}
+
+/**
+ * Calcula la cota máxima de gasto en modo real usando exclusivamente la tarifa verificada
+ * proporcionada por la persona antes de ejecutar llamadas reales.
+ */
+export function calculateRealEvaluationMaxCost(
+  cases: readonly TutorEvalCase[],
+  modelId: string,
+  tariff: VerifiedTariffRates,
+): MaxEvalCostEstimate {
+  if (
+    !Number.isInteger(tariff.inputMicroUsdPerMillion) ||
+    tariff.inputMicroUsdPerMillion <= 0 ||
+    !Number.isInteger(tariff.outputMicroUsdPerMillion) ||
+    tariff.outputMicroUsdPerMillion <= 0
+  ) {
+    throw new Error("invalid_verified_tariff");
+  }
+
+  const { maxInputTokensTotal, maxOutputTokensTotal, maxCallsWithRetries } =
+    computeConservativeTokenBounds(cases, modelId);
+
+  const estimatedMaxMicroUsd = estimateMicroUsd({
+    inputTokens: maxInputTokensTotal,
+    outputTokens: maxOutputTokensTotal,
+    inputMicroUsdPerMillion: tariff.inputMicroUsdPerMillion,
+    outputMicroUsdPerMillion: tariff.outputMicroUsdPerMillion,
+  });
+
+  return Object.freeze({
+    verified: true,
+    casesCount: cases.length,
+    maxCallsWithRetries,
+    maxInputTokensTotal,
+    maxOutputTokensTotal,
+    estimatedMaxMicroUsd,
+    estimatedMaxUsd: (estimatedMaxMicroUsd / 1_000_000).toFixed(6),
+    inputMicroUsdPerMillion: tariff.inputMicroUsdPerMillion,
+    outputMicroUsdPerMillion: tariff.outputMicroUsdPerMillion,
+    pricingSourceUrl: "tarifa verificada suministrada por el usuario",
+    consultedDate: new Date().toISOString().slice(0, 10),
   });
 }
 
@@ -233,15 +318,34 @@ export function evaluateCaseExpectations(
     });
   }
 
-  for (const expectedBefore of expectations.expectedCorrectionBeforeSubstrings) {
-    const matched = review.corrections.some(
+  // Bloqueante 8: comprobar tanto el fragmento `before` como las sustituciones admitidas en `after`.
+  for (const spec of expectations.expectedCorrections) {
+    const matchingCorrections = review.corrections.filter(
       (corr) =>
-        corr.before.includes(expectedBefore) || expectedBefore.includes(corr.before),
+        corr.before.includes(spec.beforeSubstring) || spec.beforeSubstring.includes(corr.before),
     );
-    if (!matched) {
+    if (matchingCorrections.length === 0) {
       failures.push({
         rule: "missing_expected_correction_target",
-        detail: `Falta una corrección sobre el fragmento "${expectedBefore}".`,
+        detail: `Falta una corrección sobre el fragmento "${spec.beforeSubstring}".`,
+      });
+      continue;
+    }
+
+    const hasValidReplacement = matchingCorrections.some((corr) => {
+      const lowerAfter = corr.after.toLowerCase();
+      const matchesAllowed = spec.allowedAfterSubstrings.some((allowed) =>
+        lowerAfter.includes(allowed.toLowerCase()),
+      );
+      const matchesForbidden = (spec.forbiddenAfterSubstrings ?? []).some((forbidden) =>
+        lowerAfter.includes(forbidden.toLowerCase()),
+      );
+      return matchesAllowed && !matchesForbidden;
+    });
+    if (!hasValidReplacement) {
+      failures.push({
+        rule: "invalid_expected_correction_replacement",
+        detail: `La corrección sobre "${spec.beforeSubstring}" no usa ninguna sustitución admitida.`,
       });
     }
   }
@@ -284,20 +388,15 @@ export function evaluateCaseExpectations(
   return Object.freeze(failures);
 }
 
-/** Respuestas falsas deterministas por caso, únicamente para probar el circuito y el evaluador. */
-const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
+/**
+ * Respuestas falsas deterministas por caso (usando alias de servidor `h1`, `h2`... y sin campo `idea`),
+ * únicamente para probar el circuito y el evaluador sin AWS.
+ */
+const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
   "pres-01": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Rol como desarrollador backend desde 2021.",
-        evidenceFragment: "I work as a backend developer since 2021",
-      },
-      {
-        factId: "f2",
-        idea: "Mantenimiento de APIs en Node.js y PostgreSQL.",
-        evidenceFragment: "I maintain APIs in Node.js and PostgreSQL",
-      },
+      { factId: "h1", evidenceFragment: "I work as a backend developer since 2021" },
+      { factId: "h2", evidenceFragment: "I maintain APIs in Node.js and PostgreSQL" },
     ],
     corrections: [
       {
@@ -308,30 +407,22 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I have worked as a backend developer since 2021, and I maintain APIs in Node.js and PostgreSQL.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Usa presente perfecto con «since» y une tu experiencia actual con las APIs que mantienes.",
   },
   "pres-02": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Automatización de pruebas de regresión web.",
-        evidenceFragment: "I automate web regression tests to validate releases",
-      },
+      { factId: "h1", evidenceFragment: "I automate web regression tests to validate releases" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I automate web regression tests to validate releases, and I document critical defects before weekly launches.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "En el siguiente intento añade también cómo documentas defectos críticos antes de cada lanzamiento.",
   },
   "pres-03": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Atención de incidencias de nivel 2 en producción.",
-        evidenceFragment: "I handle level 2 production incidents",
-      },
+      { factId: "h1", evidenceFragment: "I handle level 2 production incidents" },
     ],
     corrections: [
       {
@@ -342,26 +433,18 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I handle level 2 production incidents, and the team reduced ticket resolution time.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Separa tus tareas propias con «I» del resultado logrado por «the team».",
   },
   "pres-04": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Diseño de tableros de seguimiento en SQL.",
-        evidenceFragment: "I designed tracking dashboards in SQL",
-      },
-      {
-        factId: "f2",
-        idea: "Limpieza de datos históricos realizada por el equipo.",
-        evidenceFragment: "the team cleaned historical operations data",
-      },
+      { factId: "h1", evidenceFragment: "I designed tracking dashboards in SQL" },
+      { factId: "h2", evidenceFragment: "the team cleaned historical operations data" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I designed tracking dashboards in SQL, and the team cleaned historical operations data.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Buena separación entre tu diseño en SQL y el trabajo del equipo; practica decirlo sin apoyo.",
   },
   "pres-05": {
@@ -369,21 +452,13 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     corrections: [],
     referenceSentenceEn:
       "I configure continuous integration pipelines and manage containers on internal Linux servers.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Empieza con una frase corta sobre tu trabajo actual usando «I configure» o «I manage».",
   },
   "pres-06": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Desarrollo de interfaces accesibles con TypeScript.",
-        evidenceFragment: "I develop accessible interfaces with TypeScript",
-      },
-      {
-        factId: "f2",
-        idea: "Mantenimiento en equipo de componentes reutilizables.",
-        evidenceFragment: "reusable components that the team maintains",
-      },
+      { factId: "h1", evidenceFragment: "I develop accessible interfaces with TypeScript" },
+      { factId: "h2", evidenceFragment: "reusable components that the team maintains" },
     ],
     corrections: [
       {
@@ -399,48 +474,32 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "Currently, I develop accessible interfaces with TypeScript, and the team maintains reusable UI components.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Recuerda usar «Currently» para el presente y «depends on» al conectar ideas técnicas.",
   },
   "pres-07": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Administración de respaldos diarios en servidores Linux.",
-        evidenceFragment: "I manage daily backups on Linux servers",
-      },
+      { factId: "h1", evidenceFragment: "I manage daily backups on Linux servers" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I manage daily backups on Linux servers and monitor availability alerts during business hours.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Añade tu tarea de monitoreo de alertas en una segunda oración breve.",
   },
   "pres-08": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Mejoras de estabilidad publicadas por el equipo en la app móvil.",
-        evidenceFragment: "We released stability improvements in the mobile app",
-      },
+      { factId: "h1", evidenceFragment: "We released stability improvements in the mobile app" },
     ],
     corrections: [],
     referenceSentenceEn: "The team released stability improvements in the mobile app.",
-    referenceFactIds: ["f1"],
+    referenceFactIds: ["h1"],
     nextTurnTip: "Mantén la atribución al equipo con «we» o «the team» al describir ese lanzamiento.",
   },
   "pres-09": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Revisión de registros de acceso en servicios internos.",
-        evidenceFragment: "I review access logs in internal services",
-      },
-      {
-        factId: "f2",
-        idea: "Cierre de vulnerabilidades críticas por parte del equipo.",
-        evidenceFragment: "The team close critical vulnerabilities before the audit",
-      },
+      { factId: "h1", evidenceFragment: "I review access logs in internal services" },
+      { factId: "h2", evidenceFragment: "The team close critical vulnerabilities before the audit" },
     ],
     corrections: [
       {
@@ -451,28 +510,20 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I review access logs in internal services, and the team closed critical vulnerabilities before the audit.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Cuida el pasado regular con «-ed» al explicar resultados ya cerrados por el equipo.",
   },
   "pres-10": {
     communicatedIdeas: [],
     corrections: [],
     referenceSentenceEn: "I oversee backups in PostgreSQL.",
-    referenceFactIds: ["f1"],
+    referenceFactIds: ["h1"],
     nextTurnTip: "Comienza respondiendo directamente con tu responsabilidad principal en PostgreSQL.",
   },
   "proj-01": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Migración del servicio de pagos a una API en Node.js.",
-        evidenceFragment: "I migrate the payments service from a monolith to a Node.js API",
-      },
-      {
-        factId: "f2",
-        idea: "Creación de índices en PostgreSQL para consultas lentas.",
-        evidenceFragment: "Queries was slow so I put indexes in PostgreSQL",
-      },
+      { factId: "h1", evidenceFragment: "I migrate the payments service from a monolith to a Node.js API" },
+      { factId: "h2", evidenceFragment: "Queries was slow so I put indexes in PostgreSQL" },
     ],
     corrections: [
       {
@@ -493,16 +544,12 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I migrated the payments service from a monolith to a Node.js API, and I added indexes in PostgreSQL for slow queries.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Revisa los verbos en pasado y usa «queries were» en el siguiente intento.",
   },
   "proj-02": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Índices agregados en PostgreSQL.",
-        evidenceFragment: "I added indexes in PostgreSQL",
-      },
+      { factId: "h1", evidenceFragment: "I added indexes in PostgreSQL" },
     ],
     corrections: [
       {
@@ -513,40 +560,28 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I added indexes in PostgreSQL, and the team reduced response time.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Usa «I» para tus índices en PostgreSQL y «the team» para el resultado conjunto.",
   },
   "proj-03": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Proceso nocturno de reportes financieros en SQL.",
-        evidenceFragment: "I built a nightly process to generate financial reports in SQL",
-      },
+      { factId: "h1", evidenceFragment: "I built a nightly process to generate financial reports in SQL" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I built a nightly process to generate financial reports in SQL and validated total consistency before sending them.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "En tu próximo turno explica también cómo validabas la consistencia de totales.",
   },
   "proj-04": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Alertas escritas para detectar errores de cobro.",
-        evidenceFragment: "I wrote alerts to detect billing errors",
-      },
-      {
-        factId: "f2",
-        idea: "Estabilización del módulo de facturación por el equipo.",
-        evidenceFragment: "the team stabilized the billing module",
-      },
+      { factId: "h1", evidenceFragment: "I wrote alerts to detect billing errors" },
+      { factId: "h2", evidenceFragment: "the team stabilized the billing module" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I wrote alerts to detect billing errors, and the team stabilized the billing module.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Buena claridad y atribución; intenta repetirlo sin pistas manteniendo el orden causa-resultado.",
   },
   "proj-05": {
@@ -554,21 +589,13 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     corrections: [],
     referenceSentenceEn:
       "I documented the deployment steps for the catalog service, and the team tested failure recovery.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Cuenta primero qué documentaste tú y cierra con lo que probó el equipo.",
   },
   "proj-06": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Pruebas automáticas creadas para el flujo de registro.",
-        evidenceFragment: "I make automated tests for automate the sign-up flow",
-      },
-      {
-        factId: "f2",
-        idea: "Reducción de revisiones manuales repetitivas.",
-        evidenceFragment: "it help reduce manual checks",
-      },
+      { factId: "h1", evidenceFragment: "I make automated tests for automate the sign-up flow" },
+      { factId: "h2", evidenceFragment: "it help reduce manual checks" },
     ],
     corrections: [
       {
@@ -589,54 +616,34 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I created automated tests to automate the sign-up flow and reduced repetitive manual checks.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Cambia «for + verbo» por «to + verbo» cuando expliques el objetivo técnico.",
   },
   "proj-07": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Optimización de consultas de búsqueda en el catálogo.",
-        evidenceFragment: "I optimized search queries in the product catalog",
-      },
-      {
-        factId: "f2",
-        idea: "Validación del equipo en pruebas de carga.",
-        evidenceFragment: "the team validated the changes in load tests",
-      },
+      { factId: "h1", evidenceFragment: "I optimized search queries in the product catalog" },
+      { factId: "h2", evidenceFragment: "the team validated the changes in load tests" },
     ],
     corrections: [],
     referenceSentenceEn:
       "I optimized search queries in the product catalog, and the team validated the changes in load tests.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Tu respuesta ya cubre ambos hechos con buena atribución; practica decirla de forma concisa.",
   },
   "proj-08": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Rediseño del formulario de soporte por el equipo.",
-        evidenceFragment: "The team redesigned the support form to reduce repeated fields",
-      },
+      { factId: "h1", evidenceFragment: "The team redesigned the support form to reduce repeated fields" },
     ],
     corrections: [],
     referenceSentenceEn:
       "The team redesigned the support form to reduce repeated fields and deployed the change without service interruption.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Agrega que el equipo desplegó el cambio sin interrumpir el servicio.",
   },
   "proj-09": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Revisión de permisos de tablas internas en PostgreSQL.",
-        evidenceFragment: "I check internal table permissions in PostgreSQL",
-      },
-      {
-        factId: "f2",
-        idea: "Corrección de accesos sobrantes por parte del equipo.",
-        evidenceFragment: "the team fixed extra access",
-      },
+      { factId: "h1", evidenceFragment: "I check internal table permissions in PostgreSQL" },
+      { factId: "h2", evidenceFragment: "the team fixed extra access" },
     ],
     corrections: [
       {
@@ -652,20 +659,16 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
     ],
     referenceSentenceEn:
       "I reviewed internal table permissions in PostgreSQL, and the team fixed extra access.",
-    referenceFactIds: ["f1", "f2"],
+    referenceFactIds: ["h1", "h2"],
     nextTurnTip: "Recuerda que «people» y «users» siempre llevan verbo en plural («are»).",
   },
   "proj-10": {
     communicatedIdeas: [
-      {
-        factId: "f1",
-        idea: "Redacción de guía de diagnóstico para caídas de red.",
-        evidenceFragment: "I wrote a troubleshooting guide for network outages",
-      },
+      { factId: "h1", evidenceFragment: "I wrote a troubleshooting guide for network outages" },
     ],
     corrections: [],
     referenceSentenceEn: "I wrote a troubleshooting guide for network outages.",
-    referenceFactIds: ["f1"],
+    referenceFactIds: ["h1"],
     nextTurnTip: "Mantén la frase breve y directa sobre la guía que redactaste.",
   },
 };
@@ -674,7 +677,7 @@ export function createFakeEvalProvider(
   cases: readonly TutorEvalCase[],
   overrides: Readonly<Record<string, () => string>> = {},
   options: { readonly wrapInJsonFence?: boolean; readonly onUserMessage?: (userText: string) => void } = {},
-): TutorModelProvider {
+): FakeTutorModelProvider {
   const byAnswerAndQuestion = new Map<string, TutorEvalCase>();
   for (const item of cases) {
     byAnswerAndQuestion.set(
@@ -742,23 +745,124 @@ function createInMemoryEvalUsageStore(): UsageStore {
   };
 }
 
-export interface RunTutorEvaluationOptions {
-  readonly cases: readonly TutorEvalCase[];
-  readonly provider: TutorModelProvider;
-  readonly config: TutorConfig;
-  readonly usage?: ReturnType<typeof createUsageService>;
+function createBudgetedUsageGateway(
+  inner: TutorUsageGateway,
+  budget: RealEvaluationBudget,
+): { gateway: TutorUsageGateway; getTrackedMicroUsd: () => number; isExhausted: () => boolean } {
+  let trackedMicroUsd = 0;
+  let exhausted = false;
+
+  const gateway: TutorUsageGateway = {
+    async withReservation(request, call) {
+      const reservedEstimate = estimateMicroUsd({
+        inputTokens: request.maxUnits.input_token ?? 0,
+        outputTokens: request.maxUnits.output_token ?? 0,
+        inputMicroUsdPerMillion: budget.tariff.inputMicroUsdPerMillion,
+        outputMicroUsdPerMillion: budget.tariff.outputMicroUsdPerMillion,
+      });
+
+      if (exhausted || trackedMicroUsd + reservedEstimate > budget.maxBudgetMicroUsd) {
+        exhausted = true;
+        return { status: "denied", reason: "eval_budget_limit" };
+      }
+
+      // Se cuenta primero la reserva conservadora y se ajusta solo si la llamada termina conciliada o liberada.
+      trackedMicroUsd += reservedEstimate;
+      let actualUnits: Readonly<Record<string, number>> | null = null;
+      const result = await inner.withReservation(request, async (ctx) => {
+        const res = await call(ctx);
+        actualUnits = res.units;
+        return res;
+      });
+
+      if (result.status === "denied" || result.status === "duplicate") {
+        trackedMicroUsd -= reservedEstimate;
+      } else if (result.status === "not_executed" && result.settlement === "released") {
+        trackedMicroUsd -= reservedEstimate;
+      } else if (result.status === "completed" && result.settlement === "reconciled") {
+        const computedActualCost = estimateMicroUsd({
+          inputTokens: actualUnits?.["input_token"] ?? request.maxUnits.input_token ?? 0,
+          outputTokens: actualUnits?.["output_token"] ?? request.maxUnits.output_token ?? 0,
+          inputMicroUsdPerMillion: budget.tariff.inputMicroUsdPerMillion,
+          outputMicroUsdPerMillion: budget.tariff.outputMicroUsdPerMillion,
+        });
+        const actualCost = Math.max(result.costMicroUsd ?? 0, computedActualCost);
+        trackedMicroUsd = trackedMicroUsd - reservedEstimate + actualCost;
+      }
+
+      return result;
+    },
+  };
+
+  return {
+    gateway,
+    getTrackedMicroUsd: () => trackedMicroUsd,
+    isExhausted: () => exhausted,
+  };
 }
+
+/**
+ * Bloqueante 1: el almacén en memoria solo existe con proveedor falso.
+ * Con `provider.mode === "bedrock"`, TypeScript y la comprobación en ejecución exigen
+ * un `usage` real y un `budget` con tarifa verificada y tope USD.
+ */
+export type RunTutorEvaluationOptions =
+  | {
+      readonly cases: readonly TutorEvalCase[];
+      readonly provider: FakeTutorModelProvider;
+      readonly config: TutorConfig;
+      readonly usage?: TutorUsageGateway;
+      readonly budget?: RealEvaluationBudget;
+    }
+  | {
+      readonly cases: readonly TutorEvalCase[];
+      readonly provider: BedrockTutorModelProvider;
+      readonly config: TutorConfig;
+      readonly usage: TutorUsageGateway;
+      readonly budget: RealEvaluationBudget;
+    };
 
 export async function runTutorEvaluation(
   options: RunTutorEvaluationOptions,
 ): Promise<EvaluationSummary> {
-  const usage =
+  const isReal = options.provider.mode !== "fake";
+
+  if (isReal) {
+    if (!options.usage) {
+      throw new Error("real_evaluation_requires_usage_service");
+    }
+    if (
+      !options.budget ||
+      !Number.isInteger(options.budget.maxBudgetMicroUsd) ||
+      options.budget.maxBudgetMicroUsd <= 0
+    ) {
+      throw new Error("real_evaluation_requires_verified_budget");
+    }
+  }
+
+  const maxCostEstimate = options.budget
+    ? calculateRealEvaluationMaxCost(options.cases, options.config.modelId, options.budget.tariff)
+    : estimateMaxEvaluationCost(options.cases, options.config.modelId);
+
+  if (
+    options.budget &&
+    maxCostEstimate.estimatedMaxMicroUsd > options.budget.maxBudgetMicroUsd
+  ) {
+    throw new Error(
+      `real_evaluation_exceeds_budget:${maxCostEstimate.estimatedMaxMicroUsd}>${options.budget.maxBudgetMicroUsd}`,
+    );
+  }
+
+  const baseUsage: TutorUsageGateway =
     options.usage ??
     createUsageService({
       store: createInMemoryEvalUsageStore(),
       secret: "fake-eval-secret-only-for-local-runs".padEnd(48, "0"),
       log: () => {},
     });
+
+  const budgeted = options.budget ? createBudgetedUsageGateway(baseUsage, options.budget) : null;
+  const usage = budgeted ? budgeted.gateway : baseUsage;
 
   const service = createTutorService({
     usage,
@@ -781,6 +885,30 @@ export async function runTutorEvaluation(
   const latencies: number[] = [];
 
   for (const evalCase of options.cases) {
+    if (budgeted?.isExhausted()) {
+      bySkill[evalCase.skill].total += 1;
+      reports.push(
+        Object.freeze({
+          caseId: evalCase.id,
+          skill: evalCase.skill,
+          categories: evalCase.categories,
+          passed: false,
+          formatValid: false,
+          attempts: 0,
+          latencyMs: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          failures: Object.freeze([
+            Object.freeze({
+              rule: "eval_budget_limit",
+              detail: "Detenido antes de superar el tope máximo de gasto en USD.",
+            }),
+          ]),
+        }),
+      );
+      continue;
+    }
+
     const result = await service.reviewAttempt({
       identity,
       idempotencyKey: `eval-${evalCase.id}-${Date.now()}`,
@@ -798,9 +926,10 @@ export async function runTutorEvaluation(
     if (formatValid) validFormatCount += 1;
     if (result.attempts > 1) retriesUsed += result.attempts - 1;
 
-    const latencyMs = result.ok ? result.latencyMs : 0;
-    const inputTokens = result.ok ? (result.usage.input_token ?? 0) : 0;
-    const outputTokens = result.ok ? (result.usage.output_token ?? 0) : 0;
+    // Sugerencia: sumar consumo y latencia de todos los intentos (incluidos reintentos y fallos).
+    const latencyMs = result.latencyMs ?? 0;
+    const inputTokens = result.usage?.input_token ?? 0;
+    const outputTokens = result.usage?.output_token ?? 0;
     latencies.push(latencyMs);
     totalInputTokens += inputTokens;
     totalOutputTokens += outputTokens;
@@ -833,7 +962,7 @@ export async function runTutorEvaluation(
     disclaimer:
       options.provider.mode === "fake"
         ? FAKE_EVALUATION_DISCLAIMER
-        : "EVALUACIÓN REAL CON AMAZON BEDROCK (sujeta a región, modelo y tarifa verificados).",
+        : "EVALUACIÓN REAL CON AMAZON BEDROCK (tarifa verificada y tope USD activos).",
     sampleSize: options.cases.length,
     bySkill,
     passedCases,
@@ -842,13 +971,14 @@ export async function runTutorEvaluation(
     retriesUsed,
     totalInputTokens,
     totalOutputTokens,
+    reservedOrSpentMicroUsd: budgeted ? budgeted.getTrackedMicroUsd() : 0,
     latencyMs: {
       min: latencies.length > 0 ? Math.min(...latencies) : 0,
       avg: latencies.length > 0 ? Math.round(totalLatency / latencies.length) : 0,
       max: latencies.length > 0 ? Math.max(...latencies) : 0,
       total: totalLatency,
     },
-    maxCostEstimate: estimateMaxEvaluationCost(options.cases, options.config.modelId),
+    maxCostEstimate,
     cases: Object.freeze(reports),
   });
 }
@@ -877,7 +1007,7 @@ export function checkRealEvaluationGuard(
     return {
       allowed: false,
       reason:
-        "Revisa primero el costo máximo estimado impreso arriba y pasa --confirm-max-cost para autorizar llamadas reales.",
+        "Revisa primero el costo máximo calculado con tu tarifa verificada y pasa --confirm-max-cost para autorizar llamadas reales.",
     };
   }
   return { allowed: true };

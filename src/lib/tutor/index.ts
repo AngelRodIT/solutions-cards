@@ -10,7 +10,7 @@ export { readTutorConfig, UNVERIFIED_CANDIDATE_REFERENCE } from "./config.ts";
 export { parseTutorApiBody, parseTutorReviewInput } from "./input.ts";
 export { calculateConservativeMaxUnits, TUTOR_LIMITS } from "./limits.ts";
 export { buildConverseReviewRequest, TUTOR_REVIEW_TOOL_CONFIG, TUTOR_REVIEW_TOOL_NAME } from "./prompt.ts";
-export { redactContactInfo, sanitizeTutorReviewInput } from "./sanitize.ts";
+export { prepareInputForModel, redactContactInfo, sanitizeTutorReviewInput } from "./sanitize.ts";
 export { createTutorService } from "./service.ts";
 export { validateModelReviewOutput } from "./validation.ts";
 export type {
