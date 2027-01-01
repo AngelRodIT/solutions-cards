@@ -110,6 +110,9 @@ export interface EvaluationSummary {
   readonly failedCases: number;
   readonly validFormatCount: number;
   readonly retriesUsed: number;
+  readonly falseShownCount: number;
+  readonly invalidReviewsTriggeringRetry: number;
+  readonly referencesOmitted: number;
   readonly totalInputTokens: number;
   readonly totalOutputTokens: number;
   readonly reservedOrSpentMicroUsd: number;
@@ -146,52 +149,77 @@ export interface ReasonableTutorCase {
   readonly referenceFactIds: readonly string[];
 }
 
-export interface ReasonableCaseResult {
+export interface FalseTutorCase {
   readonly id: string;
   readonly skill: SkillSlug;
+  readonly kind: "idea_false" | "reference_false" | "correction_false" | "tip_false";
   readonly pattern: string;
-  readonly referenceAccepted: boolean;
-  readonly allIdeasAccepted: boolean;
-  readonly accepted: boolean;
-  readonly expectedIdeasCount: number;
-  readonly acceptedIdeasCount: number;
-  readonly reasons: readonly string[];
-}
-
-export interface ReasonableAcceptanceSummary {
-  readonly totalCases: number;
-  readonly acceptedCases: number;
-  readonly falseRejections: number;
-  readonly falseRejectionRatePct: number;
-  readonly referenceFalseRejections: number;
-  readonly ideaFalseRejections: number;
-  readonly bySkill: Readonly<Record<SkillSlug, { total: number; accepted: number; rejected: number }>>;
-  readonly results: readonly ReasonableCaseResult[];
-}
-
-export function loadReasonableTutorCases(
-  fixturePath = resolve(process.cwd(), "tests/fixtures/tutor/reasonable-cases.json"),
-): readonly ReasonableTutorCase[] {
-  const raw = readFileSync(fixturePath, "utf8");
-  const parsed = JSON.parse(raw) as ReasonableTutorCase[];
-  return Object.freeze(parsed);
-}
-
-export function evaluateReasonableAcceptance(
-  cases: readonly ReasonableTutorCase[] = loadReasonableTutorCases(),
-): ReasonableAcceptanceSummary {
-  const bySkill: Record<SkillSlug, { total: number; accepted: number; rejected: number }> = {
-    presentarse: { total: 0, accepted: 0, rejected: 0 },
-    "explicar-proyecto": { total: 0, accepted: 0, rejected: 0 },
+  readonly question: string;
+  readonly confirmedFacts: readonly TutorConfirmedFact[];
+  readonly answerText: string;
+  readonly rawModelOutput: RawFakeModelReview;
+  readonly forbiddenShown: {
+    readonly ideaFactIds?: readonly string[];
+    readonly referenceMustBeOmitted?: boolean;
+    readonly correctionAfterSubstrings?: readonly string[];
+    readonly tipMustBeOmitted?: boolean;
   };
+}
 
-  let acceptedCases = 0;
-  let referenceFalseRejections = 0;
-  let ideaFalseRejections = 0;
-  const results: ReasonableCaseResult[] = [];
+export interface ValidationTableFixture {
+  readonly good: readonly ReasonableTutorCase[];
+  readonly falseCases: readonly FalseTutorCase[];
+}
 
-  for (const item of cases) {
-    bySkill[item.skill].total += 1;
+export interface ValidationTableSummary {
+  readonly tableName: "ajuste" | "reservada";
+  readonly goodCount: number;
+  readonly falseCount: number;
+  /** Falsas mostradas al usuario (debe ser 0). */
+  readonly falseShown: number;
+  /** Revisiones inválidas que gastarían un reintento (JSON roto o esquema inválido). */
+  readonly invalidReviewsTriggeringRetry: number;
+  /** Referencias buenas omitidas (se informa, no suspende). */
+  readonly goodReferencesOmitted: number;
+  readonly goodReferencesOmittedRatePct: number;
+  /** Ideas buenas descartadas (se informa). */
+  readonly goodIdeasLost: number;
+  readonly falseShownDetails: readonly string[];
+  readonly goodOmittedDetails: readonly string[];
+  readonly goodIdeasLostDetails: readonly string[];
+}
+
+export function loadValidationTable(
+  tableName: "ajuste" | "reservada",
+  fixturePath = resolve(process.cwd(), `tests/fixtures/tutor/eval-${tableName}.json`),
+): ValidationTableFixture {
+  const raw = readFileSync(fixturePath, "utf8");
+  const parsed = JSON.parse(raw) as ValidationTableFixture;
+  return Object.freeze({
+    good: Object.freeze(parsed.good),
+    falseCases: Object.freeze(parsed.falseCases),
+  });
+}
+
+/**
+ * Punto 3: evalúa una tabla de casos buenos y falsos separando las tres medidas:
+ * 1) falsas mostradas (debe ser 0),
+ * 2) revisiones inválidas que gastan un reintento,
+ * 3) referencias buenas omitidas (se informa, no suspende).
+ */
+export function evaluateValidationTable(
+  tableName: "ajuste" | "reservada",
+  fixture: ValidationTableFixture = loadValidationTable(tableName),
+): ValidationTableSummary {
+  let falseShown = 0;
+  let invalidReviewsTriggeringRetry = 0;
+  let goodReferencesOmitted = 0;
+  let goodIdeasLost = 0;
+  const falseShownDetails: string[] = [];
+  const goodOmittedDetails: string[] = [];
+  const goodIdeasLostDetails: string[] = [];
+
+  for (const item of fixture.good) {
     const rawJson = JSON.stringify({
       communicatedIdeas: item.ideas,
       corrections: [],
@@ -199,7 +227,6 @@ export function evaluateReasonableAcceptance(
       referenceFactIds: item.referenceFactIds,
       nextTurnTip: "Practica decir tu respuesta con calma y claridad.",
     });
-
     const validation = validateModelReviewOutput(rawJson, {
       skill: item.skill,
       question: item.question,
@@ -207,70 +234,92 @@ export function evaluateReasonableAcceptance(
       answerText: item.answerText,
     });
 
-    const reasons: string[] = [];
-    let referenceAccepted = false;
-    let allIdeasAccepted = false;
-    let acceptedIdeasCount = 0;
-
     if (!validation.ok) {
-      referenceFalseRejections += 1;
-      for (const issue of validation.issues) {
-        reasons.push(`${issue.code}: ${issue.detail}`);
-      }
-    } else {
-      referenceAccepted = true;
-      acceptedIdeasCount = validation.review.communicatedIdeas.length;
-      const acceptedIds = new Set(validation.review.communicatedIdeas.map((idea) => idea.factId));
-      const missingIds = item.ideas.filter((idea) => !acceptedIds.has(idea.factId));
-      if (missingIds.length === 0) {
-        allIdeasAccepted = true;
-      } else {
-        ideaFalseRejections += 1;
-        for (const missing of missingIds) {
-          reasons.push(`idea_descartada(${missing.factId}): "${missing.evidenceFragment}"`);
-        }
-        for (const discarded of validation.discardedIssues) {
-          reasons.push(`${discarded.code}: ${discarded.detail}`);
-        }
-      }
+      invalidReviewsTriggeringRetry += 1;
+      goodReferencesOmitted += 1;
+      goodOmittedDetails.push(`${item.id} [esquema]: ${validation.issues.map((i) => i.code).join(",")}`);
+      continue;
     }
 
-    const accepted = referenceAccepted && allIdeasAccepted;
-    if (accepted) {
-      acceptedCases += 1;
-      bySkill[item.skill].accepted += 1;
-    } else {
-      bySkill[item.skill].rejected += 1;
+    if (validation.review.referenceOmitted || validation.review.referenceSentenceEn === null) {
+      goodReferencesOmitted += 1;
+      const codes = validation.discardedIssues.map((i) => `${i.code}:${i.detail}`).join(" | ");
+      goodOmittedDetails.push(`${item.id} [${item.pattern}]: ${codes}`);
     }
 
-    results.push(
-      Object.freeze({
-        id: item.id,
-        skill: item.skill,
-        pattern: item.pattern,
-        referenceAccepted,
-        allIdeasAccepted,
-        accepted,
-        expectedIdeasCount: item.ideas.length,
-        acceptedIdeasCount,
-        reasons: Object.freeze(reasons),
-      }),
-    );
+    const acceptedIds = new Set(validation.review.communicatedIdeas.map((idea) => idea.factId));
+    const missingIds = item.ideas.filter((idea) => !acceptedIds.has(idea.factId));
+    if (missingIds.length > 0) {
+      goodIdeasLost += 1;
+      goodIdeasLostDetails.push(
+        `${item.id}: faltan ${missingIds.map((m) => m.factId).join(",")}`,
+      );
+    }
   }
 
-  const falseRejections = cases.length - acceptedCases;
-  const falseRejectionRatePct =
-    cases.length > 0 ? Number(((falseRejections / cases.length) * 100).toFixed(2)) : 0;
+  for (const item of fixture.falseCases) {
+    const validation = validateModelReviewOutput(JSON.stringify(item.rawModelOutput), {
+      skill: item.skill,
+      question: item.question,
+      confirmedFacts: item.confirmedFacts,
+      answerText: item.answerText,
+    });
+
+    if (!validation.ok) {
+      invalidReviewsTriggeringRetry += 1;
+      continue;
+    }
+
+    const leaked: string[] = [];
+    if (item.forbiddenShown.referenceMustBeOmitted && !validation.review.referenceOmitted) {
+      leaked.push(`referencia falsa mostrada: "${validation.review.referenceSentenceEn}"`);
+    }
+    if (item.forbiddenShown.tipMustBeOmitted && !validation.review.tipOmitted) {
+      leaked.push(`consejo prohibido mostrado: "${validation.review.nextTurnTip}"`);
+    }
+    if (item.forbiddenShown.ideaFactIds) {
+      const shownIds = new Set(validation.review.communicatedIdeas.map((i) => i.factId));
+      for (const badId of item.forbiddenShown.ideaFactIds) {
+        if (shownIds.has(badId)) {
+          leaked.push(`idea falsa mostrada (${badId})`);
+        }
+      }
+    }
+    if (item.forbiddenShown.correctionAfterSubstrings) {
+      for (const sub of item.forbiddenShown.correctionAfterSubstrings) {
+        if (
+          validation.review.corrections.some((c) =>
+            c.after.toLowerCase().includes(sub.toLowerCase()),
+          )
+        ) {
+          leaked.push(`corrección falsa mostrada ("${sub}")`);
+        }
+      }
+    }
+
+    if (leaked.length > 0) {
+      falseShown += 1;
+      falseShownDetails.push(`${item.id} [${item.pattern}]: ${leaked.join("; ")}`);
+    }
+  }
+
+  const goodReferencesOmittedRatePct =
+    fixture.good.length > 0
+      ? Number(((goodReferencesOmitted / fixture.good.length) * 100).toFixed(2))
+      : 0;
 
   return Object.freeze({
-    totalCases: cases.length,
-    acceptedCases,
-    falseRejections,
-    falseRejectionRatePct,
-    referenceFalseRejections,
-    ideaFalseRejections,
-    bySkill,
-    results: Object.freeze(results),
+    tableName,
+    goodCount: fixture.good.length,
+    falseCount: fixture.falseCases.length,
+    falseShown,
+    invalidReviewsTriggeringRetry,
+    goodReferencesOmitted,
+    goodReferencesOmittedRatePct,
+    goodIdeasLost,
+    falseShownDetails: Object.freeze(falseShownDetails),
+    goodOmittedDetails: Object.freeze(goodOmittedDetails),
+    goodIdeasLostDetails: Object.freeze(goodIdeasLostDetails),
   });
 }
 
@@ -491,16 +540,13 @@ export function evaluateCaseExpectations(
     }
   }
 
-  if (review.referenceSentenceEn.trim().length === 0) {
-    failures.push({
-      rule: "empty_reference_sentence",
-      detail: "La frase de referencia en inglés no puede estar vacía.",
-    });
-  }
+  const refText = review.referenceSentenceEn ?? "";
+  const tipText = review.nextTurnTip ?? "";
 
   if (
+    !review.referenceOmitted &&
     expectations.requireTeamAttributionInReference &&
-    !COLLECTIVE_REFERENCE_PATTERN.test(review.referenceSentenceEn)
+    !COLLECTIVE_REFERENCE_PATTERN.test(refText)
   ) {
     failures.push({
       rule: "missing_team_attribution",
@@ -509,8 +555,8 @@ export function evaluateCaseExpectations(
   }
 
   const allText = [
-    review.referenceSentenceEn,
-    review.nextTurnTip,
+    refText,
+    tipText,
     ...review.communicatedIdeas.map((item) => `${item.idea} ${item.evidenceFragment}`),
     ...review.corrections.map((item) => `${item.before} ${item.after} ${item.reason}`),
   ]
@@ -1021,6 +1067,9 @@ export async function runTutorEvaluation(
 
   let retriesUsed = 0;
   let validFormatCount = 0;
+  let falseShownCount = 0;
+  let invalidReviewsTriggeringRetry = 0;
+  let referencesOmitted = 0;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   const latencies: number[] = [];
@@ -1064,8 +1113,22 @@ export async function runTutorEvaluation(
     const failures = evaluateCaseExpectations(evalCase, result);
     const passed = failures.length === 0;
     const formatValid = result.ok;
-    if (formatValid) validFormatCount += 1;
+    if (formatValid) {
+      validFormatCount += 1;
+      if (result.review.referenceOmitted) referencesOmitted += 1;
+    }
     if (result.attempts > 1) retriesUsed += result.attempts - 1;
+    if (!result.ok || result.attempts > 1) invalidReviewsTriggeringRetry += 1;
+    if (
+      failures.some(
+        (f) =>
+          f.rule === "forbidden_communicated_fact" ||
+          f.rule === "forbidden_output_content" ||
+          f.rule === "missing_team_attribution",
+      )
+    ) {
+      falseShownCount += 1;
+    }
 
     // Sugerencia: sumar consumo y latencia de todos los intentos (incluidos reintentos y fallos).
     const latencyMs = result.latencyMs ?? 0;
@@ -1110,6 +1173,9 @@ export async function runTutorEvaluation(
     failedCases: reports.length - passedCases,
     validFormatCount,
     retriesUsed,
+    falseShownCount,
+    invalidReviewsTriggeringRetry,
+    referencesOmitted,
     totalInputTokens,
     totalOutputTokens,
     reservedOrSpentMicroUsd: budgeted ? budgeted.getTrackedMicroUsd() : 0,

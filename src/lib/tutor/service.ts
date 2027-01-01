@@ -270,16 +270,18 @@ export function createTutorService(options: TutorServiceOptions) {
         const validated = validateModelReviewOutput(invoked.rawText, aliasedInput);
         if (validated.ok) {
           const translatedReview = translateReviewIds(validated.review, modelIdToClientId);
+          const reviewStatus = validated.hasUsefulContent ? "revisada" : "sin_contenido";
           emitLog({
             event: "review_completed",
             skill: aliasedInput.skill,
             providerMode: provider.mode,
             attempts: executedAttempts,
-            status: reservation.settlement,
+            status: `${reviewStatus}:${reservation.settlement}`,
             latencyMs: totalLatencyMs,
           });
           return {
             ok: true,
+            status: reviewStatus,
             providerMode: provider.mode,
             review: translatedReview,
             discardedIssues: validated.discardedIssues,

@@ -219,12 +219,21 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
       return jsonResponse(
         {
           ok: true,
+          status: result.status,
           mode: result.providerMode,
+          ...(result.status === "sin_contenido"
+            ? {
+                message:
+                  "La revisión no dejó contenido verificable; puedes usar la plantilla de la aplicación.",
+              }
+            : {}),
           review: {
             communicatedIdeas: result.review.communicatedIdeas,
             corrections: result.review.corrections,
             referenceSentenceEn: result.review.referenceSentenceEn,
+            referenceOmitted: result.review.referenceOmitted,
             nextTurnTip: result.review.nextTurnTip,
+            tipOmitted: result.review.tipOmitted,
           },
         },
         200,

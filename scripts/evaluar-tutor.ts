@@ -4,8 +4,7 @@ import {
   calculateRealEvaluationMaxCost,
   checkRealEvaluationGuard,
   createFakeEvalProvider,
-  evaluateReasonableAcceptance,
-  loadReasonableTutorCases,
+  evaluateValidationTable,
   loadTutorEvalCases,
   REAL_EVAL_ALLOW_ENV,
   runTutorEvaluation,
@@ -76,10 +75,11 @@ async function main() {
       provider: createFakeEvalProvider(cases),
       config,
     });
-    const reasonableSummary = evaluateReasonableAcceptance(loadReasonableTutorCases());
+    const ajusteTable = evaluateValidationTable("ajuste");
+    const reservadaTable = evaluateValidationTable("reservada");
 
     if (args.json) {
-      process.stdout.write(`${JSON.stringify({ summary, reasonableSummary }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ summary, ajusteTable, reservadaTable }, null, 2)}\n`);
     } else {
       process.stdout.write("========================================================================\n");
       process.stdout.write("[SIMULACIÓN — PROVEEDOR FALSO] Ningún resultado proviene de Amazon Bedrock.\n");
@@ -90,9 +90,23 @@ async function main() {
           `explicar-proyecto: ${summary.bySkill["explicar-proyecto"].passed}/${summary.bySkill["explicar-proyecto"].total})\n`,
       );
       process.stdout.write(
-        `Frases razonables (rechazo indebido): ${reasonableSummary.acceptedCases}/${reasonableSummary.totalCases} aceptadas ` +
-          `(tasa de rechazo indebido: ${reasonableSummary.falseRejectionRatePct}% — ` +
-          `ref: ${reasonableSummary.referenceFalseRejections}, ideas: ${reasonableSummary.ideaFalseRejections})\n`,
+        `Métricas 20 casos — falsas mostradas: ${summary.falseShownCount}, ` +
+          `revisiones inválidas con reintento: ${summary.invalidReviewsTriggeringRetry}, ` +
+          `referencias omitidas: ${summary.referencesOmitted}\n`,
+      );
+      process.stdout.write(
+        `Tabla ajuste (${ajusteTable.goodCount} buenas, ${ajusteTable.falseCount} falsas) — ` +
+          `falsas mostradas: ${ajusteTable.falseShown}/${ajusteTable.falseCount}, ` +
+          `inválidas con reintento: ${ajusteTable.invalidReviewsTriggeringRetry}, ` +
+          `referencias buenas omitidas: ${ajusteTable.goodReferencesOmitted}/${ajusteTable.goodCount} (${ajusteTable.goodReferencesOmittedRatePct}%), ` +
+          `ideas buenas perdidas: ${ajusteTable.goodIdeasLost}\n`,
+      );
+      process.stdout.write(
+        `Tabla reservada (${reservadaTable.goodCount} buenas, ${reservadaTable.falseCount} falsas) — ` +
+          `falsas mostradas: ${reservadaTable.falseShown}/${reservadaTable.falseCount}, ` +
+          `inválidas con reintento: ${reservadaTable.invalidReviewsTriggeringRetry}, ` +
+          `referencias buenas omitidas: ${reservadaTable.goodReferencesOmitted}/${reservadaTable.goodCount} (${reservadaTable.goodReferencesOmittedRatePct}%), ` +
+          `ideas buenas perdidas: ${reservadaTable.goodIdeasLost}\n`,
       );
       process.stdout.write(
         `Formatos válidos: ${summary.validFormatCount}/${summary.sampleSize} | Reintentos: ${summary.retriesUsed}\n`,
@@ -110,7 +124,13 @@ async function main() {
       );
       process.stdout.write(`Fuente de referencia: ${summary.maxCostEstimate.pricingSourceUrl}\n`);
     }
-    if (summary.failedCases > 0 || reasonableSummary.falseRejections > 0) {
+    // Punto 3: las referencias buenas omitidas se informan, no suspenden; falsas mostradas > 0 sí suspende.
+    if (
+      summary.failedCases > 0 ||
+      summary.falseShownCount > 0 ||
+      ajusteTable.falseShown > 0 ||
+      reservadaTable.falseShown > 0
+    ) {
       process.exitCode = 1;
     }
     return;

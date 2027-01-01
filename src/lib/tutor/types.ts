@@ -36,9 +36,14 @@ export interface TutorCorrection {
 export interface TutorReview {
   readonly communicatedIdeas: readonly TutorCommunicatedIdea[];
   readonly corrections: readonly TutorCorrection[];
-  readonly referenceSentenceEn: string;
+  /** Null cuando la frase de referencia se omitió por no poderse verificar; la UI usa la plantilla de la app. */
+  readonly referenceSentenceEn: string | null;
   readonly referenceFactIds: readonly string[];
-  readonly nextTurnTip: string;
+  /** Indica explícitamente que la frase de referencia se omitió para que la interfaz use la plantilla de la app. */
+  readonly referenceOmitted: boolean;
+  /** Null cuando el consejo se omitió por contener contenido dudoso o prohibido. */
+  readonly nextTurnTip: string | null;
+  readonly tipOmitted: boolean;
 }
 
 export interface TutorConfig {
@@ -63,6 +68,7 @@ export type ValidationIssueCode =
   | "idea_empty_evidence"
   | "idea_fact_mismatch"
   | "idea_negated_in_clause"
+  | "idea_hypothetical_or_intent"
   | "idea_third_party_subject"
   | "idea_attribution_mismatch"
   | "reference_unknown_fact"
@@ -84,6 +90,7 @@ export interface ValidationIssue {
 export type ModelValidationResult =
   | {
       readonly ok: true;
+      readonly hasUsefulContent: boolean;
       readonly review: TutorReview;
       readonly discardedIssues: readonly ValidationIssue[];
     }
@@ -149,6 +156,8 @@ export interface TutorReviewCallOptions {
 export type TutorReviewResult =
   | {
       readonly ok: true;
+      /** `revisada` cuando queda contenido útil verificable; `sin_contenido` si no quedó nada útil (sin reintento). */
+      readonly status: "revisada" | "sin_contenido";
       readonly providerMode: "bedrock" | "fake";
       readonly review: TutorReview;
       readonly discardedIssues: readonly ValidationIssue[];

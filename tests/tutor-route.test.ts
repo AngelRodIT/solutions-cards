@@ -355,4 +355,89 @@ describe("criterio 7: ruta POST /api/tutor", () => {
       { to: "reconciled", actualUnits: { input_token: 310, output_token: 115 } },
     ]);
   });
+
+  test("punto 2: expone referenceOmitted y status sin_contenido explícitamente en la API sin reintento", async () => {
+    let calls = 0;
+    const partialProvider: TutorModelProvider = {
+      mode: "fake",
+      async invoke() {
+        calls += 1;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [{ factId: "h1", evidenceFragment: "I added indexes in PostgreSQL" }],
+            corrections: [],
+            referenceSentenceEn: "I added indexes in Oracle on AWS.",
+            referenceFactIds: ["h1"],
+            nextTurnTip: "Mantén la precisión técnica.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 280, output_token: 90 },
+          latencyMs: 10,
+        };
+      },
+    };
+    const { handler } = createHarness({ provider: partialProvider });
+    const init = await handler(makeRequest(validBody({ idempotencyKey: "clave-omit-api-1" })));
+    const cookiePair = (init.headers.get("set-cookie") ?? "").split(";")[0]!;
+
+    const res = await handler(
+      makeRequest(validBody({ idempotencyKey: "clave-omit-api-1" }), { cookie: cookiePair }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(calls, 1);
+    const json = (await res.json()) as {
+      ok: boolean;
+      status: string;
+      review: {
+        referenceSentenceEn: string | null;
+        referenceOmitted: boolean;
+        tipOmitted: boolean;
+        communicatedIdeas: unknown[];
+      };
+    };
+    assert.equal(json.ok, true);
+    assert.equal(json.status, "revisada");
+    assert.equal(json.review.referenceSentenceEn, null);
+    assert.equal(json.review.referenceOmitted, true);
+    assert.equal(json.review.tipOmitted, false);
+    assert.equal(json.review.communicatedIdeas.length, 1);
+
+    // Si tampoco queda idea, corrección ni consejo útil -> status "sin_contenido" sin reintento.
+    let emptyCalls = 0;
+    const emptyProvider: TutorModelProvider = {
+      mode: "fake",
+      async invoke() {
+        emptyCalls += 1;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [],
+            corrections: [],
+            referenceSentenceEn: "I used Elixir on AWS.",
+            referenceFactIds: ["h1"],
+            nextTurnTip: "Tu nivel es B2, 85/100.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 280, output_token: 70 },
+          latencyMs: 9,
+        };
+      },
+    };
+    const emptyHarness = createHarness({ provider: emptyProvider });
+    const init2 = await emptyHarness.handler(makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" })));
+    const cookie2 = (init2.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const res2 = await emptyHarness.handler(
+      makeRequest(validBody({ idempotencyKey: "clave-empty-api-1" }), { cookie: cookie2 }),
+    );
+    assert.equal(res2.status, 200);
+    assert.equal(emptyCalls, 1);
+    const json2 = (await res2.json()) as {
+      ok: boolean;
+      status: string;
+      review: { referenceOmitted: boolean; tipOmitted: boolean };
+    };
+    assert.equal(json2.ok, true);
+    assert.equal(json2.status, "sin_contenido");
+    assert.equal(json2.review.referenceOmitted, true);
+    assert.equal(json2.review.tipOmitted, true);
+  });
 });

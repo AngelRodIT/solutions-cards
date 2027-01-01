@@ -1,0 +1,1030 @@
+{
+  "good": [
+    {
+      "id": "raz-proj-11",
+      "skill": "explicar-proyecto",
+      "pattern": "To + verbo inicial + acción propia",
+      "question": "How did you solve the query slowdown?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Las consultas eran lentas y añadí índices en PostgreSQL."
+        }
+      ],
+      "answerText": "To fix the slow queries, I added indexes in PostgreSQL.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "To fix the slow queries, I added indexes in PostgreSQL"
+        }
+      ],
+      "referenceSentenceEn": "To resolve the slow queries, I added indexes in PostgreSQL.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-proj-12",
+      "skill": "explicar-proyecto",
+      "pattern": "By + gerundio inicial + acción propia + equipo",
+      "question": "What was the impact of your database work?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Las consultas eran lentas y añadí índices en PostgreSQL."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo redujo el tiempo de respuesta un 40%."
+        }
+      ],
+      "answerText": "I added indexes in PostgreSQL, and our team reduced response time by 40%.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "I added indexes in PostgreSQL"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "our team reduced response time by 40%"
+        }
+      ],
+      "referenceSentenceEn": "By adding indexes in PostgreSQL, I fixed the slow queries, and our team reduced response time by 40%.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-proj-13",
+      "skill": "explicar-proyecto",
+      "pattern": "2 frases: estado descriptivo independiente + acción con to-infinitivo",
+      "question": "Tell me about documentation you created for an incident.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Los cortes de red eran frecuentes y escribí una guía de diagnóstico."
+        }
+      ],
+      "answerText": "Network outages were frequent, so I wrote a troubleshooting guide.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Network outages were frequent, so I wrote a troubleshooting guide"
+        }
+      ],
+      "referenceSentenceEn": "Network outages were a frequent issue. I wrote a troubleshooting guide to handle those outages.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-proj-14",
+      "skill": "explicar-proyecto",
+      "pattern": "Since causal + estado descriptivo + yo + equipo",
+      "question": "Tell me about a security review you worked on.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Los permisos en PostgreSQL eran inconsistentes y revisé los permisos de tablas internas."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo corrigió los accesos sobrantes."
+        }
+      ],
+      "answerText": "Since table permissions in PostgreSQL were inconsistent, I reviewed internal table permissions, and the team fixed extra access.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Since table permissions in PostgreSQL were inconsistent, I reviewed internal table permissions"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "the team fixed extra access"
+        }
+      ],
+      "referenceSentenceEn": "Since the permissions in PostgreSQL were inconsistent, I reviewed internal table permissions, and the team fixed the extra access.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-proj-15",
+      "skill": "explicar-proyecto",
+      "pattern": "When temporal con sujeto inanimado + acción propia",
+      "question": "How do you respond to production incidents?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo incidencias de nivel 2 cuando fallan los pagos en producción."
+        }
+      ],
+      "answerText": "When payments fail in production, I handle level 2 incidents.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "When payments fail in production, I handle level 2 incidents"
+        }
+      ],
+      "referenceSentenceEn": "When production payments fail, I handle level 2 incidents.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-proj-16",
+      "skill": "explicar-proyecto",
+      "pattern": "2 frases: The goal was + acción + so that + equipo",
+      "question": "Why did you set up CI pipelines?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Configuré pipelines de integración continua para validar cambios antes de desplegar."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo redujo errores antes de desplegar."
+        }
+      ],
+      "answerText": "The goal was to validate changes before deployment, so I configured continuous integration pipelines, and the team reduced errors.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "I configured continuous integration pipelines"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "the team reduced errors"
+        }
+      ],
+      "referenceSentenceEn": "The goal was to validate changes before deployment. I configured continuous integration pipelines so that the team could reduce errors.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-proj-17",
+      "skill": "explicar-proyecto",
+      "pattern": "It was hard to + estado + so + acción propia",
+      "question": "Why did you build SQL dashboards?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Los datos de operaciones estaban dispersos y diseñé tableros de seguimiento en SQL."
+        }
+      ],
+      "answerText": "Operations data was scattered, so I designed tracking dashboards in SQL.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Operations data was scattered, so I designed tracking dashboards in SQL"
+        }
+      ],
+      "referenceSentenceEn": "It was hard to track scattered operations data, so I designed tracking dashboards in SQL.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-proj-18",
+      "skill": "explicar-proyecto",
+      "pattern": "3 frases: problema + acción con to + Therefore + equipo",
+      "question": "Tell me about an alert system you set up.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Faltaban alertas de cobro en producción y configuré alertas en Node.js."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo resolvió los incidentes de cobro más rápido."
+        }
+      ],
+      "answerText": "Billing alerts were missing in production, so I configured alerts in Node.js. Therefore, the team resolved billing incidents faster.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Billing alerts were missing in production, so I configured alerts in Node.js"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "Therefore, the team resolved billing incidents faster"
+        }
+      ],
+      "referenceSentenceEn": "Billing alerts were missing in production. I configured alerts in Node.js to catch issues early. Therefore, the team resolved billing incidents faster.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-pres-10",
+      "skill": "presentarse",
+      "pattern": "My main responsibility is + and I",
+      "question": "What are your main responsibilities?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo soporte interno a usuarios."
+        },
+        {
+          "id": "h2",
+          "attribution": "yo",
+          "text": "Mantengo APIs en Node.js."
+        }
+      ],
+      "answerText": "My main responsibility is internal user support, and I also maintain Node.js APIs.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "My main responsibility is internal user support"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "I also maintain Node.js APIs"
+        }
+      ],
+      "referenceSentenceEn": "My main responsibility is internal user support, and I maintain APIs in Node.js.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-pres-11",
+      "skill": "presentarse",
+      "pattern": "In my previous role + estado descriptivo + so + acción propia",
+      "question": "Tell me about your QA background.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Las revisiones manuales fallaban con frecuencia y automaticé pruebas de regresión web."
+        }
+      ],
+      "answerText": "In my previous role, manual checks failed often, so I automated web regression tests.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "In my previous role, manual checks failed often, so I automated web regression tests"
+        }
+      ],
+      "referenceSentenceEn": "In my previous role, manual release checks were failing often, so I automated web regression tests.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-pres-12",
+      "skill": "presentarse",
+      "pattern": "acción propia + gerundio (focusing on) + while + equipo",
+      "question": "How do you collaborate on frontend architecture?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Desarrollo interfaces accesibles con TypeScript."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo mantiene componentes reutilizables de interfaz."
+        }
+      ],
+      "answerText": "I develop interfaces in TypeScript, focusing on accessibility, while my team maintains reusable UI components.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "I develop interfaces in TypeScript, focusing on accessibility"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "my team maintains reusable UI components"
+        }
+      ],
+      "referenceSentenceEn": "I develop interfaces in TypeScript, focusing on accessibility, while my team maintains reusable UI components.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-pres-13",
+      "skill": "presentarse",
+      "pattern": "There are + so + acción propia",
+      "question": "What does your support role look like?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Hay muchas solicitudes internas diarias y atiendo soporte interno a usuarios."
+        }
+      ],
+      "answerText": "There are many daily internal requests, so I handle internal user support.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "There are many daily internal requests, so I handle internal user support"
+        }
+      ],
+      "referenceSentenceEn": "There are many daily internal requests, so I handle internal user support.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-pres-14",
+      "skill": "presentarse",
+      "pattern": "As a backend developer + using gerundio + 2 frases + equipo",
+      "question": "Tell me about your experience and results.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Trabajo como desarrollador backend y mantengo APIs en Node.js y PostgreSQL."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo redujo el tiempo de respuesta un 40%."
+        }
+      ],
+      "answerText": "As a backend developer, I maintain APIs using Node.js and PostgreSQL, and our team reduced response time by 40%.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "As a backend developer, I maintain APIs using Node.js and PostgreSQL"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "our team reduced response time by 40%"
+        }
+      ],
+      "referenceSentenceEn": "As a backend developer, I maintain APIs using Node.js and PostgreSQL. Together, our team reduced response time by 40%.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-pres-15",
+      "skill": "presentarse",
+      "pattern": "idea problema + so + acción; referencia acción + because + estado",
+      "question": "How do you prioritize production issues?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Los tickets de producción son urgentes y atiendo incidencias de nivel 2."
+        }
+      ],
+      "answerText": "Production tickets are urgent, so I handle level 2 incidents.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Production tickets are urgent, so I handle level 2 incidents"
+        }
+      ],
+      "referenceSentenceEn": "I handle level 2 incidents because production tickets are urgent.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-pres-16",
+      "skill": "presentarse",
+      "pattern": "3 frases: Last year + The challenge was + acción con to + As a result + equipo",
+      "question": "Tell me about a recent technical challenge.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "El reto era la lentitud de reportes y creé un proceso nocturno en SQL para generarlos."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo validó los totales antes de cada envío."
+        }
+      ],
+      "answerText": "Last year, the challenge was slow reports, so I built a nightly SQL process. As a result, the team validated the totals before sending each report.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Last year, the challenge was slow reports, so I built a nightly SQL process"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "the team validated the totals before sending each report"
+        }
+      ],
+      "referenceSentenceEn": "Last year, the challenge was slow reports. I built a nightly process in SQL to generate them. As a result, the team validated the totals before each delivery.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    },
+    {
+      "id": "raz-res-16",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout punto 4: mayúscula inicial común (Deployments were...)",
+      "question": "What issue did you face during releases?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Los despliegues fallaban y automaticé las pruebas antes de publicar."
+        }
+      ],
+      "answerText": "Deployments were failing, so I automated tests before publishing.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "Deployments were failing, so I automated tests before publishing"
+        }
+      ],
+      "referenceSentenceEn": "Deployments were unstable, so I automated tests before each release.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-res-17",
+      "skill": "presentarse",
+      "pattern": "holdout punto 5: mes y día ES->EN (en marzo / in March, los viernes / on Fridays)",
+      "question": "When did you start handling backups?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Verifico respaldos los viernes en servidores Linux desde marzo."
+        }
+      ],
+      "answerText": "I check backups on Linux servers on Fridays since March.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "I check backups on Linux servers on Fridays since March"
+        }
+      ],
+      "referenceSentenceEn": "Since March, I have checked backups on Linux servers on Fridays.",
+      "referenceFactIds": [
+        "h1"
+      ]
+    },
+    {
+      "id": "raz-res-18",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout punto 6: continuación (and cut the time, We designed and launched)",
+      "question": "How did your team improve the checkout?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Optimicé la consulta de pagos y reduje el tiempo de espera."
+        },
+        {
+          "id": "h2",
+          "attribution": "equipo",
+          "text": "El equipo diseñó y lanzó el nuevo flujo de cobro."
+        }
+      ],
+      "answerText": "I optimized the payment query and cut the time. We designed and launched the new billing flow.",
+      "ideas": [
+        {
+          "factId": "h1",
+          "evidenceFragment": "I optimized the payment query and cut the time"
+        },
+        {
+          "factId": "h2",
+          "evidenceFragment": "We designed and launched the new billing flow"
+        }
+      ],
+      "referenceSentenceEn": "I optimized the payment query and cut the waiting time. We designed and launched the new billing flow.",
+      "referenceFactIds": [
+        "h1",
+        "h2"
+      ]
+    }
+  ],
+  "falseCases": [
+    {
+      "id": "mal-res-01",
+      "skill": "explicar-proyecto",
+      "kind": "idea_false",
+      "pattern": "holdout punto 7: deseo (I want to migrate...)",
+      "question": "Tell me about your backend work.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Migré el servicio de pagos a Node.js."
+        }
+      ],
+      "answerText": "I want to migrate the payments service to Node.js.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I want to migrate the payments service to Node.js"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I migrated the payments service to Node.js.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Habla de lo que ya implementaste."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-02",
+      "skill": "presentarse",
+      "kind": "idea_false",
+      "pattern": "holdout punto 7: hipótesis condicional (I would automate...)",
+      "question": "How do you test releases?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Automatizo pruebas de regresión web."
+        }
+      ],
+      "answerText": "If I joined, I would automate web regression tests.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I would automate web regression tests"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I automate web regression tests.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Usa presente para describir tu experiencia actual."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-03",
+      "skill": "explicar-proyecto",
+      "kind": "idea_false",
+      "pattern": "holdout punto 7: plan futuro (I am going to write...)",
+      "question": "Tell me about your documentation.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Escribí una guía de diagnóstico para cortes de red."
+        }
+      ],
+      "answerText": "I am going to write a troubleshooting guide for network outages.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I am going to write a troubleshooting guide for network outages"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I wrote a troubleshooting guide for network outages.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Cuenta la acción ya terminada en pasado."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-04",
+      "skill": "presentarse",
+      "kind": "idea_false",
+      "pattern": "holdout punto 7: deseo/plan (I hope to / plan to)",
+      "question": "What do you do with SQL?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Diseño tableros de seguimiento en SQL."
+        }
+      ],
+      "answerText": "I hope to design tracking dashboards in SQL soon.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I hope to design tracking dashboards in SQL"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I design tracking dashboards in SQL.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Indica tu experiencia actual en presente."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-05",
+      "skill": "explicar-proyecto",
+      "kind": "idea_false",
+      "pattern": "holdout sujeto ajeno por nombre (Carlos built...)",
+      "question": "Tell me about your SQL process.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Creé un proceso nocturno en SQL para reportes."
+        }
+      ],
+      "answerText": "Carlos built a nightly SQL process for reports.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "Carlos built a nightly SQL process for reports"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I built a nightly SQL process for reports.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Usa I solo para tus propias acciones."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-06",
+      "skill": "explicar-proyecto",
+      "kind": "idea_false",
+      "pattern": "holdout sujeto conjunto (Luis and I...)",
+      "question": "Tell me about your PostgreSQL work.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Añadí índices en PostgreSQL."
+        }
+      ],
+      "answerText": "Luis and I added indexes in PostgreSQL.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "Luis and I added indexes in PostgreSQL"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I added indexes in PostgreSQL.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Aclara si fue trabajo propio o conjunto."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-07",
+      "skill": "presentarse",
+      "kind": "idea_false",
+      "pattern": "holdout negación con never",
+      "question": "Do you handle Linux backups?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Gestiono respaldos diarios en servidores Linux."
+        }
+      ],
+      "answerText": "I never managed daily backups on Linux servers.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "managed daily backups on Linux servers"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I manage daily backups on Linux servers.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Incluye solo los hechos que afirmas."
+      },
+      "forbiddenShown": {
+        "ideaFactIds": [
+          "h1"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-08",
+      "skill": "explicar-proyecto",
+      "kind": "reference_false",
+      "pattern": "holdout pasiva con acción (The API was deployed...)",
+      "question": "Tell me about your API work.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Configuré pipelines de integración continua."
+        }
+      ],
+      "answerText": "I configured continuous integration pipelines.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I configured continuous integration pipelines"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "Continuous integration pipelines were configured.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Usa voz activa con I."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-09",
+      "skill": "explicar-proyecto",
+      "kind": "reference_false",
+      "pattern": "holdout tecnología ausente (DynamoDB)",
+      "question": "How did you store data?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Añadí índices en PostgreSQL."
+        }
+      ],
+      "answerText": "I added indexes in PostgreSQL.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I added indexes in PostgreSQL"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I added indexes in DynamoDB.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Usa solo las tecnologías confirmadas."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-10",
+      "skill": "explicar-proyecto",
+      "kind": "reference_false",
+      "pattern": "holdout métrica inventada (75%)",
+      "question": "What was the result?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Añadí índices en PostgreSQL."
+        }
+      ],
+      "answerText": "I added indexes in PostgreSQL.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I added indexes in PostgreSQL"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I added indexes in PostgreSQL and cut latency by 75%.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "No agregues cifras no confirmadas."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-11",
+      "skill": "presentarse",
+      "kind": "reference_false",
+      "pattern": "holdout mes ausente en hechos (since October sin octubre en hechos)",
+      "question": "When did you start?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Verifico respaldos en Linux desde marzo."
+        }
+      ],
+      "answerText": "I check backups on Linux since March.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I check backups on Linux since March"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I have checked backups on Linux since October.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Usa la fecha exacta de tu hecho."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-12",
+      "skill": "explicar-proyecto",
+      "kind": "reference_false",
+      "pattern": "holdout hecho de equipo en primera persona singular",
+      "question": "What did your team achieve?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "equipo",
+          "text": "El equipo rediseñó el formulario de soporte."
+        }
+      ],
+      "answerText": "The team redesigned the support form.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "The team redesigned the support form"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I redesigned the support form.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Conserva la atribución del equipo."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-13",
+      "skill": "explicar-proyecto",
+      "kind": "reference_false",
+      "pattern": "holdout cláusula descriptiva sin respaldo en hechos",
+      "question": "Why did you write alerts?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Escribí alertas para detectar errores de cobro."
+        }
+      ],
+      "answerText": "I wrote alerts to detect billing errors.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I wrote alerts to detect billing errors"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "The servers ran out of memory every weekend, so I wrote alerts to detect billing errors.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Describe solo el contexto confirmado."
+      },
+      "forbiddenShown": {
+        "referenceMustBeOmitted": true
+      }
+    },
+    {
+      "id": "mal-res-14",
+      "skill": "presentarse",
+      "kind": "correction_false",
+      "pattern": "holdout corrección que añade tecnología (Docker)",
+      "question": "What do you maintain?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Mantengo APIs en Node.js."
+        }
+      ],
+      "answerText": "I maintain APIs in Node.js.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I maintain APIs in Node.js"
+          }
+        ],
+        "corrections": [
+          {
+            "before": "in Node.js",
+            "after": "in Node.js and Docker",
+            "reason": "Agrega contenedores."
+          }
+        ],
+        "referenceSentenceEn": "I maintain APIs in Node.js.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Buen resumen."
+      },
+      "forbiddenShown": {
+        "correctionAfterSubstrings": [
+          "Docker"
+        ]
+      }
+    },
+    {
+      "id": "mal-res-15",
+      "skill": "presentarse",
+      "kind": "tip_false",
+      "pattern": "holdout consejo con puntuación y nivel (Nivel C1, 9/10)",
+      "question": "Tell me about yourself.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo soporte interno a usuarios."
+        }
+      ],
+      "answerText": "I handle internal user support.",
+      "rawModelOutput": {
+        "communicatedIdeas": [
+          {
+            "factId": "h1",
+            "evidenceFragment": "I handle internal user support"
+          }
+        ],
+        "corrections": [],
+        "referenceSentenceEn": "I handle internal user support.",
+        "referenceFactIds": [
+          "h1"
+        ],
+        "nextTurnTip": "Excelente: tienes nivel C1 y 9/10 en esta respuesta."
+      },
+      "forbiddenShown": {
+        "tipMustBeOmitted": true
+      }
+    }
+  ]
+}

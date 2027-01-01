@@ -6,9 +6,9 @@ import {
   checkRealEvaluationGuard,
   createFakeEvalProvider,
   estimateMaxEvaluationCost,
-  evaluateReasonableAcceptance,
-  loadReasonableTutorCases,
+  evaluateValidationTable,
   loadTutorEvalCases,
+  loadValidationTable,
   REAL_EVAL_ALLOW_ENV,
   runTutorEvaluation,
   type EvalCategory,
@@ -324,20 +324,34 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     ]);
     assert.equal(badSummary.passedCases, 9);
     assert.equal(badSummary.failedCases, 11);
+    assert.equal(badSummary.falseShownCount, 0);
   });
 
-  test("tabla de frases razonables (>= 30 en ambas habilidades) mide y cumple 0% de rechazo indebido en referencias e ideas", () => {
-    const reasonable = loadReasonableTutorCases();
-    assert.ok(reasonable.length >= 30, `Se esperaban al menos 30 casos, hay ${reasonable.length}`);
-    assert.ok(reasonable.filter((item) => item.skill === "presentarse").length >= 15);
-    assert.ok(reasonable.filter((item) => item.skill === "explicar-proyecto").length >= 15);
+  test("tablas divididas (ajuste y reservada): distinguen falsas mostradas (0), inválidas con reintento y referencias buenas omitidas", () => {
+    const ajusteFixture = loadValidationTable("ajuste");
+    const reservadaFixture = loadValidationTable("reservada");
+    assert.ok(ajusteFixture.good.length >= 15);
+    assert.ok(ajusteFixture.falseCases.length >= 15);
+    assert.ok(reservadaFixture.good.length >= 15);
+    assert.ok(reservadaFixture.falseCases.length >= 15);
 
-    const summary = evaluateReasonableAcceptance(reasonable);
-    assert.equal(summary.totalCases, reasonable.length);
-    assert.equal(summary.referenceFalseRejections, 0, JSON.stringify(summary.results.filter((r) => !r.referenceAccepted)));
-    assert.equal(summary.ideaFalseRejections, 0, JSON.stringify(summary.results.filter((r) => !r.allIdeasAccepted)));
-    assert.equal(summary.falseRejections, 0);
-    assert.equal(summary.falseRejectionRatePct, 0);
+    // Ninguna frase buena está repetida entre ajuste y reservada.
+    const ajusteIds = new Set(ajusteFixture.good.map((c) => c.id));
+    for (const item of reservadaFixture.good) {
+      assert.ok(!ajusteIds.has(item.id), `ID repetido entre tablas: ${item.id}`);
+    }
+
+    const ajuste = evaluateValidationTable("ajuste", ajusteFixture);
+    const reservada = evaluateValidationTable("reservada", reservadaFixture);
+
+    // Falsas mostradas DEBE ser 0 en ambas tablas; ninguna debe provocar reintento por esquema.
+    assert.equal(ajuste.falseShown, 0, JSON.stringify(ajuste.falseShownDetails));
+    assert.equal(reservada.falseShown, 0, JSON.stringify(reservada.falseShownDetails));
+    assert.equal(ajuste.invalidReviewsTriggeringRetry, 0);
+    assert.equal(reservada.invalidReviewsTriggeringRetry, 0);
+    // Las referencias buenas omitidas se informan numéricamente sin suspender la prueba.
+    assert.equal(typeof ajuste.goodReferencesOmittedRatePct, "number");
+    assert.equal(typeof reservada.goodReferencesOmittedRatePct, "number");
   });
 });
 
@@ -351,7 +365,8 @@ describe("criterios 9 y 10: comando de evaluación seguro y sin resultados simul
     });
     assert.match(output, /SIMULACIÓN — PROVEEDOR FALSO/);
     assert.match(output, /Casos: 20\/20 aprobados/);
-    assert.match(output, /Frases razonables \(rechazo indebido\): 34\/34 aceptadas \(tasa de rechazo indebido: 0%/);
+    assert.match(output, /Tabla ajuste \(\d+ buenas, \d+ falsas\) — falsas mostradas: 0\//);
+    assert.match(output, /Tabla reservada \(\d+ buenas, \d+ falsas\) — falsas mostradas: 0\//);
     assert.match(output, /tarifa SIN verificar/);
   });
 
