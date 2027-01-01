@@ -47,27 +47,11 @@ const DOTTED_VERSION_SHAPE_RE = /^\d{1,4}(?:\.\d{1,4}){2,3}$/;
 const VERSION_PREFIX_CONTEXT_RE =
   /(?:\b(?:v|ver|version|versi[oó]n|release|build|tag|patch|hotfix|sdk|runtime|engine|kernel|os)|(?:upgrad(?:e|ed|ing)|updat(?:e|ed|ing)|migrat(?:e|ed|ing)|downgrad(?:e|ed|ing)|bump(?:ed|ing)?)[ \t]+(?:from|to)|from[ \t]+\d{1,4}(?:\.\d{1,4}){1,3}[ \t]+to)[ \t:=#-]*$/i;
 const PHONE_PREFIX_CONTEXT_RE =
-  /\b(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|call|ll[aá]mame|reach\s+me(?:\s+at)?|number|n[uú]mero)[ \t:=#-]*$/i;
+  /\b(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|call(?:\s+me)?(?:\s+at)?|dial|ll[aá]mame|reach\s+me(?:\s+at)?|number|n[uú]mero)[ \t:=#-]*$/i;
 const DOT_THOUSANDS_RE = /^[1-9]\d{0,2}(?:\.\d{3}){2,4}$/;
-const SPACE_THOUSANDS_RE = /^[1-9]\d{0,2}(?:[ \t]\d{3}){2,4}$/;
-const CURRENCY_PREFIX_RE = /(?:\$|€|£|\b(?:USD|EUR|MXN|GBP))[ \t]*$/i;
-const PLURAL_UNIT_FOLLOW_RE = /^[ \t]+([\p{L}]{3,}s)\b/u;
-const NON_QUANTITY_TRAILING_VERBS = new Set([
-  "works", "is", "was", "has", "does", "goes", "comes", "stays", "remains", "belongs", "equals",
-  "means", "seems", "appears", "runs", "takes", "gives", "makes", "needs", "uses", "shows",
-  "starts", "ends", "contains", "includes", "helps", "lets", "gets", "keeps", "calls", "rings",
-  "connects", "reaches", "answers",
-]);
-const METRIC_SUFFIX_RE =
-  /^[ \t]*(?:rows|records|users|requests|events|orders|messages|queries|items|bytes|dollars|euros|usd|eur|usuarios|registros|consultas|pedidos|eventos|visitas|transacciones|peticiones)\b/i;
-
-function isPluralQuantityNoun(afterContext: string): boolean {
-  if (METRIC_SUFFIX_RE.test(afterContext)) return true;
-  const match = PLURAL_UNIT_FOLLOW_RE.exec(afterContext);
-  if (!match) return false;
-  const word = match[1]!.toLowerCase();
-  return !NON_QUANTITY_TRAILING_VERBS.has(word);
-}
+// Miles con espacios: solo se conserva si el primer grupo tiene 1 o 2 dígitos (`12 345 678`, `1 200 000 000`).
+// Un grupo inicial de 3 dígitos (`612 345 678`) se oculta por privacidad sin mirar la palabra siguiente.
+const SPACE_THOUSANDS_RE = /^[1-9]\d?(?:[ \t]\d{3}){2,4}$/;
 
 function isIpv4Address(raw: string): boolean {
   if (!IPV4_RE.test(raw)) return false;
@@ -105,20 +89,8 @@ function isStandalonePhoneCandidate(raw: string, fullText: string, startIndex: n
   }
 
   if (!hasPhoneContext) {
-    if (DOT_THOUSANDS_RE.test(raw)) return false;
-    if (SPACE_THOUSANDS_RE.test(raw)) {
-      const afterContext = fullText.slice(startIndex + raw.length, startIndex + raw.length + 28);
-      const groups = raw.split(/[ \t]+/);
-      const endsWithZeroTriple = groups[groups.length - 1] === "000";
-      const billionLike = groups.length >= 4 && groups[0]!.length <= 2;
-      if (
-        endsWithZeroTriple ||
-        billionLike ||
-        CURRENCY_PREFIX_RE.test(beforeContext) ||
-        isPluralQuantityNoun(afterContext)
-      ) {
-        return false;
-      }
+    if (DOT_THOUSANDS_RE.test(raw) || SPACE_THOUSANDS_RE.test(raw)) {
+      return false;
     }
   }
 

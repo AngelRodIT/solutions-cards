@@ -1181,6 +1181,245 @@ describe("ronda 2 puntos 4, 7, 8 y 9: teléfonos, fidelidad de correcciones, cif
       assert.deepEqual(out.review.communicatedIdeas, [], `Debió descartar cláusula anidada: ${answer}`);
     }
   });
+
+  test("regla A (teléfonos): oculta 8-15 dígitos sin mirar la palabra siguiente y solo conserva miles de 1-2 dígitos iniciales", async () => {
+    const { redactContactInfo } = await import("../src/lib/tutor/sanitize.ts");
+    for (const phoneSample of [
+      "Dial 612 345 678 weekdays.",
+      "Available 612\u00A0345\u00A0678 Mondays.",
+      "Reach 612\u202F345\u2009678 Tuesdays.",
+      "612 345 678 tickets",
+      "Call 12 345 678 now.",
+      "Call me at 12 345 678.",
+      "Dial 12 345 678.",
+      "Dial 612.345.678.",
+    ]) {
+      const sanitized = redactContactInfo(phoneSample);
+      assert.ok(sanitized.includes("[teléfono omitido]"), `Debió ocultar teléfono: ${phoneSample} -> ${sanitized}`);
+      assert.ok(!/612|345|678/.test(sanitized), `Quedaron dígitos expuestos: ${sanitized}`);
+    }
+    for (const safeSample of [
+      "We processed 12 345 678 support tickets last year.",
+      "We served 1 200 000 users and 1 200 000 000 events.",
+      "Totals reached 1,200,000 and 1.200.000 and 12.500.000 rows.",
+      "From 2021-2023 on 2024-05-12 at 192.168.100.10 upgrading to 2024.123.456.",
+    ]) {
+      assert.equal(redactContactInfo(safeSample), safeSample, `Debió conservar: ${safeSample}`);
+    }
+  });
+
+  test("regla B (correcciones): gramatica solo con mismo orden, minus es parte de cifra, did not no se desplaza, reordenar pasa a sugerencia y herramienta distinta se descarta", () => {
+    const discardInput: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about your work.",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Desplegué la API usando redis y mantuve 2 servicios y 5 tableros." },
+      ],
+      answerText:
+        "Latency changed by minus 20 ms. I did not deploy the API and I deployed the application. I route cache using redis. I maintained 2 services and 5 dashboards.",
+    };
+    const discardOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "minus 20 ms", after: "20 ms", reason: "Elimina minus de la cifra." },
+          {
+            before: "I did not deploy the API and I deployed the application",
+            after: "I deployed the API and I did not deploy the application",
+            reason: "Desplaza did not de la API a la aplicación.",
+          },
+          { before: "using redis", after: "using kubernetes", reason: "Cambia herramienta tras using." },
+          {
+            before: "2 services and 5 dashboards",
+            after: "5 services and 2 dashboards",
+            reason: "Intercambia números entre sustantivos.",
+          },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      discardInput,
+    );
+    assert.equal(discardOut.ok, true);
+    assert.deepEqual(
+      discardOut.review.corrections,
+      [],
+      `Debió descartar todas: ${JSON.stringify(discardOut.review.corrections)}`,
+    );
+    assert.equal(discardOut.review.correctedAnswer, null);
+
+    // También tras `with` e `in`, sustituir una herramienta por otra se descarta, igual que desplazar `did not` con sujeto distinto o borrar `%`.
+    const toolSlotsOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "with redis", after: "with postgres", reason: "Cambia herramienta tras with." },
+          { before: "in python", after: "in rust", reason: "Cambia herramienta tras in." },
+          {
+            before: "The API did not fail and the app failed",
+            after: "The API failed and the app did not fail",
+            reason: "Desplaza did not de la API a la app.",
+          },
+          { before: "by 20%", after: "by 20", reason: "Elimina porcentaje." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "What tools did you use?",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Usé redis y python." }],
+        answerText:
+          "I built the cache with redis in python. The API did not fail and the app failed. Latency dropped by 20%.",
+      },
+    );
+    assert.equal(toolSlotsOut.ok, true);
+    assert.deepEqual(toolSlotsOut.review.corrections, []);
+
+    // Conservar `minus` como `-20` sí es gramática válida.
+    const minusKeepOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "minus 20 ms", after: "-20 ms", reason: "Usa el signo numérico equivalente." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "How much did latency change?",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Reduje la latencia -20 ms." }],
+        answerText: "Latency changed by minus 20 ms.",
+      },
+    );
+    assert.equal(minusKeepOut.ok, true);
+    assert.equal(minusKeepOut.review.corrections.length, 1);
+    assert.equal(minusKeepOut.review.corrections[0]?.tipo, "gramatica");
+    assert.equal(minusKeepOut.review.correctedAnswer, "Latency changed by -20 ms.");
+
+    // Reordenar palabras pasa a sugerencia (`vocabulario`), NO se aplica a correctedAnswer.
+    const reorderOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "the query slow", after: "the slow query", reason: "En inglés el adjetivo va antes del sustantivo." },
+          { before: "a dashboard in SQL", after: "an SQL dashboard", reason: "Orden más natural en inglés." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "What did you build?",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Optimicé la consulta lenta y creé un tablero en SQL." }],
+        answerText: "I fixed the query slow and built a dashboard in SQL.",
+      },
+    );
+    assert.equal(reorderOut.ok, true);
+    assert.equal(reorderOut.review.corrections.length, 2);
+    assert.equal(reorderOut.review.corrections[0]?.tipo, "vocabulario");
+    assert.equal(reorderOut.review.corrections[1]?.tipo, "vocabulario");
+    assert.equal(reorderOut.review.correctedAnswer, null);
+    assert.equal(reorderOut.review.hasVocabularySuggestions, true);
+  });
+
+  test("regla C (cifras en evidencia): propaga unidad en rangos y exige coincidencia de toda la cláusula", () => {
+    const factRange = [{ id: "h1", attribution: "yo" as const, text: "Reduje la latencia de 200 ms a 120 ms." }];
+
+    // Debe acreditar: `from 200 to 120 ms` coincide con `de 200 ms a 120 ms` (tanto cita larga como `reduced latency`).
+    for (const frag of ["I reduced latency from 200 to 120 ms", "reduced latency"]) {
+      const okRange = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "How did you improve latency?",
+          confirmedFacts: factRange,
+          answerText: "I reduced latency from 200 to 120 ms.",
+        },
+      );
+      assert.equal(okRange.ok, true);
+      assert.equal(okRange.review.communicatedIdeas.length, 1, `Debió acreditar rango con unidad compartida (${frag})`);
+    }
+
+    // NO debe acreditar: `by 120 ms from 200 ms` cambia papel de 120 ms (delta vs to), incluso con cita `reduced latency`.
+    for (const frag of ["reduced latency", "I reduced latency by 120 ms from 200 ms"]) {
+      const badRange = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "How did you improve latency?",
+          confirmedFacts: factRange,
+          answerText: "I reduced latency by 120 ms from 200 ms.",
+        },
+      );
+      assert.equal(badRange.ok, true);
+      assert.deepEqual(
+        badRange.review.communicatedIdeas,
+        [],
+        `No debió acreditar papel distinto (${frag})`,
+      );
+    }
+  });
+
+  test("regla D (sujeto positivo): exige sujeto positivo I o we/team y descarta I think it configured alerts", () => {
+    const soloFacts = [{ id: "h1", attribution: "yo" as const, text: "Configuré alertas en producción." }];
+    for (const [answer, frag] of [
+      ["I think it configured alerts.", "I think it configured alerts"],
+      ["I think it configured alerts.", "it configured alerts"],
+      ["I am sure it configured alerts.", "I am sure it configured alerts"],
+      ["I believe the script configured alerts.", "I believe the script configured alerts"],
+      ["I wrote tests and the script configured alerts.", "the script configured alerts"],
+      ["It configured alerts in production.", "It configured alerts in production"],
+      ["Something configured alerts in production.", "Something configured alerts in production"],
+      ["The pipeline configured alerts in production.", "The pipeline configured alerts in production"],
+      ["The alerts were slow.", "The alerts were slow"],
+    ] as const) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "Who configured alerts?",
+          confirmedFacts: soloFacts,
+          answerText: answer,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `No debió acreditar sin sujeto positivo I: ${answer}`);
+    }
+
+    // Hecho de equipo exige positivamente we / my team / our team / the team (no solo "our" como objeto).
+    const teamFacts = [{ id: "h1", attribution: "equipo" as const, text: "El equipo redujo el tiempo de respuesta un 40%." }];
+    for (const badTeam of [
+      "Ana reduced our response time by 40%.",
+      "It reduced our response time by 40%.",
+      "I think it reduced response time by 40%.",
+    ]) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: badTeam.replace(/\.$/, "") }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "What was the result?",
+          confirmedFacts: teamFacts,
+          answerText: badTeam,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `No debió acreditar equipo sin sujeto colectivo: ${badTeam}`);
+    }
+  });
 });
 
 describe("criterio 6, adaptador Bedrock, alias opacos y saneamiento de contactos", () => {
