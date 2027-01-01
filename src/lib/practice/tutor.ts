@@ -47,9 +47,17 @@ export interface TextTutor {
 }
 
 interface EvidenceRule {
-  readonly requiredPatterns: readonly RegExp[];
-  readonly forbiddenPatterns?: readonly RegExp[];
-  readonly requireSameSentence: boolean;
+  /** Quién puede ser el sujeto según la atribución del hecho. */
+  readonly agent: "self" | "team";
+  /** Sujeto y verbo, juntos, al principio de su cláusula. */
+  readonly predicate: RegExp;
+  /** Lo que tiene que aparecer en esa misma cláusula. */
+  readonly object: readonly RegExp[];
+  /** Lo que puede estar en cualquier parte de la frase. */
+  readonly context: readonly RegExp[];
+  /** Cláusula de contexto admitida aunque tenga otro sujeto gramatical. */
+  readonly contextClause?: RegExp;
+  readonly forbiddenPatterns: readonly RegExp[];
 }
 
 interface CuratedFactSegment {
@@ -72,7 +80,7 @@ function negated(verbs: string): RegExp {
 // El sujeto va pegado al verbo: ante otro sujeto o duda, la idea no cuenta.
 function selfDid(verbs: string): RegExp {
   return new RegExp(
-    `\\bI(?:['’]ve)?(?:\\s+(?:have|had|also|then|was|successfully|personally|finally))*(?:\\s+\\w+ed\\s+and)?\\s+(?:${verbs})\\b`,
+    `\\bI(?:['’]ve)?(?:\\s+(?:have|had|also|then|was|successfully|personally|finally))*\\s+(?:${verbs})\\b`,
     "i",
   );
 }
@@ -87,10 +95,10 @@ function teamDid(verbs: string): RegExp {
 /** Con un hecho propio, nombrar a otra persona deja la autoría en duda. */
 const SOMEONE_ELSE: readonly RegExp[] = [
   /\b(?:colleagues?|co-?workers?|teammates?|team|we|he|she|they|manager|boss|friends?|someone|somebody)\b/i,
-  /\b(?!I\b)[A-Z][a-z]+\s+and\s+I\b/,
 ];
 
 const REDUCED = "reduced|reducing|cut|lowered|improved|decreased";
+const RESPONSE_TIME = /\b(response\s+times?|latency)\b/i;
 
 const SAMPLE_FACT_ID_SET = new Set<string>(Object.values(FACT_IDS));
 
@@ -119,12 +127,12 @@ function buildCuratedFactSegment(
       sentenceEn: "I’ve worked as a backend developer since 2021.",
       keywordsEn: ["backend developer", "since 2021"],
       evidenceRule: {
-        requiredPatterns: [
+        agent: "self",
+        predicate:
           /\bI(?:['’]m|\s+am|\s+was|\s+work(?:ed)?\s+as|(?:['’]ve|\s+have)\s+(?:been(?:\s+working\s+as)?|worked\s+as))\s+(?:an?\s+)?(?:(?:senior|junior)\s+)?back-?end\s+(?:developer|engineer|dev)\b/i,
-          /\b2021\b/,
-        ],
+        object: [],
+        context: [/\b2021\b/],
         forbiddenPatterns: [negated("work\\w*|been"), ...SOMEONE_ELSE],
-        requireSameSentence: true,
       },
     };
   }
@@ -136,16 +144,14 @@ function buildCuratedFactSegment(
         "I migrated the payments service from a monolith to a Node.js API.",
       keywordsEn: ["migrated", "payments", "Node.js API"],
       evidenceRule: {
-        requiredPatterns: [
-          selfDid("migrat(?:ed|e|ing)|moved|transitioned|rebuilt"),
-          /\bpayments?\b/i,
-          /\b(node(?:\.js)?|api|monolith)\b/i,
-        ],
+        agent: "self",
+        predicate: selfDid("migrat(?:ed|e|ing)|moved|transitioned|rebuilt"),
+        object: [/\bpayments?\b/i],
+        context: [/\b(node(?:\.js)?|api|monolith)\b/i],
         forbiddenPatterns: [
           negated("migrat\\w*|mov\\w+|transition\\w*|rebuil\\w+"),
           ...SOMEONE_ELSE,
         ],
-        requireSameSentence: true,
       },
     };
   }
@@ -156,18 +162,20 @@ function buildCuratedFactSegment(
       sentenceEn: "Queries were slow, so I added indexes in PostgreSQL.",
       keywordsEn: ["slow queries", "added indexes", "PostgreSQL"],
       evidenceRule: {
-        requiredPatterns: [
+        agent: "self",
+        predicate: selfDid("added|created|built|implemented|introduced"),
+        object: [/\bindex(?:es)?\b/i],
+        context: [
           /\b(?:slow\s+quer(?:y|ies)|quer(?:y|ies)\s+(?:were|was|became)\s+slow)\b/i,
-          selfDid("added|created|built|implemented|introduced"),
-          /\bindex(?:es)?\b/i,
           /\bpostgres(?:ql)?\b/i,
         ],
+        contextClause:
+          /^(?:there\s+were\s+slow\s+queries|(?:(?:the|our|my)\s+)?(?:(?:database|sql|postgres(?:ql)?)\s+)?(?:slow\s+)?quer(?:y|ies)\s+(?:were|was|became)\s+(?:(?:too|very)\s+)?slow)(?:\s+in\s+postgres(?:ql)?)?[.!?]*$/i,
         forbiddenPatterns: [
           negated("add\\w*|creat\\w*|buil\\w+|implement\\w*|introduc\\w*"),
           /\b(?:no|without)\s+(?:\w+\s+)?index/i,
           ...SOMEONE_ELSE,
         ],
-        requireSameSentence: true,
       },
     };
   }
@@ -179,12 +187,11 @@ function buildCuratedFactSegment(
         sentenceEn: "I reduced response time.",
         keywordsEn: ["I reduced", "response time"],
         evidenceRule: {
-          requiredPatterns: [
-            selfDid(REDUCED),
-            /\b(response\s+times?|latency)\b/i,
-          ],
+          agent: "self",
+          predicate: selfDid(REDUCED),
+          object: [RESPONSE_TIME],
+          context: [],
           forbiddenPatterns: [negated(REDUCE_VERBS), ...SOMEONE_ELSE],
-          requireSameSentence: true,
         },
       };
     }
@@ -194,15 +201,14 @@ function buildCuratedFactSegment(
         sentenceEn: "The team reduced response time.",
         keywordsEn: ["the team", "response time"],
         evidenceRule: {
-          requiredPatterns: [
-            teamDid(REDUCED),
-            /\b(response\s+times?|latency)\b/i,
-          ],
+          agent: "team",
+          predicate: teamDid(REDUCED),
+          object: [RESPONSE_TIME],
+          context: [],
           forbiddenPatterns: [
             negated(REDUCE_VERBS),
             /\b(?:another|other|their|his|her)\s+team\b/i,
           ],
-          requireSameSentence: true,
         },
       };
     }
@@ -359,14 +365,68 @@ function buildQuestionMetadata(
   }
 }
 
-function matchesRule(text: string, rule: EvidenceRule): boolean {
-  if (
-    rule.forbiddenPatterns !== undefined &&
-    rule.forbiddenPatterns.some((pattern) => pattern.test(text))
-  ) {
+// Dónde puede empezar otra cláusula. «since» no corta: suele llevar una fecha.
+const CLAUSE_BREAK_RE =
+  /[,;:()[\]"“”«»—–]|\s[-&+/|=]\s|\b(?:and|but|while|whilst|whereas|although|though|because|so|when|if|unless|until|which|who|that|where|or|yet|however|plus)\b/i;
+// Otro verbo conjugado significa que hay otra acción, quizá de otra persona.
+const VERB_RE =
+  /\b(?:(?!(?:speed|need|feed|seed|shed|bed|red)\b)\w+ed|was|were|is|are|am|did|does|has|have|had|made|got|took|built|rebuilt|cut|led|ran|wrote|saw|said|told|thought|went|came|gave|found|kept|left|will|would|can|could|should|might|may|must|reduces|lowers|improves|decreases|migrates|adds|creates|fixes)\b/i;
+const LEAD_IN =
+  "(?:in|on|at|for|with|without|from|to|by|of|since|until|during|using|as|after|before|over|into|per|around|about|within|across|last|this|next|first|finally|later|then|also|yesterday|recently|personally|actually)";
+const LEAD_IN_RE = new RegExp(`^${LEAD_IN}\\b`, "i");
+const SUBJECT_START = {
+  self: /^I\b/,
+  team: /^(?:we|(?:my|our|the)\s+team)\b/i,
+} as const;
+
+// Preguntas, deseos e hipótesis no afirman nada.
+const NOT_A_CLAIM: readonly RegExp[] = [
+  /\?\s*$/,
+  /\b(?:if|unless|whether|wish|hope|want|would|could|might|should|will)\b/i,
+];
+// El objeto tiene que seguir al verbo: entre medias solo caben estas palabras.
+const OBJECT_LEAD_IN =
+  "^\\s*(?:(?:the|a|an|our|my|its|some|several|new|few|two|three|four|five|all|missing|composite|average|overall|main|entire|whole|legacy|old|api|server|service|database|sql|postgres(?:ql)?|query|page|load|p9\\d)\\s+){0,4}";
+
+/** Sin verbo, sin gerundio y sin nombres propios no hay a quién atribuirlo. */
+function isPlainPhrase(text: string): boolean {
+  return (
+    text.length === 0 ||
+    (LEAD_IN_RE.test(text) &&
+      !VERB_RE.test(text) &&
+      !/\b(?!using\b)\w{3,}ing\b/i.test(text) &&
+      !/\s[A-Z][a-z]+\b(?!\.)/.test(text))
+  );
+}
+
+function isSubjectClause(clause: string, rule: EvidenceRule): boolean {
+  const match = rule.predicate.exec(clause);
+  if (match === null) {
     return false;
   }
-  return rule.requiredPatterns.every((pattern) => pattern.test(text));
+  const before = clause.slice(0, match.index).trim();
+  const after = clause.slice(match.index + match[0].length);
+  return (
+    isPlainPhrase(before) &&
+    !VERB_RE.test(after) &&
+    rule.object.every((pattern) =>
+      new RegExp(`${OBJECT_LEAD_IN}(?:${pattern.source})`, "i").test(after),
+    )
+  );
+}
+
+/** Otra cláusula solo vale si no puede estar hablando de otra persona. */
+function isHarmlessClause(clause: string, rule: EvidenceRule): boolean {
+  if (rule.contextClause?.test(clause) === true || isPlainPhrase(clause)) {
+    return true;
+  }
+  const subject = SUBJECT_START[rule.agent].exec(clause);
+  if (subject === null) {
+    return false;
+  }
+  const rest = clause.slice(subject[0].length);
+  const verbs = rest.match(new RegExp(VERB_RE.source, "gi")) ?? [];
+  return verbs.length <= 1 && !/\s[A-Z][a-z]+\b(?!\.)/.test(rest);
 }
 
 function findEvidenceFragment(
@@ -374,26 +434,31 @@ function findEvidenceFragment(
   rule: EvidenceRule,
 ): string | undefined {
   const sentences = text
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?])\s+|\n+/)
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
 
-  for (const sentence of sentences) {
-    if (matchesRule(sentence, rule)) {
-      return sentence;
+  return sentences.find((sentence) => {
+    if (
+      NOT_A_CLAIM.some((pattern) => pattern.test(sentence)) ||
+      rule.forbiddenPatterns.some((pattern) => pattern.test(sentence)) ||
+      !rule.context.every((pattern) => pattern.test(sentence))
+    ) {
+      return false;
     }
-  }
-
-  if (!rule.requireSameSentence && matchesRule(text, rule)) {
-    const matchedSentences = sentences.filter((sentence) =>
-      rule.requiredPatterns.some((pattern) => pattern.test(sentence)),
+    const clauses = sentence
+      // «I designed and migrated»: dos verbos del mismo sujeto
+      .replace(/\b(I|we)\s+\w+ed\s+and\s+(?=\w+ed\b)/gi, "$1 ")
+      .split(CLAUSE_BREAK_RE)
+      .map((clause) => clause.trim().replace(/[.!?]+$/, ""));
+    const main = clauses.findIndex((clause) => isSubjectClause(clause, rule));
+    return (
+      main >= 0 &&
+      clauses.every(
+        (clause, index) => index === main || isHarmlessClause(clause, rule),
+      )
     );
-    return matchedSentences.length > 0
-      ? matchedSentences.join(" ")
-      : text.trim();
-  }
-
-  return undefined;
+  });
 }
 
 function matchCaseFirstChar(source: string, replacement: string): string {

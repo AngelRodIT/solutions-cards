@@ -89,6 +89,7 @@ function adopt(outcome: AtomicTransitionOutcome, cleared = false): void {
     raw: outcome.raw,
     recoveryNotice: outcome.recoveryNotice,
     unsaved: outcome.unsaved,
+    typedKeys: outcome.typedKeys,
   };
   storageUnavailable = outcome.storageUnavailable;
   if (outcome.result.valid) {
@@ -108,12 +109,14 @@ function syncWithStorage(): void {
     return;
   }
   const savedElsewhere = next.raw !== current.raw;
+  if (!savedElsewhere && current.unsaved) {
+    return;
+  }
+  memory = next;
   if (
     savedElsewhere ||
-    (!current.unsaved &&
-      JSON.stringify(next.state) !== JSON.stringify(current.state))
+    JSON.stringify(next.state) !== JSON.stringify(current.state)
   ) {
-    memory = next;
     if (savedElsewhere) {
       deletedNotice = false;
     }
@@ -175,7 +178,11 @@ function enqueue(
     const outcome = await write();
     adopt(outcome, cleared);
     // Después de que quien llamó navegue: si no, la pantalla anterior redirige antes.
-    setTimeout(emitChange, 0);
+    setTimeout(() => {
+      // Otra pestaña pudo teclear mientras se guardaba.
+      syncWithStorage();
+      emitChange();
+    }, 0);
     return outcome.result;
   });
   writeQueue = run.catch(() => undefined);

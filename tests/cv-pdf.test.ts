@@ -50,6 +50,10 @@ function loadFixtureBytes(name: string): Uint8Array {
 function createMemoryStorage(): StorageLike {
   const store = new Map<string, string>();
   return {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => [...store.keys()][index] ?? null,
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => {
       store.set(key, value);

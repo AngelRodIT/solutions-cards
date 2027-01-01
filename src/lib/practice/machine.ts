@@ -4,6 +4,7 @@ import {
   proposeFactsFromGuidedAnswersWithMeta,
 } from "../cv/facts.ts";
 import {
+  MAX_CV_PAGES,
   MAX_CV_TEXT_LENGTH,
   MAX_GUIDED_ANSWER_LENGTH,
 } from "../cv/limits.ts";
@@ -39,12 +40,37 @@ import type {
   PracticeFact,
   PracticeStep,
   PreparedQuestion,
+  ScopeGroup,
   TransitionResult,
 } from "./types.ts";
 
 export interface TransitionDeps {
   readonly tutor?: TextTutor;
   readonly clock?: Clock;
+}
+
+/** Identificador que no se repite entre preparaciones ni entre pestañas. */
+export function freshId(): string {
+  return Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+}
+
+export function freshScopes(
+  state: GuestPracticeState,
+  replaced: readonly ScopeGroup[],
+): NonNullable<GuestPracticeState["scopes"]> {
+  return {
+    ...state.scopes,
+    ...Object.fromEntries(replaced.map((group) => [group, freshId()])),
+  };
+}
+
+function isImportablePage(page: number | undefined): page is number {
+  return (
+    page !== undefined &&
+    Number.isInteger(page) &&
+    page >= 1 &&
+    page <= MAX_CV_PAGES
+  );
 }
 
 export function getConfirmedFacts(
@@ -630,6 +656,7 @@ export function transitionGuestState(
       const freshSample = createInitialGuestState();
       return valid({
         ...freshSample,
+        scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
         step:
           action.preferredSkill !== undefined
             ? { kind: "hechos", preferredSkill: action.preferredSkill }
@@ -656,11 +683,13 @@ export function transitionGuestState(
     }
 
     case "LOAD_CV_PREPARATION": {
-      const cleanedPages: CvPageText[] = action.pages.map((page, index) => ({
-        pageNumber:
-          Number.isInteger(page.pageNumber) && page.pageNumber >= 1
-            ? page.pageNumber
-            : index + 1,
+      const imported = action.pages.slice(0, MAX_CV_PAGES);
+      const numbers = imported.map((page) => page.pageNumber);
+      const numbered =
+        numbers.every(isImportablePage) &&
+        new Set(numbers).size === numbers.length;
+      const cleanedPages: CvPageText[] = imported.map((page, index) => ({
+        pageNumber: numbered ? page.pageNumber : index + 1,
         text: page.text.slice(0, MAX_CV_TEXT_LENGTH),
       }));
 
@@ -699,6 +728,12 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        scopes: freshScopes(
+          state,
+          preserved.vacancyText === state.vacancyText
+            ? ["guided", "cv"]
+            : ["vacancy", "guided", "cv"],
+        ),
         caseId: "custom",
         sourceKind: "uploaded-pdf",
         targetRole: preserved.targetRole,
@@ -845,6 +880,12 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        scopes: freshScopes(
+          state,
+          preserved.vacancyText === state.vacancyText
+            ? ["cv"]
+            : ["vacancy", "cv"],
+        ),
         caseId: "custom",
         sourceKind: "sin-cv",
         targetRole: preserved.targetRole,
@@ -1128,7 +1169,9 @@ export function transitionGuestState(
         text: trimmed,
         defaultText: trimmed,
         sourceRef: action.sourceRef ?? "Añadido manualmente",
-        sourcePage: action.sourcePage,
+        sourcePage: isImportablePage(action.sourcePage)
+          ? action.sourcePage
+          : undefined,
         sourceExcerpt: trimmed,
         origin,
         status: shouldConfirm ? "confirmado" : "pendiente",
@@ -1315,7 +1358,7 @@ export function transitionGuestState(
         step: {
           kind: "intento",
           skill: action.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: initialSupport,
           maxSupportSeen: initialSupport,
@@ -1475,7 +1518,7 @@ export function transitionGuestState(
         step: {
           kind: "reintento",
           skill: state.step.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: nextSupport,
           maxSupportSeen: nextSupport,
@@ -1515,7 +1558,7 @@ export function transitionGuestState(
         step: {
           kind: "transferencia",
           skill: state.step.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: "sin-pistas",
           maxSupportSeen: "sin-pistas",
@@ -1561,7 +1604,10 @@ export function transitionGuestState(
     }
 
     case "CLEAR_ALL_DATA": {
-      return valid(createEmptyGuestState());
+      return valid({
+        ...createEmptyGuestState(),
+        scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
+      });
     }
 
     default: {

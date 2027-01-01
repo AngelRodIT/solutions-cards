@@ -144,6 +144,8 @@ export interface NextReviewItem {
   readonly recommendedSupport: SupportLevelId;
   readonly lastAttemptId: string;
   readonly factsVersion: number;
+  /** Repaso migrado de la versión 1 sin el intento al que apunta. */
+  readonly legacyWithoutAttempt?: boolean;
 }
 
 export interface HechosStep {
@@ -220,7 +222,11 @@ export type PracticeStep =
   | TransferenciaStep
   | ProximoRepasoStep;
 
+export type ScopeGroup = "vacancy" | "guided" | "cv";
+
 export interface GuestPracticeState {
+  /** Identifica el contenido sobre el que se teclea; cambia al reemplazarlo. */
+  readonly scopes?: Readonly<Partial<Record<ScopeGroup, string>>>;
   readonly caseId: CaseId;
   readonly sourceKind: PreparationSourceKind;
   readonly personName: string;

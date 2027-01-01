@@ -52,6 +52,10 @@ function practicing(): GuestPracticeState {
 function memoryStorage(): StorageLike {
   const store = new Map<string, string>();
   return {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => [...store.keys()][index] ?? null,
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => void store.set(key, value),
     removeItem: (key) => void store.delete(key),
@@ -191,7 +195,8 @@ test("2: un borrador antiguo no reaparece en un turno nuevo de otra preparación
     tab = outcome;
   };
 
-  await run({ type: "UPDATE_DRAFT", draft: "Old answer.", turnId: "turn-1" });
+  const oldTurn = "turnId" in tab.state.step ? tab.state.step.turnId : "";
+  await run({ type: "UPDATE_DRAFT", draft: "Old answer.", turnId: oldTurn });
   await run({ type: "CLEAR_ALL_DATA" });
   await run({
     type: "ADD_CUSTOM_FACT",
@@ -435,7 +440,12 @@ test("reemplazar la preparación es atómico, se valida y respeta lo confirmado"
   await executeAtomicGuestTransition(
     storage,
     confirmed,
-    { type: "UPDATE_DRAFT", draft: "New words.", turnId: "turn-1" },
+    {
+      type: "UPDATE_DRAFT",
+      draft: "New words.",
+      turnId:
+        "turnId" in confirmed.state.step ? confirmed.state.step.turnId : "",
+    },
     options,
   );
   const stale = await replaceStoredGuestState(storage, recovered, {

@@ -11,13 +11,13 @@ const SPLIT_EMAIL_RE =
   /\b[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\s+[A-Z0-9-]+)+\.[A-Z]{2,10}\b/i;
 
 const URL_RE =
-  /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|portafolio\.|portfolio\.)\S*/i;
+  /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*/i;
 
 const BARE_DOMAIN_PATH_RE =
   /\b[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/i;
 
 const EMBEDDED_URL_WITH_PREP_RE =
-  /(?:\b(?:en|desde|v[ií]a|a\s+trav[eé]s\s+de|in|on|at|from|via)\s+)?\b((?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|portafolio\.|portfolio\.)\S*|[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+)/gi;
+  /(?:\b(?:en|desde|v[ií]a|a\s+trav[eé]s\s+de|in|on|at|from|via)\s+)?\b((?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*|[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+)/gi;
 
 const PURE_PROFILE_LINK_FILLER_RE =
   /^(?:visita|ver|consulta|mira|mi|my|visit|see|check(?:\s+out)?|view)?\s*(?:mi\s+|my\s+)?(?:perfil|portafolio|portfolio|repositorio|repo|sitio|web|p[aá]gina|cuenta|blog|linkedin|github|gitlab|contacto|enlace|link)\.?$/i;
@@ -26,10 +26,47 @@ const PURE_PROFILE_LINK_FILLER_RE =
 // ante la duda se omite la frase entera, que la persona puede recuperar.
 const YEAR_RANGE_RE = /\b(?:19|20)\d{2}\s*[-–—a/]\s*(?:19|20)\d{2}\b/g;
 const LOOSE_PHONE_RE = /(?:\d[\s().\-]{0,2}){7,}/;
-const OBFUSCATED_EMAIL_RE = /\barroba\b|[[(]\s*at\s*[\])]/i;
-const HANDLE_RE = /(?:^|[\s(:])@[a-z0-9_.-]{2,}/i;
+// Una arroba, escrita con el signo o con palabras
+const AT_SIGN_RE = /[@＠﹫]|\barroba\b|[[({<]\s*(?:at|arroba)\s*[\])}>]/i;
+// Usuario con arroba, lo rodee el signo que lo rodee
+const HANDLE_RE = /[@＠﹫]\s*[\p{L}\p{N}_]/u;
+
+const SOCIAL_NETWORKS =
+  "telegram|whats?app|discord|skype|signal|instagram|twitter|facebook|tiktok|snapchat|wechat|viber|mastodon|bluesky|threads|slack|twitch|youtube|reddit|messenger|kakaotalk";
+const ACCOUNT_WORDS = `${SOCIAL_NETWORKS}|usuario|user(?:name)?|alias|handle|nick`;
+// ana_dev, ana.perez, ana#1234, ana2026
+const HANDLE_TOKEN = "\\p{L}+(?:(?:[._#-][\\p{L}\\p{N}]+)+|\\d+)";
+
+const NAMED_HANDLE_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS})\\b(?:\\s+(?:es|is))?[^\\p{L}\\p{N}]*${HANDLE_TOKEN}`,
+  "iu",
+);
+const LABELED_HANDLE_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS})\\b(?:\\s+(?:es|is))?\\s*[:=\\[({<«"“']\\s*${HANDLE_TOKEN}`,
+  "iu",
+);
+
+// Junto a una dirección web, nombrar una red social o de mensajería ya es duda.
+const SOCIAL_MENTION_RE = new RegExp(
+  `\\b(?:${SOCIAL_NETWORKS}|tg|ig)\\b`,
+  "i",
+);
+// En las plataformas de trabajo («GitHub Actions») hace falta además un usuario.
+const PLATFORM_WORDS = `github|gitlab|bitbucket|linkedin|behance|dribbble|medium|slack|${ACCOUNT_WORDS}`;
+const SIGNED_ACCOUNT_RE = new RegExp(
+  `\\b(?:${PLATFORM_WORDS})\\b(?:\\s+id)?(?:\\s+(?:es|is|como|as))?\\s*[:=\\[({<«"“'*/|—–-]\\s*\\p{L}`,
+  "iu",
+);
+const PLATFORM_MENTION_RE = new RegExp(`\\b(?:${PLATFORM_WORDS})\\b`, "i");
+const HANDLE_SHAPE_RE = /\p{L}[\p{L}\p{N}]*(?:_[\p{L}\p{N}]+|#\d+)|\/in\/\p{L}/u;
+
 const CONTACT_CUE_RE =
-  /\b(?:ll[aá]m[ae](?:me|nos)|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|(?:call|contact|reach|text|e-?mail|dm)\s+me|(?:mi|my)\s+(?:usuario|user(?:name)?|alias|handle|nick|n[uú]mero|tel[eé]fono|celular|m[oó]vil|correo|number|phone|e-?mail)|(?:usuario|username|alias|handle|nick)\s*:)/i;
+  /\b(?:ll[aá]m[ae](?:me|nos)|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|s[ií]gue(?:me|nos)|(?:call|contact|reach|text|follow|find|e-?mail|dm)\s+me|(?:mi|my)\s+(?:usuario|user(?:name)?|alias|handle|nick|n[uú]mero|tel[eé]fono|celular|m[oó]vil|correo|number|phone|e-?mail)|(?:usuario|username|alias|handle|nick)\s*:)/i;
+
+const CONTACT_WORD_RE = new RegExp(
+  `\\b(?:${ACCOUNT_WORDS}|github|gitlab|bitbucket|linkedin|behance|dribbble|medium|contacto|contactar|contact|escribe|correo|e-?mail|mail|perfil|profile|tel[eé]fono|tel|cel|celular|m[oó]vil|phone|mobile|dm)\\b`,
+  "i",
+);
 
 // Etiqueta que queda colgando al separar el número: «…, tel.» o «… (cel.»
 const DANGLING_PHONE_LABEL_RE = /\s*[(,;:–—-]\s*(?:tel|cel)\.\s*$/i;
@@ -144,9 +181,32 @@ export function isContactInfoLine(line: string): boolean {
 
 function hasContactCue(text: string): boolean {
   return (
-    OBFUSCATED_EMAIL_RE.test(text) ||
+    AT_SIGN_RE.test(text) ||
     HANDLE_RE.test(text) ||
+    NAMED_HANDLE_RE.test(text) ||
     CONTACT_CUE_RE.test(text)
+  );
+}
+
+/**
+ * Líneas en las que no se intenta rescatar nada: una arroba que no es un correo
+ * completo junto a una dirección web o una palabra de contacto, o un usuario
+ * anunciado como tal.
+ */
+function isDoubtfulContactLine(line: string): boolean {
+  const hasUrl = containsUrlOrSocialLink(line);
+  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "gi"), " ");
+  if (
+    AT_SIGN_RE.test(withoutEmails) &&
+    (hasUrl ||
+      CONTACT_WORD_RE.test(withoutEmails) ||
+      CONTACT_CUE_RE.test(withoutEmails))
+  ) {
+    return true;
+  }
+  return (
+    !hasUrl &&
+    (CONTACT_CUE_RE.test(line) ? NAMED_HANDLE_RE : LABELED_HANDLE_RE).test(line)
   );
 }
 
@@ -155,6 +215,9 @@ function hasContactSignal(text: string): boolean {
     containsEmail(text) ||
     containsPhoneNumber(text) ||
     hasContactCue(text) ||
+    SOCIAL_MENTION_RE.test(text) ||
+    SIGNED_ACCOUNT_RE.test(text) ||
+    (PLATFORM_MENTION_RE.test(text) && HANDLE_SHAPE_RE.test(text)) ||
     LOOSE_PHONE_RE.test(text.replace(YEAR_RANGE_RE, " "))
   );
 }
@@ -174,6 +237,9 @@ export function stripContactFragments(text: string): ContactStripResult {
   const trimmed = text.trim();
   if (trimmed.length === 0) {
     return { keptFragments: [], keptText: "", omittedFragments: [] };
+  }
+  if (isDoubtfulContactLine(trimmed)) {
+    return { keptFragments: [], keptText: "", omittedFragments: [trimmed] };
   }
   if (!isContactInfoLine(trimmed)) {
     return {

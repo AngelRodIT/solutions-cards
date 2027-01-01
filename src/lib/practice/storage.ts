@@ -1,3 +1,4 @@
+import { MAX_CV_PAGES } from "../cv/limits.ts";
 import { isSkillSlug, type SkillSlug } from "../skills.ts";
 import { DANIELA_CASE, createEmptyGuestState } from "./sample-case.ts";
 import { isValidIsoCalendarDate } from "./schedule.ts";
@@ -23,7 +24,12 @@ export const GUEST_SCHEMA_VERSION = 2 as const;
 const LEGACY_V1_SCHEMA_VERSION = 1 as const;
 const STORAGE_PROBE_KEY = "solutions-cards.__storage_probe__";
 
+/** Toda clave de la app empieza así; borrar las enumera por este prefijo. */
+export const APP_KEY_PREFIX = "solutions-cards.";
+
 export interface StorageLike {
+  readonly length: number;
+  key(index: number): string | null;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
@@ -51,6 +57,27 @@ export type DeserializeResult =
       readonly reason: string;
       readonly state: GuestPracticeState;
     };
+
+export function listAppKeys(storage: StorageLike): readonly string[] {
+  const keys: string[] = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (key?.startsWith(APP_KEY_PREFIX)) {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/** Una página que el importador podría haber producido. */
+function isCvPageNumber(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_CV_PAGES
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -92,12 +119,7 @@ function isCvPageText(value: unknown): value is CvPageText {
   if (!isRecord(value)) {
     return false;
   }
-  return (
-    typeof value.pageNumber === "number" &&
-    Number.isInteger(value.pageNumber) &&
-    value.pageNumber >= 1 &&
-    typeof value.text === "string"
-  );
+  return isCvPageNumber(value.pageNumber) && typeof value.text === "string";
 }
 
 function isOmittedContactItem(value: unknown): value is OmittedContactItem {
@@ -107,10 +129,7 @@ function isOmittedContactItem(value: unknown): value is OmittedContactItem {
   return (
     typeof value.text === "string" &&
     typeof value.sourceRef === "string" &&
-    (value.sourcePage === undefined ||
-      (typeof value.sourcePage === "number" &&
-        Number.isInteger(value.sourcePage) &&
-        value.sourcePage >= 1)) &&
+    (value.sourcePage === undefined || isCvPageNumber(value.sourcePage)) &&
     (value.reason === undefined ||
       value.reason === "contact" ||
       value.reason === "too_short")
@@ -168,10 +187,7 @@ function isV2PracticeFact(value: unknown): value is PracticeFact {
   const record = value as unknown as Record<string, unknown>;
   return (
     typeof record.sourceExcerpt === "string" &&
-    (record.sourcePage === undefined ||
-      (typeof record.sourcePage === "number" &&
-        Number.isInteger(record.sourcePage) &&
-        record.sourcePage >= 1)) &&
+    (record.sourcePage === undefined || isCvPageNumber(record.sourcePage)) &&
     (record.attribution === undefined ||
       isAmbiguousDecision(record.attribution)) &&
     (record.origin === undefined ||
@@ -299,7 +315,9 @@ function isNextReviewItem(value: unknown): value is NextReviewItem {
     isSupportLevelId(value.recommendedSupport) &&
     isNonEmptyString(value.lastAttemptId) &&
     typeof value.factsVersion === "number" &&
-    Number.isInteger(value.factsVersion)
+    Number.isInteger(value.factsVersion) &&
+    (value.legacyWithoutAttempt === undefined ||
+      typeof value.legacyWithoutAttempt === "boolean")
   );
 }
 
@@ -457,7 +475,16 @@ function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
     phrasesInvalidatedNotice: v1.phrasesInvalidatedNotice,
     step: v1.step,
     attempts: v1.attempts,
-    nextReviews: v1.nextReviews as GuestPracticeState["nextReviews"],
+    // Un repaso sin su intento se conserva marcado: no es un dato corrupto.
+    nextReviews: Object.fromEntries(
+      Object.entries(v1.nextReviews).map(([skill, review]) => [
+        skill,
+        review === undefined ||
+        v1.attempts.some((attempt) => attempt.id === review.lastAttemptId)
+          ? review
+          : { ...review, legacyWithoutAttempt: true },
+      ]),
+    ) as GuestPracticeState["nextReviews"],
     processedSubmissionIds: v1.processedSubmissionIds,
     turnCounter: v1.turnCounter,
   };
@@ -470,6 +497,11 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
 
   if (
     (value.caseId !== "daniela-rios" && value.caseId !== "custom") ||
+    (value.scopes !== undefined &&
+      (!isRecord(value.scopes) ||
+        !Object.values(value.scopes).every(
+          (scope) => typeof scope === "string",
+        ))) ||
     !isPreparationSourceKind(value.sourceKind) ||
     typeof value.personName !== "string" ||
     typeof value.personRole !== "string" ||
@@ -549,6 +581,26 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
     state.attempts.map((attempt) => [attempt.id, attempt]),
   );
 
+  const pages = state.cvPages.map((page) => page.pageNumber);
+  // Los datos guardados antes de los excedentes no los traen.
+  const everyFact = [...state.facts, ...(state.overflowFacts ?? [])];
+  if (
+    new Set(everyFact.map((fact) => fact.id)).size !==
+      (state.overflowFacts?.length ?? 0) + state.facts.length ||
+    attempts.size !== state.attempts.length ||
+    new Set(pages).size !== pages.length
+  ) {
+    return "duplicated_identifier";
+  }
+  // Nada puede venir de una versión de los hechos que aún no existe.
+  if (
+    [...state.attempts, ...Object.values(state.nextReviews)].some(
+      (item) => item !== undefined && item.factsVersion > state.factsVersion,
+    )
+  ) {
+    return "future_facts_version";
+  }
+
   const cycleMatches = (
     ids: readonly string[],
     skill: SkillSlug,
@@ -564,7 +616,12 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
       continue;
     }
     const last = attempts.get(review.lastAttemptId);
-    if (review.skill !== skill || (last && last.skill !== review.skill)) {
+    if (
+      review.skill !== skill ||
+      (last === undefined
+        ? review.legacyWithoutAttempt !== true
+        : last.skill !== review.skill)
+    ) {
       return "incoherent_next_review";
     }
   }
@@ -578,7 +635,11 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
     case "reintento":
     case "transferencia": {
       const { question } = step;
-      if (question.skill !== step.skill || question.turnKind !== step.kind) {
+      if (
+        question.skill !== step.skill ||
+        question.turnKind !== step.kind ||
+        question.factsVersion > state.factsVersion
+      ) {
         return "question_does_not_match_step";
       }
       if (
@@ -612,6 +673,8 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
       return step.nextReview.skill === step.completedSkill &&
         attempts.get(step.nextReview.lastAttemptId)?.skill ===
           step.completedSkill &&
+        step.cycleAttemptIds.includes(step.nextReview.lastAttemptId) &&
+        isSameData(state.nextReviews[step.completedSkill], step.nextReview) &&
         cycleMatches(step.cycleAttemptIds, step.completedSkill, [])
         ? null
         : "incoherent_outcome";

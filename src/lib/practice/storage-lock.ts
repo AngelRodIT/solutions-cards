@@ -1,22 +1,22 @@
 import {
   GUEST_STORAGE_KEY,
   deserializeGuestState,
+  listAppKeys,
   loadGuestState,
   saveGuestState,
   serializeGuestState,
   type StorageLike,
 } from "./storage.ts";
 import {
+  freshScopes,
   getGuestStateReplaceToken,
   transitionGuestState,
   type TransitionDeps,
 } from "./machine.ts";
 import {
-  TYPED_TEXT_KEYS,
   applyTypedText,
-  clearTypedText,
   isTypedAction,
-  pruneTypedText,
+  removeTypedText,
   writeTypedText,
   type TypedAction,
 } from "./typed-text.ts";
@@ -62,6 +62,8 @@ export interface GuestStoreMemory {
   readonly recoveryNotice: RecoveryNotice;
   /** Hay cambios que no se pudieron escribir y solo viven en memoria. */
   readonly unsaved: boolean;
+  /** Claves tecleadas que ya están en `state`: las únicas que puede retirar. */
+  readonly typedKeys: readonly string[];
 }
 
 export interface AtomicTransitionOutcome extends GuestStoreMemory {
@@ -92,9 +94,13 @@ export function readGuestStoreMemory(
 ): GuestStoreMemory {
   const loaded = loadGuestState(storage);
   const raw = storage === null ? undefined : readRaw(storage);
+  const typed =
+    storage === null
+      ? { state: loaded.state, keys: [] }
+      : applyTypedText(storage, loaded.state);
   return {
-    state:
-      storage === null ? loaded.state : applyTypedText(storage, loaded.state),
+    state: typed.state,
+    typedKeys: typed.keys,
     raw,
     // Si no se puede ni leer, no hay datos que dar por corruptos.
     recoveryNotice:
@@ -118,6 +124,7 @@ function applyInMemory(
     raw: memory.raw,
     recoveryNotice: memory.recoveryNotice,
     unsaved: memory.unsaved,
+    typedKeys: memory.typedKeys,
     storageUnavailable: true,
   };
 }
@@ -140,12 +147,18 @@ export function applyTypedAction(
   if (!result.valid || result.state === current.state) {
     return { ...current, result, storageUnavailable: current.unsaved };
   }
-  const written = writeTypedText(storage, action, result.state);
+  const { written, keys } = writeTypedText(
+    storage,
+    action,
+    result.state,
+    current.typedKeys,
+  );
   const unsaved = current.unsaved || !written;
   return {
     ...current,
     result,
     state: result.state,
+    typedKeys: keys,
     unsaved,
     storageUnavailable: unsaved,
   };
@@ -167,27 +180,35 @@ function refused(
   };
 }
 
+/** Enumera lo que haya en lugar de fiarse de una lista de claves conocidas. */
+function removeAppKeys(storage: StorageLike): boolean {
+  // Otra pestaña puede estar escribiendo mientras se borra: se repasa.
+  for (let pass = 0; pass < 3; pass += 1) {
+    try {
+      // El turno de escritura no guarda datos y otra pestaña puede pedirlo ya.
+      const keys = listAppKeys(storage);
+      if (
+        pass > 0 &&
+        keys.every((key) => key === GUEST_STORAGE_LEASE_KEY)
+      ) {
+        return true;
+      }
+      for (const key of keys) {
+        storage.removeItem(key);
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /** Borrar no necesita escribir; solo dice que terminó si ya no queda nada. */
 function removeGuestData(
   storage: StorageLike,
   action: GuestAction,
 ): AtomicTransitionOutcome {
-  const keys = [GUEST_STORAGE_KEY, ...TYPED_TEXT_KEYS];
-  for (const key of keys) {
-    try {
-      storage.removeItem(key);
-    } catch {
-      // La comprobación siguiente dirá si quedó guardado.
-    }
-  }
-  const gone = keys.every((key) => {
-    try {
-      return storage.getItem(key) === null;
-    } catch {
-      return false;
-    }
-  });
-  if (!gone) {
+  if (!removeAppKeys(storage)) {
     return refused(readGuestStoreMemory(storage), "clear_failed");
   }
   const result = transitionGuestState(readGuestStoreMemory(null).state, action);
@@ -197,6 +218,7 @@ function removeGuestData(
     raw: null,
     recoveryNotice: null,
     unsaved: false,
+    typedKeys: [],
     storageUnavailable: false,
   };
 }
@@ -318,9 +340,11 @@ function readApplyWrite(
 
   const written = saveGuestState(storage, result.state);
   if (written) {
-    pruneTypedText(storage, current.state, result.state);
+    // Ya van dentro de lo guardado; lo tecleado después tiene otra clave.
+    removeTypedText(storage, current.typedKeys);
   }
   return {
+    typedKeys: written ? [] : current.typedKeys,
     result,
     state: result.state,
     raw: written ? readRaw(storage) : raw,
@@ -487,16 +511,21 @@ export async function replaceStoredGuestState(
     ) {
       return refused(current, "active_work_exists");
     }
-    if (!saveGuestState(storage, parsed.state)) {
+    options.beforeWrite?.();
+    const replacement = {
+      ...parsed.state,
+      scopes: freshScopes(parsed.state, ["vacancy", "guided", "cv"]),
+    };
+    if (!saveGuestState(storage, replacement)) {
       return refused(current, "save_failed");
     }
-    clearTypedText(storage);
+    removeTypedText(storage, current.typedKeys);
     return {
       ...readGuestStoreMemory(storage),
       result: {
-        state: parsed.state,
+        state: replacement,
         valid: true,
-        lastValidStep: parsed.state.step,
+        lastValidStep: replacement.step,
       },
       storageUnavailable: false,
     };

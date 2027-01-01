@@ -114,6 +114,10 @@ function fullCycle(state: GuestPracticeState, skill: SkillSlug) {
 function memoryStorage(): StorageLike {
   const store = new Map<string, string>();
   return {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => [...store.keys()][index] ?? null,
     getItem: (key) => store.get(key) ?? null,
     setItem: (key, value) => void store.set(key, value),
     removeItem: (key) => void store.delete(key),
@@ -642,6 +646,10 @@ test("#33 una pestaña que aún no ve la última escritura espera antes de guard
       setTimeout(() => apply(replicas[1 - own]!), 20);
     };
     return {
+      get length() {
+        return replicas[own]!.size;
+      },
+      key: (index: number) => [...replicas[own]!.keys()][index] ?? null,
       getItem: (key) => replicas[own]!.get(key) ?? null,
       setItem: (key, value) => publish((copy) => void copy.set(key, value)),
       removeItem: (key) => publish((copy) => void copy.delete(key)),
