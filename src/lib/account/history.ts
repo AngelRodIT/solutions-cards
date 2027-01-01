@@ -14,6 +14,7 @@ import {
   isSupportLevelId,
   isValidIsoCalendarDate,
   serializeGuestState,
+  simulatedTextTutor,
   type AmbiguousDecision,
   type AttemptReview,
   type CaseId,
@@ -324,30 +325,68 @@ function clean(value: string, max: number): string {
   return value.replaceAll("\u0000", "").slice(0, max).toWellFormed();
 }
 
+/** La revisión que el tutor simulado daría hoy, solo con los hechos confirmados. */
+function reviewWithCurrentFacts(
+  attempt: PracticeAttempt,
+  state: GuestPracticeState,
+  confirmedFacts: readonly PracticeFact[],
+): AttemptReview {
+  const question = simulatedTextTutor.prepareQuestion({
+    caseId: state.caseId,
+    skill: attempt.skill,
+    targetRole: state.targetRole,
+    confirmedFacts,
+    seenQuestionIds: [],
+    turnKind: attempt.turnKind,
+    factsVersion: state.factsVersion,
+  });
+  return simulatedTextTutor.reviewAttempt({
+    caseId: state.caseId,
+    question,
+    confirmedFacts,
+    text: attempt.text,
+    supportUsed: attempt.maxSupportSeen,
+  });
+}
+
 /**
  * Quita de la revisión lo que venga de un hecho que ya no está confirmado. Las ideas y los
- * hechos sin traducir son texto de hechos. La referencia, el consejo y las correcciones
- * derivadas no se pueden atribuir a un hecho, así que salen solo si los hechos no cambiaron.
+ * hechos sin traducir son texto de hechos. La referencia, el consejo y las correcciones se
+ * conservan si los hechos no cambiaron o si salen igual de los confirmados de ahora.
  */
 function reviewToSave(
   attempt: PracticeAttempt,
   state: GuestPracticeState,
-  confirmed: ReadonlySet<string>,
+  confirmedFacts: readonly PracticeFact[],
 ): AttemptReview {
   const { review } = attempt;
-  const current = attempt.factsVersion === state.factsVersion;
-  // Las correcciones simuladas de un CV propio son gramaticales: salen del texto escrito.
-  const keepCorrections =
-    current || (review.tutorMode === "simulated" && state.caseId === "custom");
-  const corrections = keepCorrections ? review.corrections : [];
+  const confirmed = new Set(confirmedFacts.map((fact) => fact.text.trim()));
+  const unchanged = attempt.factsVersion === state.factsVersion;
+  const now =
+    !unchanged && review.tutorMode === "simulated"
+      ? reviewWithCurrentFacts(attempt, state, confirmedFacts)
+      : null;
+  const corrections = review.corrections.filter(
+    (item) =>
+      unchanged ||
+      now?.corrections.some(
+        (other) =>
+          other.before === item.before &&
+          other.after === item.after &&
+          other.reason === item.reason,
+      ),
+  );
   return {
     ...review,
     outcomeKind: corrections.length > 0 ? review.outcomeKind : "reference_comparison",
     communicatedIdeas: review.communicatedIdeas.filter((item) => confirmed.has(item.idea.trim())),
     corrections,
-    referenceSentenceEn: current ? review.referenceSentenceEn : "",
+    referenceSentenceEn:
+      unchanged || now?.referenceSentenceEn === review.referenceSentenceEn
+        ? review.referenceSentenceEn
+        : "",
     untranslatedFacts: review.untranslatedFacts.filter((fact) => confirmed.has(fact.trim())),
-    nextTurnTip: current ? review.nextTurnTip : "",
+    nextTurnTip: unchanged || now?.nextTurnTip === review.nextTurnTip ? review.nextTurnTip : "",
   };
 }
 
@@ -417,9 +456,9 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
     atribucion: fact.attribution === "yo" || fact.attribution === "equipo" ? fact.attribution : null,
     pagina: fact.sourcePage ?? null,
   }));
-  const confirmed = new Set(getConfirmedFacts(state.facts).map((fact) => fact.text.trim()));
+  const confirmedFacts = getConfirmedFacts(state.facts);
   const intentos = state.attempts.map((attempt) =>
-    toSavedAttempt(attempt, reviewToSave(attempt, state, confirmed)),
+    toSavedAttempt(attempt, reviewToSave(attempt, state, confirmedFacts)),
   );
   if (hechos.length + intentos.length === 0) return null;
 

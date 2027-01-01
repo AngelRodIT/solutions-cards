@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createAccountClient } from "../src/lib/account/client.ts";
 import {
   guestStateFromHistory,
   hasLocalWork,
@@ -199,4 +200,39 @@ test("exige el mismo origen con esquema y solo reconoce la cookie de la configur
   assert.deepEqual(other.headers.getSetCookie(), []);
   delete process.env.AMPLIFY_BACKEND_URL;
   delete process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
+});
+
+test("una respuesta de una sesión anterior se descarta, también si es un error", async () => {
+  const pending: ((answer: Response) => void)[] = [];
+  const client = createAccountClient(() => new Promise<Response>((resolve) => pending.push(resolve)));
+  const ana = { correo: "ana@example.com", cuenta: "a" };
+  const beto = { correo: "beto@example.com", cuenta: "b" };
+  const reply = (index: number, body: unknown, status = 200) =>
+    pending[index]!(new Response(JSON.stringify(body), { status }));
+
+  client.newSession();
+  const readAna = client.request("historial", "GET", undefined, ana);
+  const saveAna = client.request("historial", "PUT", {}, ana);
+  const lostAna = client.request("historial", "GET", undefined, ana);
+  client.newSession();
+  const readBeto = client.request("historial", "GET", undefined, beto);
+
+  reply(3, { preparaciones: [] });
+  assert.deepEqual(await readBeto, { ok: true, data: { preparaciones: [] } });
+  reply(0, { preparaciones: [{ caso: "custom" }] });
+  reply(1, { error: "cuenta_distinta" }, 409);
+  pending[2]!(new Response("sin json", { status: 502 }));
+  assert.deepEqual(await Promise.all([readAna, saveAna, lostAna]), [null, null, null]);
+});
+
+test("añadir un hecho no recorta la revisión ya guardada del ejemplo", () => {
+  const state = practicedSampleState();
+  const before = historyFromGuestState(state)!;
+  const after = historyFromGuestState(
+    apply(state, [
+      { type: "ADD_CUSTOM_FACT", text: "Documenté el servicio.", confirmImmediately: true },
+    ]),
+  )!;
+  assert.ok(before.intentos.some((attempt) => attempt.revision.referenceSentenceEn !== ""));
+  assert.deepEqual(after.intentos, before.intentos);
 });

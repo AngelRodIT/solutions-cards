@@ -291,7 +291,11 @@ export const saveHistory = guarded(async (request, config) => {
   if (result.error) throw new Refusal("servicio_no_disponible", 503);
   const saved = result.data as { estado?: string; version?: string };
   if (saved.estado === "conflicto") {
-    throw new Refusal("reemplazo_requiere_confirmacion", 409, { version: saved.version ?? "" });
+    throw new Refusal(
+      "reemplazo_requiere_confirmacion",
+      409,
+      saved.version ? { version: saved.version } : {},
+    );
   }
   return json({ ok: true });
 });

@@ -6,6 +6,11 @@ import { getLatestGuestState, useGuestPractice } from "@/components/guest-store"
 import { IllustrationArt } from "@/components/icons";
 import { RouteHeading } from "@/components/route-heading";
 import {
+  createAccountClient,
+  type Account,
+  type SavedItem,
+} from "@/lib/account/client.ts";
+import {
   guestStateFromHistory,
   hasLocalWork,
   historyFromGuestState,
@@ -14,27 +19,6 @@ import {
 } from "@/lib/account/history.ts";
 import { GUEST_STORAGE_KEY, saveGuestState } from "@/lib/practice";
 import styles from "./account.module.css";
-
-interface SavedItem {
-  readonly actualizadoEn: string;
-  readonly caso: string;
-  // null: lo guardado no se puede leer.
-  readonly historial: SavedHistory | null;
-}
-
-interface Account {
-  readonly correo: string;
-  readonly cuenta: string;
-}
-
-interface ApiData {
-  readonly error?: string;
-  readonly correo?: string | null;
-  readonly cuenta?: string | null;
-  readonly version?: string;
-  readonly preparaciones?: readonly SavedItem[];
-  readonly correoEnviado?: boolean;
-}
 
 type Confirmation =
   | { readonly kind: "reemplazar"; readonly version: string }
@@ -64,28 +48,6 @@ const ERRORS: Readonly<Record<string, string>> = {
   contrasena_incorrecta: "La contraseña no coincide.",
   enlace_invalido: "Ese enlace no sirve o ya venció. Cancela y pide otro correo.",
 };
-
-async function api(
-  path: string,
-  method = "GET",
-  body?: unknown,
-  account?: Account,
-): Promise<{ readonly ok: boolean; readonly data: ApiData }> {
-  try {
-    const headers: Record<string, string> = {};
-    if (body !== undefined) headers["content-type"] = "application/json";
-    // La cuenta que está a la vista: el servidor rechaza si la sesión ya es otra.
-    if (account) headers["x-cuenta-vista"] = account.cuenta;
-    const answer = await fetch(`/api/cuenta/${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { ok: answer.ok, data: (await answer.json()) as ApiData };
-  } catch {
-    return { ok: false, data: { error: "servicio_no_disponible" } };
-  }
-}
 
 function readLocalRaw(): string | null {
   try {
@@ -125,6 +87,7 @@ const WHAT_IS_SAVED = (
 
 export function AccountFlow({ configured }: { readonly configured: boolean }) {
   const { hydrated, state } = useGuestPractice();
+  const [client] = useState(() => createAccountClient());
   // undefined: comprobando; null: sin sesión.
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
   const [sessionCheck, setSessionCheck] = useState(0);
@@ -135,60 +98,75 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [secret, setSecret] = useState("");
 
-  const fail = useCallback((error: string | undefined) => {
-    if (error === "sin_sesion" || error === "cuenta_distinta") {
+  // Único camino para cambiar de cuenta: lo pendiente de la anterior se descarta.
+  const changeSession = useCallback(
+    (next: Account | null | undefined) => {
+      client.newSession();
+      setAccount(next);
       setSaved(null);
       setConfirmation(null);
       setSecret("");
-    }
-    if (error === "sin_sesion") {
-      setAccount(null);
-      setMode("entrar");
-    }
-    if (error === "cuenta_distinta") {
-      setAccount(undefined);
-      setSessionCheck((count) => count + 1);
-    }
-    setNotice({ text: ERRORS[error ?? ""] ?? ERRORS.servicio_no_disponible!, failed: true });
-  }, []);
+      setBusy(false);
+    },
+    [client],
+  );
+
+  const fail = useCallback(
+    (error: string | undefined) => {
+      if (error === "sin_sesion") {
+        changeSession(null);
+        setMode("entrar");
+      }
+      if (error === "cuenta_distinta") {
+        changeSession(undefined);
+        setSessionCheck((count) => count + 1);
+      }
+      setNotice({ text: ERRORS[error ?? ""] ?? ERRORS.servicio_no_disponible!, failed: true });
+    },
+    [changeSession],
+  );
 
   const loadSaved = useCallback(
     async (current: Account) => {
-      const { ok, data } = await api("historial", "GET", undefined, current);
-      if (!ok) {
-        fail(data.error);
+      const answer = await client.request("historial", "GET", undefined, current);
+      if (answer === null) return null;
+      if (!answer.ok) {
+        fail(answer.data.error);
         return null;
       }
-      const items = data.preparaciones ?? [];
+      const items = answer.data.preparaciones ?? [];
       setSaved(items);
       return items;
     },
-    [fail],
+    [client, fail],
   );
 
   useEffect(() => {
     if (!configured) return;
     let active = true;
-    void api("sesion").then(({ ok, data }) => {
-      if (!active) return;
+    void client.request("sesion").then((answer) => {
+      if (!active || answer === null) return;
+      const { ok, data } = answer;
       const current =
         data.correo && data.cuenta ? { correo: data.correo, cuenta: data.cuenta } : null;
-      setAccount(current);
+      changeSession(current);
       if (!ok) fail(data.error);
       else if (current) void loadSaved(current);
     });
     return () => {
       active = false;
     };
-  }, [configured, sessionCheck, fail, loadSaved]);
+  }, [configured, sessionCheck, client, changeSession, fail, loadSaved]);
 
   async function run(action: () => Promise<void>) {
+    const generation = client.generation();
     setBusy(true);
     setNotice(null);
     try {
       await action();
     } finally {
-      setBusy(false);
+      // Si la sesión cambió, changeSession ya liberó la pantalla.
+      if (client.generation() === generation) setBusy(false);
     }
   }
 
@@ -201,25 +179,28 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     void run(async () => {
-      const { ok, data } = await api(mode === "crear" ? "registro" : "entrar", "POST", {
+      const answer = await client.request(mode === "crear" ? "registro" : "entrar", "POST", {
         correo: form.get("correo"),
         contrasena: form.get("contrasena"),
       });
+      if (answer === null) return;
+      const { ok, data } = answer;
       if (!ok || !data.correo || !data.cuenta) return fail(data.error);
       const current = { correo: data.correo, cuenta: data.cuenta };
-      setAccount(current);
+      changeSession(current);
       await loadSaved(current);
     });
   }
 
   function leave() {
     void run(async () => {
-      const { ok, data } = await api("salir", "POST", {});
-      setAccount(null);
+      // Desde aquí, lo pendiente de esta cuenta ya no se aplica.
+      client.newSession();
+      const answer = await client.request("salir", "POST", {});
+      if (answer === null) return;
+      changeSession(null);
       setMode("entrar");
-      setSaved(null);
-      closeConfirmation();
-      if (!ok) return fail(data.error);
+      if (!answer.ok) return fail(answer.data.error);
       setNotice({ text: "Saliste de tu cuenta. Lo de este navegador sigue aquí." });
     });
   }
@@ -231,12 +212,23 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
         setNotice({ text: "Todavía no hay hechos confirmados ni respuestas que guardar." });
         return;
       }
-      const { ok, data } = await api("historial", "PUT", { historial: history, version }, current);
-      if (data.error === "reemplazo_requiere_confirmacion" && data.version) {
-        setConfirmation({ kind: "reemplazar", version: data.version });
+      const answer = await client.request(
+        "historial",
+        "PUT",
+        { historial: history, version },
+        current,
+      );
+      if (answer === null) return;
+      const { ok, data } = answer;
+      if (data.error === "reemplazo_requiere_confirmacion") {
+        // Sin versión nueva, lo que se iba a reemplazar ya no existe.
+        if (data.version) setConfirmation({ kind: "reemplazar", version: data.version });
+        else closeConfirmation();
         if (version) {
           setNotice({
-            text: "Lo guardado cambió desde el aviso. Revísalo antes de confirmar.",
+            text: data.version
+              ? "Lo guardado cambió desde el aviso. Revísalo antes de confirmar."
+              : "Lo guardado cambió desde el aviso. Pulsa «Guardar historial» otra vez.",
             failed: true,
           });
         }
@@ -281,7 +273,9 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
 
   function deleteData(current: Account) {
     void run(async () => {
-      const { ok, data } = await api("historial", "DELETE", { confirmar: true }, current);
+      const answer = await client.request("historial", "DELETE", { confirmar: true }, current);
+      if (answer === null) return;
+      const { ok, data } = answer;
       closeConfirmation();
       if (!ok) return fail(data.error);
       setSaved([]);
@@ -296,22 +290,22 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
   ) {
     event.preventDefault();
     void run(async () => {
-      const { ok, data } = await api(
+      const answer = await client.request(
         "eliminar",
         "POST",
         { confirmar: true, [emailSent ? "enlace" : "contrasena"]: secret },
         current,
       );
+      if (answer === null) return;
+      const { ok, data } = answer;
       if (!ok) return fail(data.error);
       setSecret("");
       if (data.correoEnviado) {
         setConfirmation({ kind: "borrar-cuenta", emailSent: true });
         return;
       }
-      setConfirmation(null);
-      setAccount(null);
+      changeSession(null);
       setMode("crear");
-      setSaved(null);
       setNotice({
         text: "Borramos tu cuenta y lo guardado en ella. Lo de este navegador sigue aquí.",
       });
@@ -453,9 +447,9 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                     <div>
                       <strong>¿Reemplazar lo guardado?</strong>
                       <p className="small">
-                        Tu cuenta tiene hechos, respuestas o repasos que este navegador no
-                        tiene. Se perderán. Si quieres conservarlos, cancela y recupéralos
-                        primero.
+                        Lo guardado no coincide con este navegador: cambió el puesto, un
+                        hecho o quién lo hizo, o faltan respuestas o repasos. Al reemplazar,
+                        lo anterior se pierde. Para conservarlo, cancela y recupéralo primero.
                       </p>
                     </div>
                     <div className="row">

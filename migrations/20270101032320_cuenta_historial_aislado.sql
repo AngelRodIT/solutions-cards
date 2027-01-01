@@ -133,9 +133,9 @@ grant select, insert, update, delete on public.intentos to authenticated;
 grant select, insert, update, delete on public.repasos to authenticated;
 
 -- Guarda la instantánea de un navegador en una sola transacción. SECURITY INVOKER:
--- las políticas RLS se aplican a quien llama. Repetir la llamada no duplica y lo
--- guardado queda igual a la instantánea. Reemplazar algo que la instantánea no
--- tiene exige la marca vigente (p_version).
+-- las políticas RLS se aplican a quien llama. Lo guardado queda igual a la instantánea.
+-- Si ya es igual no se escribe nada. Una versión (p_version) que no sea la vigente se
+-- rechaza; sin versión se pide confirmación cuando algo guardado se perdería.
 create function public.guardar_historial(p_historial jsonb, p_version uuid default null)
 returns jsonb
 language plpgsql
@@ -148,6 +148,8 @@ declare
   v_prep  uuid;
   v_marca uuid;
   v_nueva boolean;
+  v_igual boolean;
+  v_pierde boolean;
   v_repasos integer;
 begin
   if v_owner is null then
@@ -171,30 +173,119 @@ begin
    where p.owner_id = v_owner and p.caso = v_caso
      for update;
 
-  if not v_nueva and p_version is distinct from v_marca and (
-    exists (
-      select 1 from public.intentos i
-       where i.preparacion_id = v_prep and not exists (
-         select 1 from jsonb_array_elements(p_historial -> 'intentos') x
-          where (x ->> 'creadoEn')::timestamptz = i.creado_en
-            and x ->> 'preguntaId' = i.pregunta_id
-            and x ->> 'habilidad' = i.habilidad
-            and x ->> 'turno' = i.turno
-            and x ->> 'texto' = i.texto
-            and x ->> 'apoyoMaximo' = i.apoyo_maximo))
-    or exists (
-      select 1 from public.hechos h
-       where h.preparacion_id = v_prep and not exists (
-         select 1 from jsonb_array_elements(p_historial -> 'hechos') x
-          where x ->> 'id' = h.hecho_id and x ->> 'texto' = h.texto))
-    or exists (
-      select 1 from public.repasos r
-       where r.preparacion_id = v_prep and not exists (
-         select 1 from jsonb_array_elements(p_historial -> 'repasos') x
-          where x ->> 'habilidad' = r.habilidad
-            and (x ->> 'programadoEn')::timestamptz >= r.programado_en))
-  ) then
-    return jsonb_build_object('estado', 'conflicto', 'version', v_marca);
+  -- Lo que se iba a reemplazar se borró después del aviso.
+  if v_nueva and p_version is not null then
+    delete from public.preparaciones where id = v_prep;
+    return jsonb_build_object('estado', 'conflicto');
+  end if;
+
+  if not v_nueva then
+    select
+      exists (
+        select 1 from public.preparaciones p
+         where p.id = v_prep
+           and p.origen = p_historial ->> 'origen'
+           and p.puesto = p_historial ->> 'puesto'
+           and p.decision_ambigua = p_historial ->> 'decisionAmbigua'
+           and p.version_hechos = (p_historial ->> 'versionHechos')::integer)
+      and (
+        select coalesce(jsonb_agg(jsonb_build_object(
+                 'id', h.hecho_id, 'texto', h.texto, 'version', h.version, 'ambiguo', h.ambiguo,
+                 'atribucion', h.atribucion, 'pagina', h.pagina) order by h.posicion), '[]'::jsonb)
+          from public.hechos h where h.preparacion_id = v_prep) = p_historial -> 'hechos'
+      and (select count(*) from public.intentos i where i.preparacion_id = v_prep)
+          = jsonb_array_length(p_historial -> 'intentos')
+      and not exists (
+        select i.habilidad, i.turno, i.pregunta_id, i.pregunta_en, i.modalidad, i.texto,
+               i.apoyo_maximo, i.version_hechos, i.revision, i.creado_en
+          from public.intentos i where i.preparacion_id = v_prep
+        except
+        select x ->> 'habilidad', x ->> 'turno', x ->> 'preguntaId', x ->> 'preguntaEn',
+               x ->> 'modalidad', x ->> 'texto', x ->> 'apoyoMaximo',
+               (x ->> 'versionHechos')::integer, x -> 'revision', (x ->> 'creadoEn')::timestamptz
+          from jsonb_array_elements(p_historial -> 'intentos') x)
+      and (select count(*) from public.repasos r where r.preparacion_id = v_prep)
+          = jsonb_array_length(p_historial -> 'repasos')
+      and not exists (
+        select r.habilidad, r.fecha, r.programado_en, r.modalidad, r.apoyo_recomendado,
+               r.version_hechos, i.creado_en, i.pregunta_id
+          from public.repasos r
+          join public.intentos i on i.id = r.intento_id
+         where r.preparacion_id = v_prep
+        except
+        select r ->> 'habilidad', (r ->> 'fecha')::date, (r ->> 'programadoEn')::timestamptz,
+               r ->> 'modalidad', r ->> 'apoyoRecomendado', (r ->> 'versionHechos')::integer,
+               (x ->> 'creadoEn')::timestamptz, x ->> 'preguntaId'
+          from jsonb_array_elements(p_historial -> 'repasos') r
+          join jsonb_array_elements(p_historial -> 'intentos') x
+            on x ->> 'id' = r ->> 'intentoId')
+      into v_igual;
+
+    if v_igual then
+      return jsonb_build_object('estado', 'guardado');
+    end if;
+
+    if p_version is not null then
+      if p_version <> v_marca then
+        return jsonb_build_object('estado', 'conflicto', 'version', v_marca);
+      end if;
+    else
+      -- Añadir no pierde nada. Cambiar o quitar algo que ya tenía valor, sí.
+      select
+        exists (
+          select 1 from public.preparaciones p
+           where p.id = v_prep and (
+             (p.puesto <> '' and p.puesto is distinct from p_historial ->> 'puesto')
+             or (p.origen <> 'none' and p.origen is distinct from p_historial ->> 'origen')
+             or (p.decision_ambigua <> 'pendiente'
+                 and p.decision_ambigua is distinct from p_historial ->> 'decisionAmbigua')))
+        or exists (
+          select 1 from public.hechos h
+           where h.preparacion_id = v_prep and not exists (
+             select 1 from jsonb_array_elements(p_historial -> 'hechos') x
+              where x ->> 'id' = h.hecho_id
+                and x ->> 'texto' = h.texto
+                and (h.atribucion is null or x ->> 'atribucion' = h.atribucion)
+                and (h.pagina is null or (x ->> 'pagina')::integer = h.pagina)))
+        or exists (
+          select 1 from public.intentos i
+           where i.preparacion_id = v_prep and not exists (
+             select 1 from jsonb_array_elements(p_historial -> 'intentos') x
+              where (x ->> 'creadoEn')::timestamptz = i.creado_en
+                and x ->> 'preguntaId' = i.pregunta_id
+                and x ->> 'preguntaEn' = i.pregunta_en
+                and x ->> 'habilidad' = i.habilidad
+                and x ->> 'turno' = i.turno
+                and x ->> 'texto' = i.texto
+                and x ->> 'apoyoMaximo' = i.apoyo_maximo
+                and (x ->> 'versionHechos')::integer = i.version_hechos
+                and (coalesce(i.revision ->> 'referenceSentenceEn', '') = ''
+                     or x -> 'revision' ->> 'referenceSentenceEn'
+                        = i.revision ->> 'referenceSentenceEn')
+                and (coalesce(i.revision ->> 'nextTurnTip', '') = ''
+                     or x -> 'revision' ->> 'nextTurnTip' = i.revision ->> 'nextTurnTip')
+                and coalesce(x -> 'revision' -> 'corrections', '[]'::jsonb)
+                    @> coalesce(i.revision -> 'corrections', '[]'::jsonb)
+                and coalesce(x -> 'revision' -> 'communicatedIdeas', '[]'::jsonb)
+                    @> coalesce(i.revision -> 'communicatedIdeas', '[]'::jsonb)
+                and coalesce(x -> 'revision' -> 'untranslatedFacts', '[]'::jsonb)
+                    @> coalesce(i.revision -> 'untranslatedFacts', '[]'::jsonb)))
+        -- Un repaso solo se sustituye por otro programado después.
+        or exists (
+          select 1 from public.repasos r
+           where r.preparacion_id = v_prep and not exists (
+             select 1 from jsonb_array_elements(p_historial -> 'repasos') x
+              where x ->> 'habilidad' = r.habilidad
+                and ((x ->> 'programadoEn')::timestamptz > r.programado_en
+                     or ((x ->> 'programadoEn')::timestamptz = r.programado_en
+                         and (x ->> 'fecha')::date = r.fecha
+                         and x ->> 'apoyoRecomendado' = r.apoyo_recomendado))))
+        into v_pierde;
+
+      if v_pierde then
+        return jsonb_build_object('estado', 'conflicto', 'version', v_marca);
+      end if;
+    end if;
   end if;
 
   update public.preparaciones

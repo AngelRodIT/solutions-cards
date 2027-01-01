@@ -14,7 +14,7 @@ import {
   signIn,
   signOut,
 } from "../../../src/lib/account/server.ts";
-import { practicedState } from "./fixtures.ts";
+import { apply, practicedSampleState, practicedState } from "./fixtures.ts";
 
 function localStack(): { endpoint: string; mail_port: number } {
   const file = new URL("../../../amplify.local.json", import.meta.url);
@@ -412,6 +412,99 @@ test("una confirmación no borra lo que se guardó después del aviso", async ()
   assert.equal((await saved(dora))[0]!.intentos.length, later.intentos.length);
   assert.equal((await save(dora, fewer(history), { version: again })).status, 200);
   assert.equal((await saved(dora))[0]!.intentos.length, 1);
+});
+
+// La preparación guardada se distingue de la instantánea en un solo campo.
+const ONLY = {
+  puesto: (source: SavedHistory): SavedHistory => ({ ...source, puesto: "Otro puesto" }),
+  atribucion: (source: SavedHistory): SavedHistory => ({
+    ...source,
+    hechos: source.hechos.map((fact) => ({ ...fact, atribucion: "equipo" as const })),
+  }),
+  "decisión ambigua": (source: SavedHistory): SavedHistory => ({
+    ...source,
+    decisionAmbigua: "equipo",
+  }),
+};
+const mine: SavedHistory = {
+  ...history,
+  decisionAmbigua: "yo",
+  hechos: history.hechos.map((fact) => ({ ...fact, atribucion: "yo" as const })),
+};
+
+async function replace(person: Person, historial: SavedHistory): Promise<void> {
+  const answer = await save(person, historial);
+  if (answer.status === 200) return;
+  const version = await conflict(answer);
+  assert.equal((await save(person, historial, { version })).status, 200);
+}
+
+for (const [field, change] of Object.entries(ONLY)) {
+  test(`una confirmación caducada no pierde un cambio posterior: solo ${field}`, async () => {
+    const iris = await createPerson("iris");
+    created.push(iris);
+    const extra = { ...mine.intentos[0]!, id: "extra", creadoEn: "2026-12-31T23:30:00.000Z" };
+    assert.equal((await save(iris, { ...mine, intentos: [...mine.intentos, extra] })).status, 200);
+    const version = await conflict(await save(iris, mine));
+
+    // Otra sesión confirma después una instantánea que solo se distingue en un campo.
+    await replace(iris, change(mine));
+    const again = await conflict(await save(iris, mine, { version }));
+    assert.deepEqual((await saved(iris)).map(comparable), [comparable(change(mine))]);
+    assert.equal((await save(iris, mine, { version: again })).status, 200);
+    assert.deepEqual((await saved(iris)).map(comparable), [comparable(mine)]);
+  });
+
+  test(`sin versión pide confirmación si se perdería algo: solo ${field}`, async () => {
+    const juan = await createPerson("juan");
+    created.push(juan);
+    assert.equal((await save(juan, mine)).status, 200);
+    await conflict(await save(juan, change(mine)));
+    assert.deepEqual((await saved(juan)).map(comparable), [comparable(mine)]);
+  });
+}
+
+test("confirmar después de que otra sesión borrase lo guardado vuelve a preguntar", async () => {
+  const lola = await createPerson("lola");
+  created.push(lola);
+  assert.equal((await save(lola, history)).status, 200);
+  const version = await conflict(await save(lola, fewer(history)));
+  await call(deleteHistory, { method: "DELETE", cookie: lola.cookie, body: { confirmar: true } });
+
+  const answer = await save(lola, fewer(history), { version });
+  assert.equal(answer.status, 409);
+  assert.deepEqual(await answer.json(), { error: "reemplazo_requiere_confirmacion" });
+  assert.deepEqual(await counts(lola), [0, 0, 0, 0]);
+  assert.equal((await save(lola, fewer(history))).status, 200);
+});
+
+test("el uso normal no pide confirmación", async () => {
+  const kika = await createPerson("kika");
+  created.push(kika);
+  const empty = { ...history, puesto: "", intentos: history.intentos.slice(0, 1), repasos: [] };
+  assert.equal((await save(kika, empty)).status, 200);
+
+  // Repetir, incluso con una versión vieja, no pide nada.
+  assert.equal((await save(kika, empty)).status, 200);
+  assert.equal((await save(kika, empty, { version: crypto.randomUUID() })).status, 200);
+
+  // Añadir puesto, hecho, atribución, decisión, respuestas y repasos.
+  const more: SavedHistory = {
+    ...history,
+    decisionAmbigua: "yo",
+    versionHechos: history.versionHechos + 1,
+    hechos: [...history.hechos, { ...history.hechos[0]!, id: "nuevo", atribucion: "yo" }],
+  };
+  assert.equal((await save(kika, more)).status, 200);
+  assert.deepEqual((await saved(kika)).map(comparable), [comparable(more)]);
+
+  // Añadir un hecho en el caso de ejemplo, como lo hace la pantalla.
+  const sample = practicedSampleState();
+  assert.equal((await save(kika, historyFromGuestState(sample))).status, 200);
+  const extended = apply(sample, [
+    { type: "ADD_CUSTOM_FACT", text: "Documenté el servicio.", confirmImmediately: true },
+  ]);
+  assert.equal((await save(kika, historyFromGuestState(extended))).status, 200);
 });
 
 test("si la sesión cambió de cuenta, no lee, guarda ni borra", async () => {
