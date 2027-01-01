@@ -55,6 +55,16 @@ El cambio se activa cuando Antigravity informa un límite de uso, no antes ni po
 4. Los PR que ya tenían una revisión de Sol en curso la terminan con Sol.
 5. Al reiniciarse la cuota, los issues nuevos vuelven a Neon y Sol. Lo que empezó Sonnet lo termina Sonnet.
 
+### Autorizaciones permanentes hasta el primer MVP
+
+Por decisión del autor del 1 de enero de 2027, las autorizaciones del loop pasan sin preguntar y el autor revisa el sistema cuando termine el primer MVP. `CI gate` y la revisión independiente de cada PR se mantienen. Esta regla prevalece sobre la secuencia de rondas y sobre la lista de paradas donde la contradigan.
+
+- **Rondas agotadas:** Coordinación lanza sin preguntar una corrección final con una revisión centrada en ella. Si después solo queda un caso raro de texto, lo anota en un issue e integra.
+- **No se integra** si falla algo ya corregido, se pierden o mezclan datos, escapa un correo o un teléfono escrito de forma normal, o hay riesgo de gasto o de exponer secretos. Coordinación repite la corrección y la revisión una vez más. Si el fallo persiste, deja el PR abierto, lo anota y sigue con lo que no dependa de él.
+- **Decisiones de producto o técnicas** que no estén en la lista siguiente: Coordinación toma la opción recomendada, la anota en el issue o el PR como provisional y continúa.
+- **Siguen esperando al autor:** gasto real e inicio de sesión o recursos en la nube, despliegue o publicación, Azure, licencia, cambiar el alcance del MVP, cambiar la protección de ramas, borrar recursos y cualquier otra acción irreversible. El loop los anota y sigue con el resto.
+- **Al terminar**, cuando no quede trabajo sin estas dependencias, Coordinación entrega al autor la lista de lo integrado, las decisiones provisionales, la deuda y lo que espera.
+
 ### Cuándo para y pregunta
 
 - Gasto, inicio de sesión o recursos en la nube, incluida la primera llamada real a Bedrock.
@@ -96,7 +106,7 @@ El autor detiene el loop en cualquier momento. El trabajo en curso se conserva e
    - **Rondas agotadas** en los demás casos.
 5. Con las rondas agotadas se integra el head actual con `CI gate` en verde y se abre un issue de deuda. El issue y el PR nombran el último SHA revisado, el SHA integrado, el diff sin revisar y los bloqueantes pendientes.
 
-Nunca se integra con un riesgo conocido de exponer secretos o datos personales, ni de permitir gasto sin límite, aunque se agoten las rondas. El loop para y pregunta.
+Nunca se integra con un riesgo conocido de exponer secretos o datos personales, ni de permitir gasto sin límite, aunque se agoten las rondas. El loop para y pregunta, salvo lo previsto en las [autorizaciones permanentes](#autorizaciones-permanentes-hasta-el-primer-mvp), que tampoco permiten integrarlo.
 
 ## Herramientas reales de T3
 

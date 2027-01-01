@@ -84,6 +84,28 @@
         "launch_new_delegate_with_own_worktree"
       ],
       "startFromMainOnlyIf": "no_pending_changes_and_no_own_commits"
+    },
+    "standingAuthorization": {
+      "since": "2027-01-01",
+      "until": "first_mvp",
+      "authorReview": "after_first_mvp",
+      "keepGates": [
+        "ci_gate",
+        "independent_review"
+      ],
+      "roundsExhausted": "one_focused_correction_and_review_without_asking",
+      "rareTextCaseLeft": "open_issue_and_merge",
+      "blockingFailureLeft": "one_more_round_then_park_and_continue",
+      "productDecisions": "take_recommended_and_record_as_provisional",
+      "stillNeedsAuthor": [
+        "cloud_spend_or_login",
+        "deployment",
+        "azure_activation",
+        "license",
+        "mvp_scope",
+        "branch_protection",
+        "irreversible_action"
+      ]
     }
   },
   "localStateIgnoredByGit": [
