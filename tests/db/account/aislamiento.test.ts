@@ -29,7 +29,7 @@ assert.match(url, /^http:\/\/(localhost|127\.0\.0\.1):/, "estas pruebas solo cor
 process.env.AMPLIFY_BACKEND_URL = url;
 process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY = key;
 
-const APP = "http://app.test";
+const APP = "https://app.test";
 const PASSWORD = "contrasena-ficticia-123";
 const TABLES = ["preparaciones", "hechos", "intentos", "repasos"] as const;
 
@@ -37,10 +37,11 @@ type Handler = (request: Request) => Promise<Response>;
 
 function call(
   handler: Handler,
-  { method = "POST", body, cookie, origin = APP }: {
+  { method = "POST", body, cookie, account, origin = APP }: {
     method?: string;
     body?: unknown;
     cookie?: string;
+    account?: string;
     origin?: string;
   } = {},
 ): Promise<Response> {
@@ -50,6 +51,9 @@ function call(
     headers["content-type"] = "application/json";
   }
   if (cookie) headers.cookie = cookie;
+  // La cuenta que la persona tiene a la vista.
+  const seen = account ?? (cookie ? accounts.get(cookie) : undefined);
+  if (seen) headers["x-cuenta-vista"] = seen;
   return handler(
     new Request(`${APP}/api/cuenta`, {
       method,
@@ -59,8 +63,11 @@ function call(
   );
 }
 
+const accounts = new Map<string, string>();
+
 interface Person {
   readonly email: string;
+  readonly id: string;
   readonly cookie: string;
   readonly data: ReturnType<typeof createClient>;
 }
@@ -74,7 +81,10 @@ async function createPerson(label: string): Promise<Person> {
   const data = createClient(url, key);
   const { error } = await data.auth.signIn.email({ email, password: PASSWORD });
   assert.equal(error, null);
-  return { email, cookie: setCookie.split(";")[0]!, data };
+  const id = (await data.auth.getSession()).data.session!.user.id;
+  const cookie = setCookie.split(";")[0]!;
+  accounts.set(cookie, id);
+  return { email, id, cookie, data };
 }
 
 async function deletionLink(email: string): Promise<string> {
@@ -352,16 +362,129 @@ test("un fallo a medias no deja datos parciales", async () => {
   assert.deepEqual(await counts(beto), [0, 0, 0, 0]);
 });
 
+interface Answer {
+  readonly error?: string;
+  readonly version?: string;
+}
+
+async function conflict(answer: Response): Promise<string> {
+  assert.equal(answer.status, 409);
+  const body = (await answer.json()) as Answer;
+  assert.equal(body.error, "reemplazo_requiere_confirmacion");
+  assert.ok(body.version);
+  return body.version;
+}
+
+const fewer = (source: SavedHistory): SavedHistory => ({
+  ...source,
+  intentos: source.intentos.slice(0, 1),
+  repasos: [],
+});
+
 test("reemplazar lo guardado exige confirmación", async () => {
   const before = await saved(ana);
-  const fewer = { ...history, intentos: history.intentos.slice(0, 1), repasos: [] };
-  assert.equal((await save(ana, fewer)).status, 409);
+  const version = await conflict(await save(ana, fewer(history)));
   assert.deepEqual(await saved(ana), before);
-  assert.equal((await save(ana, fewer, { reemplazar: true })).status, 200);
-  assert.equal((await saved(ana))[0]!.intentos.length, 1);
-  assert.equal((await rows(ana, "repasos")).length, 0);
+  assert.equal((await save(ana, fewer(history), { version })).status, 200);
+  assert.deepEqual((await saved(ana)).map(comparable), [comparable(fewer(history))]);
   assert.equal((await save(ana, history)).status, 200);
-  assert.equal((await saved(ana))[0]!.intentos.length, history.intentos.length);
+  assert.deepEqual((await saved(ana)).map(comparable), [comparable(history)]);
+});
+
+test("una confirmación no borra lo que se guardó después del aviso", async () => {
+  const dora = await createPerson("dora");
+  created.push(dora);
+  assert.equal((await save(dora, history)).status, 200);
+  const version = await conflict(await save(dora, fewer(history)));
+
+  // Otra sesión de la misma cuenta guarda una respuesta nueva.
+  const later = {
+    ...history,
+    intentos: [
+      ...history.intentos,
+      { ...history.intentos[0]!, id: "posterior", creadoEn: "2026-12-31T23:00:00.000Z" },
+    ],
+  };
+  assert.equal((await save(dora, later)).status, 200);
+
+  const again = await conflict(await save(dora, fewer(history), { version }));
+  assert.notEqual(again, version);
+  assert.equal((await saved(dora))[0]!.intentos.length, later.intentos.length);
+  assert.equal((await save(dora, fewer(history), { version: again })).status, 200);
+  assert.equal((await saved(dora))[0]!.intentos.length, 1);
+});
+
+test("si la sesión cambió de cuenta, no lee, guarda ni borra", async () => {
+  const eva = await createPerson("eva");
+  const fran = await createPerson("fran");
+  created.push(eva, fran);
+  assert.equal((await save(fran, history)).status, 200);
+  const before = await Promise.all(TABLES.map((table) => rows(fran, table)));
+
+  // La pestaña sigue mostrando a Eva, pero el navegador ya tiene la sesión de Fran.
+  for (const [handler, method, body] of [
+    [loadHistory, "GET", undefined],
+    [saveHistory, "PUT", { historial: fewer(history) }],
+    [deleteHistory, "DELETE", { confirmar: true }],
+    [deleteAccount, "POST", { confirmar: true, contrasena: PASSWORD }],
+  ] as const) {
+    for (const account of [eva.id, ""]) {
+      const answer = await call(handler, { method, body, cookie: fran.cookie, account });
+      assert.equal(answer.status, 409, method);
+      assert.deepEqual(await answer.json(), { error: "cuenta_distinta" });
+    }
+  }
+  assert.deepEqual(await Promise.all(TABLES.map((table) => rows(fran, table))), before);
+  assert.deepEqual(await counts(eva), [0, 0, 0, 0]);
+});
+
+test("lo guardado queda siempre igual a la instantánea aceptada", async () => {
+  const gael = await createPerson("gael");
+  created.push(gael);
+  assert.equal((await save(gael, history)).status, 200);
+
+  // Mismo momento, pregunta y texto, pero otra habilidad y otra revisión.
+  const other = (skill: string) =>
+    skill === "presentarse" ? "explicar-proyecto" : "presentarse";
+  const changed: SavedHistory = {
+    ...history,
+    intentos: history.intentos.map((attempt) => ({
+      ...attempt,
+      habilidad: other(attempt.habilidad),
+      revision: { ...attempt.revision, nextTurnTip: "Otro consejo." },
+    })),
+    repasos: history.repasos.map((review) => ({ ...review, habilidad: other(review.habilidad) })),
+  };
+  const first = await save(gael, changed);
+  if (first.status === 409) {
+    const { version } = (await first.json()) as Answer;
+    assert.equal((await save(gael, changed, { version })).status, 200);
+  } else {
+    assert.equal(first.status, 200);
+  }
+  assert.deepEqual((await saved(gael)).map(comparable), [comparable(changed)]);
+
+  // Repetir sin cambios no pide nada ni duplica.
+  const total = await counts(gael);
+  assert.equal((await save(gael, changed)).status, 200);
+  assert.deepEqual(await counts(gael), total);
+  assert.deepEqual((await saved(gael)).map(comparable), [comparable(changed)]);
+});
+
+test("una preparación ilegible se anuncia en vez de omitirse", async () => {
+  const hugo = await createPerson("hugo");
+  created.push(hugo);
+  assert.equal((await save(hugo, history)).status, 200);
+  const blank = await hugo.data.from("hechos").update({ texto: " " }).not("id", "is", null);
+  assert.equal(blank.error, null);
+  const answer = await call(loadHistory, { method: "GET", cookie: hugo.cookie });
+  const { preparaciones } = (await answer.json()) as {
+    preparaciones: { caso: string; historial: unknown }[];
+  };
+  assert.deepEqual(
+    preparaciones.map(({ caso, historial }) => ({ caso, historial })),
+    [{ caso: "custom", historial: null }],
+  );
 });
 
 test("rechaza otro origen y tamaños excesivos", async () => {
@@ -390,8 +513,9 @@ test("entrar, salir y borrar datos y cuenta", async () => {
   const entered = await call(signIn, { body: { correo: carla.email, contrasena: PASSWORD } });
   assert.equal(entered.status, 200);
   const cookie = entered.headers.getSetCookie()[0]!.split(";")[0]!;
+  accounts.set(cookie, carla.id);
   const session = await call(readSession, { method: "GET", cookie });
-  assert.deepEqual(await session.json(), { correo: carla.email });
+  assert.deepEqual(await session.json(), { correo: carla.email, cuenta: carla.id });
 
   const out = await call(signOut, { cookie });
   assert.equal(out.status, 200);

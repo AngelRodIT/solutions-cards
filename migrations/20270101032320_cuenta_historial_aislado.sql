@@ -14,6 +14,8 @@ create table public.preparaciones (
   version_hechos   integer not null check (version_hechos >= 1),
   creado_en        timestamptz not null default now(),
   actualizado_en   timestamptz not null default now(),
+  -- Cambia en cada guardado: identifica lo que la persona vio antes de confirmar.
+  marca            uuid not null default gen_random_uuid(),
   unique (owner_id, caso),
   unique (id, owner_id)
 );
@@ -131,8 +133,10 @@ grant select, insert, update, delete on public.intentos to authenticated;
 grant select, insert, update, delete on public.repasos to authenticated;
 
 -- Guarda la instantánea de un navegador en una sola transacción. SECURITY INVOKER:
--- las políticas RLS se aplican a quien llama. Repetir la llamada no duplica.
-create function public.guardar_historial(p_historial jsonb, p_reemplazar boolean default false)
+-- las políticas RLS se aplican a quien llama. Repetir la llamada no duplica y lo
+-- guardado queda igual a la instantánea. Reemplazar algo que la instantánea no
+-- tiene exige la marca vigente (p_version).
+create function public.guardar_historial(p_historial jsonb, p_version uuid default null)
 returns jsonb
 language plpgsql
 security invoker
@@ -142,6 +146,7 @@ declare
   v_owner text := (select auth.uid());
   v_caso  text := p_historial ->> 'caso';
   v_prep  uuid;
+  v_marca uuid;
   v_nueva boolean;
   v_repasos integer;
 begin
@@ -161,19 +166,22 @@ begin
   v_nueva := found;
 
   -- El bloqueo serializa dos guardados simultáneos de la misma preparación.
-  select p.id into v_prep
+  select p.id, p.marca into v_prep, v_marca
     from public.preparaciones p
    where p.owner_id = v_owner and p.caso = v_caso
      for update;
 
-  if not v_nueva and not coalesce(p_reemplazar, false) and (
+  if not v_nueva and p_version is distinct from v_marca and (
     exists (
       select 1 from public.intentos i
        where i.preparacion_id = v_prep and not exists (
          select 1 from jsonb_array_elements(p_historial -> 'intentos') x
           where (x ->> 'creadoEn')::timestamptz = i.creado_en
             and x ->> 'preguntaId' = i.pregunta_id
-            and x ->> 'texto' = i.texto))
+            and x ->> 'habilidad' = i.habilidad
+            and x ->> 'turno' = i.turno
+            and x ->> 'texto' = i.texto
+            and x ->> 'apoyoMaximo' = i.apoyo_maximo))
     or exists (
       select 1 from public.hechos h
        where h.preparacion_id = v_prep and not exists (
@@ -186,7 +194,7 @@ begin
           where x ->> 'habilidad' = r.habilidad
             and (x ->> 'programadoEn')::timestamptz >= r.programado_en))
   ) then
-    return jsonb_build_object('estado', 'conflicto');
+    return jsonb_build_object('estado', 'conflicto', 'version', v_marca);
   end if;
 
   update public.preparaciones
@@ -194,7 +202,8 @@ begin
          puesto = p_historial ->> 'puesto',
          decision_ambigua = p_historial ->> 'decisionAmbigua',
          version_hechos = (p_historial ->> 'versionHechos')::integer,
-         actualizado_en = now()
+         actualizado_en = now(),
+         marca = gen_random_uuid()
    where id = v_prep;
 
   delete from public.repasos where preparacion_id = v_prep;
@@ -203,8 +212,7 @@ begin
    where i.preparacion_id = v_prep and not exists (
      select 1 from jsonb_array_elements(p_historial -> 'intentos') x
       where (x ->> 'creadoEn')::timestamptz = i.creado_en
-        and x ->> 'preguntaId' = i.pregunta_id
-        and x ->> 'texto' = i.texto);
+        and x ->> 'preguntaId' = i.pregunta_id);
 
   delete from public.hechos where preparacion_id = v_prep;
 
@@ -221,7 +229,15 @@ begin
          x ->> 'modalidad', x ->> 'texto', x ->> 'apoyoMaximo',
          (x ->> 'versionHechos')::integer, x -> 'revision', (x ->> 'creadoEn')::timestamptz
     from jsonb_array_elements(p_historial -> 'intentos') x
-  on conflict (owner_id, preparacion_id, creado_en, pregunta_id) do nothing;
+  on conflict (owner_id, preparacion_id, creado_en, pregunta_id) do update
+    set habilidad      = excluded.habilidad,
+        turno          = excluded.turno,
+        pregunta_en    = excluded.pregunta_en,
+        modalidad      = excluded.modalidad,
+        texto          = excluded.texto,
+        apoyo_maximo   = excluded.apoyo_maximo,
+        version_hechos = excluded.version_hechos,
+        revision       = excluded.revision;
 
   insert into public.repasos
     (preparacion_id, intento_id, habilidad, fecha, programado_en, modalidad,
@@ -234,7 +250,8 @@ begin
     join public.intentos i
       on i.preparacion_id = v_prep
      and i.creado_en = (x ->> 'creadoEn')::timestamptz
-     and i.pregunta_id = x ->> 'preguntaId';
+     and i.pregunta_id = x ->> 'preguntaId'
+     and i.habilidad = r ->> 'habilidad';
   get diagnostics v_repasos = row_count;
 
   -- Un repaso sin su intento deshace todo el guardado.
@@ -246,5 +263,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.guardar_historial(jsonb, boolean) from public, anon;
-grant execute on function public.guardar_historial(jsonb, boolean) to authenticated;
+revoke execute on function public.guardar_historial(jsonb, uuid) from public, anon;
+grant execute on function public.guardar_historial(jsonb, uuid) to authenticated;

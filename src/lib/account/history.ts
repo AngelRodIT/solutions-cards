@@ -1,4 +1,6 @@
+import { stripContactFragments } from "../cv/contact-filter.ts";
 import { MAX_TARGET_ROLE_DISPLAY_LENGTH } from "../cv/limits.ts";
+import { deriveTargetRoleLabel } from "../cv/validation.ts";
 import {
   MAX_DRAFT_LENGTH,
   MAX_FACT_LENGTH,
@@ -13,6 +15,7 @@ import {
   isValidIsoCalendarDate,
   serializeGuestState,
   type AmbiguousDecision,
+  type AttemptReview,
   type CaseId,
   type GuestPracticeState,
   type NextReviewItem,
@@ -321,8 +324,34 @@ function clean(value: string, max: number): string {
   return value.replaceAll("\u0000", "").slice(0, max).toWellFormed();
 }
 
-function toSavedAttempt(attempt: PracticeAttempt): SavedAttempt {
+/**
+ * Quita de la revisión lo que venga de un hecho que ya no está confirmado. Las ideas y los
+ * hechos sin traducir son texto de hechos. La referencia, el consejo y las correcciones
+ * derivadas no se pueden atribuir a un hecho, así que salen solo si los hechos no cambiaron.
+ */
+function reviewToSave(
+  attempt: PracticeAttempt,
+  state: GuestPracticeState,
+  confirmed: ReadonlySet<string>,
+): AttemptReview {
   const { review } = attempt;
+  const current = attempt.factsVersion === state.factsVersion;
+  // Las correcciones simuladas de un CV propio son gramaticales: salen del texto escrito.
+  const keepCorrections =
+    current || (review.tutorMode === "simulated" && state.caseId === "custom");
+  const corrections = keepCorrections ? review.corrections : [];
+  return {
+    ...review,
+    outcomeKind: corrections.length > 0 ? review.outcomeKind : "reference_comparison",
+    communicatedIdeas: review.communicatedIdeas.filter((item) => confirmed.has(item.idea.trim())),
+    corrections,
+    referenceSentenceEn: current ? review.referenceSentenceEn : "",
+    untranslatedFacts: review.untranslatedFacts.filter((fact) => confirmed.has(fact.trim())),
+    nextTurnTip: current ? review.nextTurnTip : "",
+  };
+}
+
+function toSavedAttempt(attempt: PracticeAttempt, review: AttemptReview): SavedAttempt {
   const text = (value: string) => clean(value, MAX_REVIEW_TEXT);
   return {
     id: attempt.id,
@@ -356,8 +385,28 @@ function toSavedAttempt(attempt: PracticeAttempt): SavedAttempt {
 }
 
 /**
- * Lo único que sale del navegador: hechos confirmados, intentos enviados, repasos y la
- * etiqueta del puesto. Devuelve null si todavía no hay nada que guardar.
+ * El puesto que se guardaría: la primera línea de la vacante sin datos de contacto,
+ * recortada. Se filtra antes de recortar para que un correo cortado no se escape.
+ */
+export function roleToSave(state: GuestPracticeState): {
+  readonly role: string;
+  readonly contactRemoved: boolean;
+} {
+  const line =
+    (state.vacancyText || state.targetRole)
+      .split("\n")
+      .map((part) => part.replace(/\s+/g, " ").trim())
+      .find((part) => part.length > 0) ?? "";
+  const { keptText, omittedFragments } = stripContactFragments(line);
+  return {
+    role: clean(deriveTargetRoleLabel(keptText), MAX_TARGET_ROLE_DISPLAY_LENGTH),
+    contactRemoved: omittedFragments.length > 0,
+  };
+}
+
+/**
+ * Lo único que sale del navegador: hechos confirmados, intentos enviados, repasos y el
+ * puesto. Devuelve null si todavía no hay nada que guardar.
  */
 export function historyFromGuestState(state: GuestPracticeState): SavedHistory | null {
   const hechos: SavedFact[] = getConfirmedFacts(state.facts).map((fact) => ({
@@ -368,7 +417,10 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
     atribucion: fact.attribution === "yo" || fact.attribution === "equipo" ? fact.attribution : null,
     pagina: fact.sourcePage ?? null,
   }));
-  const intentos = state.attempts.map(toSavedAttempt);
+  const confirmed = new Set(getConfirmedFacts(state.facts).map((fact) => fact.text.trim()));
+  const intentos = state.attempts.map((attempt) =>
+    toSavedAttempt(attempt, reviewToSave(attempt, state, confirmed)),
+  );
   if (hechos.length + intentos.length === 0) return null;
 
   const attemptIds = new Set(intentos.map((attempt) => attempt.id));
@@ -387,7 +439,7 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
   return {
     caso: state.caseId,
     origen: state.sourceKind,
-    puesto: clean(state.targetRole.replace(/\s+/g, " "), MAX_TARGET_ROLE_DISPLAY_LENGTH),
+    puesto: roleToSave(state).role,
     decisionAmbigua: state.ambiguousDecision,
     versionHechos: state.factsVersion,
     hechos,

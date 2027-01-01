@@ -24,6 +24,8 @@ export function readBackendConfig(
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;
 const SESSION_COOKIE = "amplifygen3.session_token";
+// La cuenta que la pantalla muestra. Solo sirve para rechazar: el dueño sale de la sesión.
+const SEEN_ACCOUNT_HEADER = "x-cuenta-vista";
 
 function json(body: unknown, status = 200, cookies: readonly string[] = []): Response {
   const headers = new Headers({
@@ -36,9 +38,11 @@ function json(body: unknown, status = 200, cookies: readonly string[] = []): Res
 
 class Refusal extends Error {
   readonly status: number;
-  constructor(code: string, status: number) {
+  readonly details: Record<string, string>;
+  constructor(code: string, status: number, details: Record<string, string> = {}) {
     super(code);
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -52,18 +56,24 @@ function guarded(
     try {
       return await handle(request, config);
     } catch (error) {
-      if (error instanceof Refusal) return json({ error: error.message }, error.status);
+      if (error instanceof Refusal) {
+        return json({ error: error.message, ...error.details }, error.status);
+      }
       return json({ error: "servicio_no_disponible" }, 503);
     }
   };
 }
 
+// En Amplify Gen 3 el runtime ya devuelve a Host el dominio público, y todas sus URL son
+// https. Solo un host local admite http.
 function requireSameOrigin(request: Request): void {
-  const origin = request.headers.get("origin");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!origin || !host || !URL.canParse(origin) || new URL(origin).host !== host) {
-    throw new Refusal("origen_no_permitido", 403);
+  const host = request.headers.get("host");
+  if (host && URL.canParse(`https://${host}`)) {
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(`https://${host}`).hostname);
+    const expected = new URL(`${local ? "http" : "https"}://${host}`).origin;
+    if (request.headers.get("origin") === expected) return;
   }
+  throw new Refusal("origen_no_permitido", 403);
 }
 
 async function readBody(
@@ -105,17 +115,20 @@ interface SessionCookie {
   readonly value: string;
 }
 
+// Un backend desplegado usa __Host-, que otro subdominio no puede fijar (amplify.jsonc no
+// activa crossSubDomainCookies, que cambiaría el prefijo). El stack local es http.
+function sessionCookieName(config: BackendConfig): string {
+  return config.url.startsWith("https:") ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE;
+}
+
 function sessionCookie(request: Request, config: BackendConfig): SessionCookie | null {
-  // Con un backend https solo valen los nombres con prefijo, que otro subdominio no puede fijar.
-  const names = config.url.startsWith("https:")
-    ? [`__Host-${SESSION_COOKIE}`, `__Secure-${SESSION_COOKIE}`]
-    : [SESSION_COOKIE];
-  const pairs = (request.headers.get("cookie") ?? "").split(";").map((part) => part.trim());
-  for (const name of names) {
-    const value = pairs.find((pair) => pair.startsWith(`${name}=`))?.slice(name.length + 1);
-    if (value) return { name, value };
-  }
-  return null;
+  const name = sessionCookieName(config);
+  const value = (request.headers.get("cookie") ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .find((pair) => pair.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  return value ? { name, value } : null;
 }
 
 function setCookie(name: string, value: string, maxAge: number): string {
@@ -149,13 +162,13 @@ function callAuth(
 }
 
 /** La cookie de sesión que fijó el backend, reescrita para el dominio de la app. */
-function signedInCookie(answer: Response): string | null {
+function signedInCookie(answer: Response, config: BackendConfig): string | null {
   for (const line of answer.headers.getSetCookie()) {
     const [pair = "", ...attributes] = line.split(";");
     const separator = pair.indexOf("=");
     const name = pair.slice(0, separator).trim();
     const value = pair.slice(separator + 1);
-    if (!name.endsWith(SESSION_COOKIE) || !value) continue;
+    if (name !== sessionCookieName(config) || !value) continue;
     const maxAge = attributes
       .find((attribute) => attribute.trim().toLowerCase().startsWith("max-age="))
       ?.split("=")[1];
@@ -194,9 +207,11 @@ async function startSession(
       ? new Refusal("no_se_pudo_crear", 400)
       : new Refusal("credenciales_incorrectas", 401);
   }
-  const cookie = signedInCookie(answer);
+  const cookie = signedInCookie(answer, config);
   if (cookie === null) throw new Refusal("confirma_tu_correo", 403);
-  return json({ correo: email }, 200, [cookie]);
+  const { user } = (await answer.json()) as { user?: { id?: string } };
+  if (!user?.id) throw new Refusal("servicio_no_disponible", 503);
+  return json({ correo: email, cuenta: user.id }, 200, [cookie]);
 }
 
 export const register = guarded((request, config) =>
@@ -222,7 +237,7 @@ export const signOut = guarded(async (request, config) => {
 
 export const readSession = guarded(async (request, config) => {
   const cookie = sessionCookie(request, config);
-  if (cookie === null) return json({ correo: null });
+  if (cookie === null) return json({ correo: null, cuenta: null });
   const auth = createServerAuth({
     baseUrl: `${config.url}/auth`,
     publishableKey: config.key,
@@ -230,34 +245,54 @@ export const readSession = guarded(async (request, config) => {
   });
   const { data, error } = await auth.getUser();
   if (error && error.status !== 401) throw new Refusal("servicio_no_disponible", 503);
-  return json({ correo: data.user?.email ?? null });
+  return json({ correo: data.user?.email ?? null, cuenta: data.user?.id ?? null });
 });
 
-/** Cliente de datos con el JWT de la sesión verificada: RLS decide qué filas ve. */
-async function ownData(request: Request, config: BackendConfig) {
+/**
+ * Verifica la sesión contra el backend y que sea la cuenta que la persona está viendo:
+ * otra pestaña pudo cambiarla. Si no coincide no se hace nada.
+ */
+async function verifiedSession(request: Request, config: BackendConfig) {
   const cookie = sessionCookie(request, config);
   if (cookie === null) throw new Refusal("sin_sesion", 401);
   const answer = await callAuth(config, "token", { cookie });
   if (answer.status === 401 || answer.status === 403) throw new Refusal("sin_sesion", 401);
   const token = answer.ok ? ((await answer.json()) as { token?: unknown }).token : null;
   if (typeof token !== "string") throw new Refusal("servicio_no_disponible", 503);
+  // El JWT llega directo del backend: basta leer su sujeto.
+  const { sub } = JSON.parse(
+    Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+  ) as { sub?: unknown };
+  if (typeof sub !== "string") throw new Refusal("servicio_no_disponible", 503);
+  if (request.headers.get(SEEN_ACCOUNT_HEADER) !== sub) throw new Refusal("cuenta_distinta", 409);
+  return { cookie, token };
+}
+
+/** Cliente de datos con el JWT de la sesión verificada: RLS decide qué filas ve. */
+async function ownData(request: Request, config: BackendConfig) {
+  const { token } = await verifiedSession(request, config);
   return createClient(config.url, config.key, { webTokenProvider: () => token });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export const saveHistory = guarded(async (request, config) => {
-  const body = await readBody(request, ["historial", "reemplazar"], MAX_HISTORY_BYTES);
+  const body = await readBody(request, ["historial", "version"], MAX_HISTORY_BYTES);
   const history = parseHistory(body.historial);
-  if (history === null || (body.reemplazar !== undefined && typeof body.reemplazar !== "boolean")) {
+  const version = body.version ?? null;
+  if (history === null || (version !== null && (typeof version !== "string" || !UUID.test(version)))) {
     throw new Refusal("historial_invalido", 400);
   }
   const data = await ownData(request, config);
   const result = await data.rpc("guardar_historial", {
     p_historial: history,
-    p_reemplazar: body.reemplazar === true,
+    p_version: version,
   });
   if (result.error) throw new Refusal("servicio_no_disponible", 503);
-  const { estado } = result.data as { estado?: string };
-  if (estado === "conflicto") throw new Refusal("reemplazo_requiere_confirmacion", 409);
+  const saved = result.data as { estado?: string; version?: string };
+  if (saved.estado === "conflicto") {
+    throw new Refusal("reemplazo_requiere_confirmacion", 409, { version: saved.version ?? "" });
+  }
   return json({ ok: true });
 });
 
@@ -361,10 +396,12 @@ export const loadHistory = guarded(async (request, config) => {
     )
     .order("actualizado_en", { ascending: false });
   if (result.error) throw new Refusal("servicio_no_disponible", 503);
-  const preparaciones = (result.data as unknown as PreparationRow[]).flatMap((row) => {
-    const historial = historyFromRow(row);
-    return historial === null ? [] : [{ actualizadoEn: row.actualizado_en, historial }];
-  });
+  // Lo que no se puede leer se anuncia con historial null, no se omite.
+  const preparaciones = (result.data as unknown as PreparationRow[]).map((row) => ({
+    actualizadoEn: row.actualizado_en,
+    caso: row.caso,
+    historial: historyFromRow(row),
+  }));
   return json({ preparaciones });
 });
 
@@ -398,8 +435,7 @@ export const deleteAccount = guarded(async (request, config) => {
     throw new Refusal("contrasena_incorrecta", 400);
   }
   const proof = confirming ? { token: deletionToken(body.enlace) } : { password };
-  const cookie = sessionCookie(request, config);
-  if (cookie === null) throw new Refusal("sin_sesion", 401);
+  const { cookie } = await verifiedSession(request, config);
   const answer = await callAuth(config, "delete-user", { body: proof, cookie });
   if (!answer.ok) {
     if (answer.status === 401) throw new Refusal("sin_sesion", 401);

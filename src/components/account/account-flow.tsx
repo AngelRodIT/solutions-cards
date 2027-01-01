@@ -9,6 +9,7 @@ import {
   guestStateFromHistory,
   hasLocalWork,
   historyFromGuestState,
+  roleToSave,
   type SavedHistory,
 } from "@/lib/account/history.ts";
 import { GUEST_STORAGE_KEY, saveGuestState } from "@/lib/practice";
@@ -16,19 +17,28 @@ import styles from "./account.module.css";
 
 interface SavedItem {
   readonly actualizadoEn: string;
-  readonly historial: SavedHistory;
+  readonly caso: string;
+  // null: lo guardado no se puede leer.
+  readonly historial: SavedHistory | null;
+}
+
+interface Account {
+  readonly correo: string;
+  readonly cuenta: string;
 }
 
 interface ApiData {
   readonly error?: string;
   readonly correo?: string | null;
+  readonly cuenta?: string | null;
+  readonly version?: string;
   readonly preparaciones?: readonly SavedItem[];
   readonly correoEnviado?: boolean;
 }
 
 type Confirmation =
-  | { readonly kind: "reemplazar" }
-  | { readonly kind: "recuperar"; readonly item: SavedItem; readonly raw: string | null }
+  | { readonly kind: "reemplazar"; readonly version: string }
+  | { readonly kind: "recuperar"; readonly caso: string; readonly raw: string | null }
   | { readonly kind: "borrar-datos" }
   | { readonly kind: "borrar-cuenta"; readonly emailSent: boolean };
 
@@ -47,6 +57,8 @@ const ERRORS: Readonly<Record<string, string>> = {
   confirma_tu_correo: "Confirma tu correo y después entra.",
   demasiados_intentos: "Demasiados intentos. Espera un momento.",
   sin_sesion: "Tu sesión terminó. Entra de nuevo.",
+  cuenta_distinta:
+    "En este navegador ahora está abierta otra cuenta. No hicimos nada. Revisa cuál es antes de repetir.",
   historial_invalido: "No pudimos guardar este historial. Lo de tu navegador no cambió.",
   peticion_demasiado_grande: "Tu historial supera el tamaño que podemos guardar.",
   contrasena_incorrecta: "La contraseña no coincide.",
@@ -57,11 +69,16 @@ async function api(
   path: string,
   method = "GET",
   body?: unknown,
+  account?: Account,
 ): Promise<{ readonly ok: boolean; readonly data: ApiData }> {
   try {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["content-type"] = "application/json";
+    // La cuenta que está a la vista: el servidor rechaza si la sesión ya es otra.
+    if (account) headers["x-cuenta-vista"] = account.cuenta;
     const answer = await fetch(`/api/cuenta/${path}`, {
       method,
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { ok: answer.ok, data: (await answer.json()) as ApiData };
@@ -95,11 +112,13 @@ const WHAT_IS_SAVED = (
     <b>Se guarda</b>
     <p className="small">
       Hechos confirmados, respuestas enviadas en texto con sus correcciones, ayuda usada,
-      repasos y el nombre del puesto.
+      repasos y la primera línea del puesto o vacante (hasta 120 caracteres, sin los datos de
+      contacto que detectamos).
     </p>
     <b className={styles.sideTitle}>No se guarda</b>
     <p className="small">
-      El PDF ni el texto completo de tu CV, la vacante completa, tus borradores ni audio.
+      El PDF ni el texto completo de tu CV, el resto de la vacante, hechos sin confirmar,
+      borradores ni audio. Tus respuestas se guardan tal como las escribiste.
     </p>
   </div>
 );
@@ -107,7 +126,8 @@ const WHAT_IS_SAVED = (
 export function AccountFlow({ configured }: { readonly configured: boolean }) {
   const { hydrated, state } = useGuestPractice();
   // undefined: comprobando; null: sin sesión.
-  const [email, setEmail] = useState<string | null | undefined>(undefined);
+  const [account, setAccount] = useState<Account | null | undefined>(undefined);
+  const [sessionCheck, setSessionCheck] = useState(0);
   const [mode, setMode] = useState<"crear" | "entrar">("crear");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -116,34 +136,51 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
   const [secret, setSecret] = useState("");
 
   const fail = useCallback((error: string | undefined) => {
-    if (error === "sin_sesion") {
-      setEmail(null);
-      setMode("entrar");
+    if (error === "sin_sesion" || error === "cuenta_distinta") {
       setSaved(null);
       setConfirmation(null);
+      setSecret("");
+    }
+    if (error === "sin_sesion") {
+      setAccount(null);
+      setMode("entrar");
+    }
+    if (error === "cuenta_distinta") {
+      setAccount(undefined);
+      setSessionCheck((count) => count + 1);
     }
     setNotice({ text: ERRORS[error ?? ""] ?? ERRORS.servicio_no_disponible!, failed: true });
   }, []);
 
-  const loadSaved = useCallback(async () => {
-    const { ok, data } = await api("historial");
-    if (ok) setSaved(data.preparaciones ?? []);
-    else fail(data.error);
-  }, [fail]);
+  const loadSaved = useCallback(
+    async (current: Account) => {
+      const { ok, data } = await api("historial", "GET", undefined, current);
+      if (!ok) {
+        fail(data.error);
+        return null;
+      }
+      const items = data.preparaciones ?? [];
+      setSaved(items);
+      return items;
+    },
+    [fail],
+  );
 
   useEffect(() => {
     if (!configured) return;
     let active = true;
     void api("sesion").then(({ ok, data }) => {
       if (!active) return;
-      setEmail(ok ? (data.correo ?? null) : null);
+      const current =
+        data.correo && data.cuenta ? { correo: data.correo, cuenta: data.cuenta } : null;
+      setAccount(current);
       if (!ok) fail(data.error);
-      else if (data.correo) void loadSaved();
+      else if (current) void loadSaved(current);
     });
     return () => {
       active = false;
     };
-  }, [configured, fail, loadSaved]);
+  }, [configured, sessionCheck, fail, loadSaved]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -168,16 +205,17 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
         correo: form.get("correo"),
         contrasena: form.get("contrasena"),
       });
-      if (!ok) return fail(data.error);
-      setEmail(data.correo ?? null);
-      await loadSaved();
+      if (!ok || !data.correo || !data.cuenta) return fail(data.error);
+      const current = { correo: data.correo, cuenta: data.cuenta };
+      setAccount(current);
+      await loadSaved(current);
     });
   }
 
   function leave() {
     void run(async () => {
       const { ok, data } = await api("salir", "POST", {});
-      setEmail(null);
+      setAccount(null);
       setMode("entrar");
       setSaved(null);
       closeConfirmation();
@@ -186,55 +224,64 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
     });
   }
 
-  function save(replace: boolean) {
+  function save(current: Account, version?: string) {
     void run(async () => {
       const history = historyFromGuestState(getLatestGuestState());
       if (history === null) {
         setNotice({ text: "Todavía no hay hechos confirmados ni respuestas que guardar." });
         return;
       }
-      const { ok, data } = await api("historial", "PUT", {
-        historial: history,
-        reemplazar: replace,
-      });
-      if (data.error === "reemplazo_requiere_confirmacion") {
-        setConfirmation({ kind: "reemplazar" });
+      const { ok, data } = await api("historial", "PUT", { historial: history, version }, current);
+      if (data.error === "reemplazo_requiere_confirmacion" && data.version) {
+        setConfirmation({ kind: "reemplazar", version: data.version });
+        if (version) {
+          setNotice({
+            text: "Lo guardado cambió desde el aviso. Revísalo antes de confirmar.",
+            failed: true,
+          });
+        }
+        await loadSaved(current);
         return;
       }
       closeConfirmation();
       if (!ok) return fail(data.error);
       setNotice({ text: "Historial guardado en tu cuenta." });
-      await loadSaved();
+      await loadSaved(current);
     });
   }
 
-  function recover(item: SavedItem, confirmedRaw?: string | null) {
-    setNotice(null);
-    const raw = readLocalRaw();
-    // Si otra pestaña cambió los datos después de confirmar, se vuelve a preguntar.
-    if (hasLocalWork(raw) && confirmedRaw !== raw) {
-      setConfirmation({ kind: "recuperar", item, raw });
-      return;
-    }
-    closeConfirmation();
-    const recovered = guestStateFromHistory(item.historial);
-    let stored = false;
-    try {
-      stored = recovered !== null && saveGuestState(window.localStorage, recovered);
-    } catch {
-      stored = false;
-    }
-    if (!stored) {
-      setNotice({ text: "No pudimos escribir en este navegador.", failed: true });
-      return;
-    }
-    getLatestGuestState();
-    setNotice({ text: "Historial recuperado en este navegador.", recovered: true });
+  function recover(current: Account, caso: string, confirmedRaw?: string | null) {
+    void run(async () => {
+      // Se vuelve a leer: comprueba la sesión y trae lo último guardado.
+      const items = await loadSaved(current);
+      if (items === null) return;
+      const history = items.find((item) => item.caso === caso)?.historial;
+      const raw = readLocalRaw();
+      // Si otra pestaña cambió los datos después de confirmar, se vuelve a preguntar.
+      if (history && hasLocalWork(raw) && confirmedRaw !== raw) {
+        setConfirmation({ kind: "recuperar", caso, raw });
+        return;
+      }
+      closeConfirmation();
+      const recovered = history ? guestStateFromHistory(history) : null;
+      let stored = false;
+      try {
+        stored = recovered !== null && saveGuestState(window.localStorage, recovered);
+      } catch {
+        stored = false;
+      }
+      if (!stored) {
+        setNotice({ text: "No pudimos recuperar ese historial aquí.", failed: true });
+        return;
+      }
+      getLatestGuestState();
+      setNotice({ text: "Historial recuperado en este navegador.", recovered: true });
+    });
   }
 
-  function deleteData() {
+  function deleteData(current: Account) {
     void run(async () => {
-      const { ok, data } = await api("historial", "DELETE", { confirmar: true });
+      const { ok, data } = await api("historial", "DELETE", { confirmar: true }, current);
       closeConfirmation();
       if (!ok) return fail(data.error);
       setSaved([]);
@@ -242,13 +289,19 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
     });
   }
 
-  function deleteAccount(event: FormEvent<HTMLFormElement>, emailSent: boolean) {
+  function deleteAccount(
+    event: FormEvent<HTMLFormElement>,
+    current: Account,
+    emailSent: boolean,
+  ) {
     event.preventDefault();
     void run(async () => {
-      const { ok, data } = await api("eliminar", "POST", {
-        confirmar: true,
-        [emailSent ? "enlace" : "contrasena"]: secret,
-      });
+      const { ok, data } = await api(
+        "eliminar",
+        "POST",
+        { confirmar: true, [emailSent ? "enlace" : "contrasena"]: secret },
+        current,
+      );
       if (!ok) return fail(data.error);
       setSecret("");
       if (data.correoEnviado) {
@@ -256,7 +309,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
         return;
       }
       setConfirmation(null);
-      setEmail(null);
+      setAccount(null);
       setMode("crear");
       setSaved(null);
       setNotice({
@@ -266,6 +319,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
   }
 
   const local = hydrated ? historyFromGuestState(state) : null;
+  const role = local === null ? null : roleToSave(state);
 
   return (
     <div className="layout">
@@ -308,9 +362,9 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                 </Link>
               </div>
             </>
-          ) : email === undefined ? (
+          ) : account === undefined ? (
             <p role="status">Comprobando tu sesión…</p>
-          ) : email === null ? (
+          ) : account === null ? (
             <>
               <h2>{mode === "crear" ? "Crear cuenta" : "Entrar"}</h2>
               <form className="stack" method="post" onSubmit={enter}>
@@ -366,7 +420,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
             <>
               <div className="between">
                 <p>
-                  Entraste como <strong>{email}</strong>
+                  Entraste como <strong>{account.correo}</strong>
                 </p>
                 <button type="button" className="link" disabled={busy} onClick={leave}>
                   Salir
@@ -380,6 +434,20 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                     ? "En este navegador todavía no hay hechos confirmados ni respuestas."
                     : `En este navegador: ${describe(local)}.`}
                 </p>
+                {role !== null && (
+                  <p className="small">
+                    {role.role ? (
+                      <>
+                        Puesto que se guardará: <strong>{role.role}</strong>
+                        {role.contactRemoved && " (sin los datos de contacto)"}
+                      </>
+                    ) : role.contactRemoved ? (
+                      "No se guardará el puesto: esa línea tiene datos de contacto."
+                    ) : (
+                      "No se guardará ningún puesto."
+                    )}
+                  </p>
+                )}
                 {confirmation?.kind === "reemplazar" ? (
                   <div className="confirm-panel" role="region" aria-label="Confirmar reemplazo">
                     <div>
@@ -391,7 +459,12 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                       </p>
                     </div>
                     <div className="row">
-                      <button type="button" className="danger" disabled={busy} onClick={() => save(true)}>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={busy}
+                        onClick={() => save(account, confirmation.version)}
+                      >
                         Sí, reemplazar
                       </button>
                       <button type="button" className="secondary" onClick={closeConfirmation}>
@@ -405,7 +478,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                       type="button"
                       className="primary"
                       disabled={busy || local === null}
-                      onClick={() => save(false)}
+                      onClick={() => save(account)}
                     >
                       Guardar historial
                     </button>
@@ -416,7 +489,11 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
               <div className="rule stack">
                 <h2>Recuperar mi historial</h2>
                 {saved === null ? (
-                  <button type="button" className="secondary" onClick={() => void run(loadSaved)}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void run(async () => void (await loadSaved(account)))}
+                  >
                     Ver lo guardado
                   </button>
                 ) : saved.length === 0 ? (
@@ -424,26 +501,35 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                 ) : (
                   <div>
                     {saved.map((item) => (
-                      <div className={styles.saved} key={item.historial.caso}>
+                      <div className={styles.saved} key={item.caso}>
                         <div>
                           <strong>
-                            {item.historial.caso === "daniela-rios"
+                            {item.caso === "daniela-rios"
                               ? "Caso de ejemplo"
-                              : item.historial.puesto || "Mi preparación"}
+                              : item.historial?.puesto || "Mi preparación"}
                           </strong>
-                          <p className="small">
-                            {describe(item.historial)} · guardado el{" "}
-                            {new Date(item.actualizadoEn).toLocaleDateString("es-MX")}
-                          </p>
+                          {item.historial === null ? (
+                            <p className="small" role="alert">
+                              No pudimos leer lo guardado. No lo hemos borrado: puedes
+                              reemplazarlo al guardar o borrar tus datos guardados.
+                            </p>
+                          ) : (
+                            <p className="small">
+                              {describe(item.historial)} · guardado el{" "}
+                              {new Date(item.actualizadoEn).toLocaleDateString("es-MX")}
+                            </p>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy || !hydrated}
-                          onClick={() => recover(item)}
-                        >
-                          Recuperar
-                        </button>
+                        {item.historial !== null && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={busy || !hydrated}
+                            onClick={() => recover(account, item.caso)}
+                          >
+                            Recuperar
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -460,7 +546,8 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                       <button
                         type="button"
                         className="danger"
-                        onClick={() => recover(confirmation.item, confirmation.raw)}
+                        disabled={busy}
+                        onClick={() => recover(account, confirmation.caso, confirmation.raw)}
                       >
                         Sí, recuperar
                       </button>
@@ -484,7 +571,12 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                       </p>
                     </div>
                     <div className="row">
-                      <button type="button" className="danger" disabled={busy} onClick={deleteData}>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={busy}
+                        onClick={() => deleteData(account)}
+                      >
                         Sí, borrar datos
                       </button>
                       <button type="button" className="secondary" onClick={closeConfirmation}>
@@ -497,7 +589,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
                     className="confirm-panel"
                     method="post"
                     aria-label="Confirmar borrado de cuenta"
-                    onSubmit={(event) => deleteAccount(event, confirmation.emailSent)}
+                    onSubmit={(event) => deleteAccount(event, account, confirmation.emailSent)}
                   >
                     <div>
                       <strong>¿Borrar tu cuenta?</strong>

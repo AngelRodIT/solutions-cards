@@ -6,14 +6,19 @@ import {
   historyFromGuestState,
   parseHistory,
 } from "../src/lib/account/history.ts";
-import { readBackendConfig, readSession, saveHistory } from "../src/lib/account/server.ts";
+import {
+  readBackendConfig,
+  readSession,
+  saveHistory,
+  signOut,
+} from "../src/lib/account/server.ts";
 import {
   createEmptyGuestState,
   createInitialGuestState,
   serializeGuestState,
   transitionGuestState,
 } from "../src/lib/practice/index.ts";
-import { practicedSampleState, practicedState } from "./db/account/fixtures.ts";
+import { apply, practicedSampleState, practicedState } from "./db/account/fixtures.ts";
 
 test("la instantánea no incluye CV, vacante completa, borradores ni hechos sin confirmar", () => {
   const state = practicedState();
@@ -104,4 +109,94 @@ test("sin backend configurado las rutas responden sin fallar", async () => {
     assert.equal(answer.status, 503);
     assert.deepEqual(await answer.json(), { error: "sin_backend" });
   }
+});
+
+test("el texto de un hecho descartado o editado después de practicar no sale del navegador", () => {
+  for (const change of ["DISCARD_FACT", "EDIT_FACT"] as const) {
+    const state = practicedState();
+    const fact = state.facts.find((item) => item.status === "confirmado")!;
+    const changed = apply(state, [
+      change === "DISCARD_FACT"
+        ? { type: change, factId: fact.id, discardActiveDraft: true }
+        : { type: change, factId: fact.id, text: "Escribí pruebas.", discardActiveDraft: true },
+      { type: "ADD_CUSTOM_FACT", text: "Documenté el servicio.", confirmImmediately: true },
+    ]);
+    const history = historyFromGuestState(changed)!;
+    assert.equal(JSON.stringify(history).includes(fact.text), false, change);
+    // Lo que la persona escribió sí se guarda.
+    assert.deepEqual(
+      history.intentos.map((attempt) => attempt.texto),
+      state.attempts.map((attempt) => attempt.text),
+    );
+    assert.ok(parseHistory(history));
+  }
+});
+
+test("un hecho descartado del ejemplo tampoco sale traducido", () => {
+  const state = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { type: "UPDATE_DRAFT", draft: "I reduced response time." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "ejemplo-1" },
+    { type: "DISCARD_FACT", factId: "response-time" },
+  ]);
+  const [attempt] = historyFromGuestState(state)!.intentos;
+  const derived = JSON.stringify(attempt!.revision);
+  for (const text of ["El equipo redujo", "The team reduced"]) {
+    assert.equal(derived.includes(text), false, text);
+  }
+  assert.equal(attempt!.texto, "I reduced response time.");
+});
+
+test("el puesto sale sin datos de contacto, aunque la vacante sea de una línea", () => {
+  const save = (vacancyText: string) =>
+    historyFromGuestState(
+      apply(practicedState(), [{ type: "UPDATE_VACANCY", vacancyText }]),
+    )!.puesto;
+  assert.equal(save("Backend developer | reclutadora.ficticia@example.com"), "Backend developer");
+  assert.equal(save("Envía tu CV a reclutadora.ficticia@example.com"), "");
+  // El correo se busca antes de recortar a 120 caracteres.
+  const long = save(`${"Backend developer ".repeat(6)}reclutadora.ficticia@example.com`);
+  assert.equal(long.includes("reclutadora"), false);
+});
+
+test("exige el mismo origen con esquema y solo reconoce la cookie de la configuración", async () => {
+  process.env.AMPLIFY_BACKEND_URL = "https://backend.example.invalid";
+  process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY = "clave-ficticia";
+  const leave = (headers: Record<string, string>) =>
+    signOut(
+      new Request("http://interno/api/cuenta/salir", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: "{}",
+      }),
+    );
+  for (const [host, origin, status] of [
+    ["app.test", "https://app.test", 200],
+    ["app.test:443", "https://app.test", 200],
+    ["localhost:3000", "http://localhost:3000", 200],
+    ["app.test", "http://app.test", 403],
+    ["app.test", "https://otro.test", 403],
+    ["app.test", "null", 403],
+  ] as const) {
+    assert.equal((await leave({ host, origin })).status, status, `${host} ${origin}`);
+  }
+  const forwarded = await leave({
+    host: "app.test",
+    origin: "https://otro.test",
+    "x-forwarded-host": "otro.test",
+  });
+  assert.equal(forwarded.status, 403);
+
+  // Ni __Secure- ni sin prefijo: no se usan ni se llama al backend.
+  const other = await leave({
+    host: "app.test",
+    origin: "https://app.test",
+    cookie: "__Secure-amplifygen3.session_token=x; amplifygen3.session_token=y",
+  });
+  assert.equal(other.status, 200);
+  assert.deepEqual(other.headers.getSetCookie(), []);
+  delete process.env.AMPLIFY_BACKEND_URL;
+  delete process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;
 });
