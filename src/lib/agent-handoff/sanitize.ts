@@ -51,14 +51,38 @@ function words(value: string): string[] {
   return value.match(WORD_RE) ?? [];
 }
 
+/**
+ * Una palabra de la lista de partículas solo enlaza si la sigue otra con forma de nombre.
+ * Con mayúscula y cerrando el nombre es un apellido («Wei Du», «Thanh Van»).
+ */
+function isLinkingParticle(parts: readonly string[], index: number): boolean {
+  const part = parts[index]!;
+  if (!NAME_PARTICLES.has(foldAccents(part))) {
+    return false;
+  }
+  if (!/^\p{Lu}/u.test(part)) {
+    return true;
+  }
+  const next = parts
+    .slice(index + 1)
+    .find((word) => !NAME_PARTICLES.has(foldAccents(word)));
+  return (
+    next !== undefined &&
+    /^\p{Lu}/u.test(next) &&
+    !NOT_NAME_WORDS.has(foldAccents(next)) &&
+    !COMMON_ACRONYMS.has(foldAccents(next))
+  );
+}
+
+function withoutLinkingParticles(parts: readonly string[]): string[] {
+  return parts.filter((_, index) => !isLinkingParticle(parts, index));
+}
+
 function looksLikeName(segment: string): string[] {
   if (/[\d@/\\:_#+()[\]<>]|\.\p{L}/u.test(segment)) {
     return [];
   }
-  const parts = words(segment);
-  const significant = parts.filter(
-    (part) => !NAME_PARTICLES.has(foldAccents(part)),
-  );
+  const significant = withoutLinkingParticles(words(segment));
   if (significant.length < 2 || significant.length > 5) {
     return [];
   }
@@ -85,8 +109,9 @@ const COMMON_ACRONYMS = new Set(
 function leadingName(phrase: string): string[] {
   const names: string[] = [];
   let bridged = false;
-  for (const part of words(phrase)) {
-    if (NAME_PARTICLES.has(foldAccents(part))) {
+  const parts = words(phrase);
+  for (const [index, part] of parts.entries()) {
+    if (isLinkingParticle(parts, index)) {
       bridged = true;
       continue;
     }
@@ -196,9 +221,9 @@ export function detectNameTokens(
     ...state.facts.map((fact) => fact.text),
   ];
   const candidates = [
-    ...words(state.personName),
+    ...withoutLinkingParticles(words(state.personName)),
     ...headerName(state),
-    ...fileNameName(state.cvFileName),
+    ...withoutLinkingParticles(fileNameName(state.cvFileName)),
     ...free.flatMap(labelledNames),
     ...[
       state.vacancyText,
@@ -209,7 +234,7 @@ export function detectNameTokens(
   const tokens = new Set<string>();
   for (const candidate of candidates) {
     const folded = foldAccents(candidate);
-    if (folded.length >= 2 && !NAME_PARTICLES.has(folded)) {
+    if (folded.length >= 2) {
       tokens.add(folded);
     }
   }
@@ -226,8 +251,15 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
   if (tokens.size === 0) {
     return text;
   }
+  // Un apellido igual a una partícula solo cuenta con mayúscula: «de» no se toca.
   const isNameWord = (word: string) =>
-    word.split("-").some((part) => tokens.has(foldAccents(part)));
+    word.split("-").some((part) => {
+      const folded = foldAccents(part);
+      return (
+        tokens.has(folded) &&
+        (!NAME_PARTICLES.has(folded) || /^\p{Lu}/u.test(part))
+      );
+    });
   const matches = [...text.matchAll(/\p{L}[\p{L}\p{M}'’-]*/gu)];
   const ranges: [number, number][] = [];
   let run: RegExpExecArray[] = [];
