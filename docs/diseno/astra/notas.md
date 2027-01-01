@@ -21,10 +21,10 @@ No encontré un límite de producto para nombre o archivo. El prototipo admite 2
 
 | Problema | Corrección en prototipo.html |
 |---|---|
-| A 320 px con texto doble, la ficha larga inclinada ensanchaba la página 4 px. | Reduje el ángulo en móvil y lo quité hasta 360 px, líneas 111 y 116. |
-| El subrayado de «migrated» casi tocaba el renglón siguiente. | Amplié el interlineado y acerqué el trazo al verbo, líneas 48 y 51. |
-| El botón principal del repaso heredaba el blanco de las opciones de hechos. | Excluí el botón principal de esa regla, línea 63. |
-| A 320 px una corrección se partía entre dos renglones. | Cada versión salta como unidad si cabe, línea 116. |
+| A 320 px con texto doble, la ficha larga inclinada ensanchaba la página 4 px. | Reduje el ángulo en móvil y lo quité hasta 360 px. |
+| El subrayado de «migrated» casi tocaba el renglón siguiente. | Amplié el interlineado y acerqué el trazo al verbo. |
+| El botón principal del repaso heredaba el blanco de las opciones de hechos. | Excluí el botón principal de esa regla. |
+| A 320 px una corrección se partía entre dos renglones. | Cada versión salta como unidad si cabe. |
 
 El archivo se puede leer entero al abrir el CV. Se omite el puesto ausente. Las listas muestran hasta cinco cambios y los tres últimos intentos.
 Probé ambos conjuntos a 320, 390, 1280 y 2560 px con raíz de 16 y 32 px. Sin desbordamiento horizontal tras las correcciones.
@@ -36,7 +36,18 @@ En Chrome, los textos visibles iniciales a 390 px superaron 4.5 a 1 frente a sus
 Una pulsación con puntero comprime el botón principal al 97 % para confirmar el contacto. La transición CSS de transform dura 160 ms con cubic-bezier(.23,1,.32,1) y se invierte al soltar.
 Con teclado o movimiento reducido se omite la escala. No animé navegación, pistas, correcciones ni cifras porque se consultan repetidamente y deben poder leerse de inmediato.
 
+Ampliación posterior: las barras se mueven mientras se graba y un anillo gira mientras se analiza. Indican estado. Con movimiento reducido las barras quedan quietas y el anillo solo cambia de opacidad.
+
 ## Alcance
 
-Las seis vistas usan un CV ficticio ya cargado y tres hechos confirmados. El calendario es ilustrativo, los cambios viven en memoria y la revisión reconoce dos patrones de ejemplo.
-No hay extracción de PDF, tutor remoto, grabación, evaluación oral ni conexión con agentes. No probé lectores de pantalla ni dispositivos físicos.
+Esta propuesta empezó con seis vistas y práctica escrita. La ampliación de #26 añade el resto del recorrido y la voz, descritos en [la guía de diseño](../README.md). Las notas anteriores describen las seis vistas originales.
+
+La grabación, la transcripción y los resultados son simulados. No usa el micrófono. No hay extracción de PDF, tutor remoto, cuentas ni conexión con agentes.
+
+Cambios de la ampliación:
+
+- Gelasio sustituye a Georgia y Lato se carga desde Google Fonts, para que el prototipo, Figma y el front usen las mismas letras.
+- En móvil, las notas secundarias van después de la ficha, para no alejar el micrófono.
+- Cada intento muestra la ayuda usada con tres marcas.
+
+Medido en Chrome a 1280, 640, 390 y 320 px con los tres juegos de datos y la voz pendiente: sin desbordes, sin textos por debajo de AA y sin enlaces rotos. También se recorrió la práctica hablada completa. No se probaron lectores de pantalla, móviles reales ni personas usuarias.
