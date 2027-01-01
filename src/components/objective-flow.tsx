@@ -245,7 +245,7 @@ export function ObjectiveFlow() {
       return;
     }
 
-    const loadResult = dispatch({
+    const loadResult = await dispatch({
       type: "LOAD_CV_PREPARATION",
       fileName: result.fileName,
       pages: result.pages,
@@ -315,8 +315,8 @@ export function ObjectiveFlow() {
     handleSelectedFile(file);
   }
 
-  function handleUseSampleCase() {
-    const res = dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
+  async function handleUseSampleCase() {
+    const res = await dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
     if (!res.valid && res.reason === "active_work_exists") {
       setPendingConfirm({ kind: "switch-sample" });
       return;
@@ -326,9 +326,9 @@ export function ObjectiveFlow() {
     }
   }
 
-  function handleProceedToFacts() {
+  async function handleProceedToFacts() {
     if (hasUploadedCv && state.cvTextChangedSinceProposal) {
-      const res = dispatch({ type: "PROPOSE_FACTS_FROM_CV" });
+      const res = await dispatch({ type: "PROPOSE_FACTS_FROM_CV" });
       if (!res.valid && res.reason === "active_work_exists") {
         setPendingConfirm({ kind: "repropose-facts" });
         return;
@@ -341,7 +341,7 @@ export function ObjectiveFlow() {
     router.push("/hechos");
   }
 
-  function handleConfirmPending() {
+  async function handleConfirmPending() {
     if (pendingConfirm === null) {
       return;
     }
@@ -369,7 +369,7 @@ export function ObjectiveFlow() {
     }
 
     if (action.kind === "switch-sample") {
-      const res = dispatch({
+      const res = await dispatch({
         type: "SWITCH_TO_SAMPLE_CASE",
         confirmReplaceWork: true,
       });
@@ -379,7 +379,7 @@ export function ObjectiveFlow() {
       return;
     }
 
-    const res = dispatch({
+    const res = await dispatch({
       type: "PROPOSE_FACTS_FROM_CV",
       confirmReplaceWork: true,
     });
@@ -673,7 +673,7 @@ export function ObjectiveFlow() {
                       maxLength={MAX_CV_TEXT_LENGTH}
                       value={page.text}
                       onChange={(event) => {
-                        dispatch({
+                        void dispatch({
                           type: "UPDATE_CV_PAGE_TEXT",
                           pageNumber: page.pageNumber,
                           text: event.target.value,
@@ -726,7 +726,7 @@ export function ObjectiveFlow() {
                 placeholder="Pega la oferta o escribe solo el puesto (ej. Backend Engineer, remoto)"
                 value={displayedVacancy}
                 onChange={(event) =>
-                  dispatch({
+                  void dispatch({
                     type: "UPDATE_VACANCY",
                     vacancyText: event.target.value,
                   })

@@ -17,8 +17,8 @@ export function DeleteDataControl({
   const [confirming, setConfirming] = useState(false);
   const [confirmedDeleted, setConfirmedDeleted] = useState(false);
 
-  function handleConfirm() {
-    clearAllGuestData();
+  async function handleConfirm() {
+    await clearAllGuestData();
     setConfirming(false);
     setConfirmedDeleted(true);
     if (redirectTo !== undefined) {
@@ -41,7 +41,7 @@ export function DeleteDataControl({
           </p>
         </div>
         <div className="row">
-          <button type="button" className="danger" onClick={handleConfirm}>
+          <button type="button" className="danger" onClick={() => void handleConfirm()}>
             Sí, borrar todo
           </button>
           <button

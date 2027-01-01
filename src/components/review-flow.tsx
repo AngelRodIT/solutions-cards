@@ -11,6 +11,7 @@ import {
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 import { RouteHeading } from "./route-heading";
+import { TemplateLine } from "./template-line";
 
 export function ReviewFlow() {
   const router = useRouter();
@@ -50,9 +51,9 @@ export function ReviewFlow() {
   const reducedLabel = getSupportLabel(reducedSupport).toLowerCase();
   const hasReference = review.referenceSentenceEn.length > 0;
 
-  function handleNextStep() {
+  async function handleNextStep() {
     if (revisionStep.fromTurn === "intento") {
-      const result = dispatch({ type: "START_RETRY" });
+      const result = await dispatch({ type: "START_RETRY" });
       if (result.valid) {
         router.push("/practica");
       }
@@ -60,14 +61,14 @@ export function ReviewFlow() {
     }
 
     if (revisionStep.fromTurn === "reintento") {
-      const result = dispatch({ type: "START_TRANSFER" });
+      const result = await dispatch({ type: "START_TRANSFER" });
       if (result.valid) {
         router.push("/practica");
       }
       return;
     }
 
-    const result = dispatch({ type: "COMPLETE_PRACTICE" });
+    const result = await dispatch({ type: "COMPLETE_PRACTICE" });
     if (result.valid) {
       router.push("/resultado");
     }
@@ -152,6 +153,15 @@ export function ReviewFlow() {
                 confirmados.
               </p>
             </div>
+          ) : review.template !== undefined ? (
+            <div className="rule">
+              <h3>Plantilla para comparar</h3>
+              <TemplateLine template={review.template} />
+              <p className="small" style={{ marginTop: "8px" }}>
+                Es un armazón fijo, no una respuesta redactada. Comprueba si
+                completaste cada hueco con tus hechos.
+              </p>
+            </div>
           ) : (
             <div className="rule">
               <h3>Sin frase de referencia en inglés</h3>
@@ -190,6 +200,13 @@ export function ReviewFlow() {
                 ))}
               </ul>
             </div>
+          )}
+
+          {review.untranslatedFacts.length > 0 && (
+            <p className="small">
+              El tutor de ejemplo no comprueba ideas en hechos propios o
+              editados, así que no las da por comunicadas.
+            </p>
           )}
 
           <div className="note yellow">

@@ -7,10 +7,12 @@ import {
   describeReviewDayLabel,
   formatReviewDateEs,
   resolveAccessibleRoute,
+  summarizeAttemptFactVersions,
   type PracticeAttempt,
   type TurnKind,
 } from "@/lib/practice";
-import { V1_SKILLS, findSkillBySlug, type SkillSlug } from "@/lib/skills";
+import { V1_SKILLS, findSkillBySlug } from "@/lib/skills";
+import { useStartSkill } from "./cycle-guard";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 import { RouteHeading } from "./route-heading";
@@ -33,7 +35,8 @@ function rowTurnLabel(turnKind: TurnKind): string {
 
 export function OutcomeFlow() {
   const router = useRouter();
-  const { hydrated, state, dispatch } = useGuestPractice();
+  const { hydrated, state } = useGuestPractice();
+  const { startSkill, abandonPanel } = useStartSkill();
 
   const accessibleRoute = resolveAccessibleRoute("/resultado", state);
 
@@ -87,14 +90,10 @@ export function OutcomeFlow() {
   );
   const formattedDate = formatReviewDateEs(outcomeStep.nextReview.dueDate);
 
-  function handlePracticeOtherSkill(slug: SkillSlug) {
-    const result = dispatch({ type: "SELECT_SKILL", skill: slug });
-    if (result.valid) {
-      router.push("/practica");
-    } else {
-      router.push("/hechos");
-    }
-  }
+  const versions = summarizeAttemptFactVersions(
+    cycleAttempts,
+    state.factsVersion,
+  );
 
   return (
     <div className="layout">
@@ -131,16 +130,30 @@ export function OutcomeFlow() {
 
       <section className="sheet" aria-label="Resumen de intentos y próximo repaso">
         <div className="stack">
+          {abandonPanel}
+
           <h2>Tus intentos</h2>
           <div>
             {cycleAttempts.map((attempt) => (
               <div className="attempt" key={attempt.id}>
-                <b>{rowTurnLabel(attempt.turnKind)}</b>
+                <span>
+                  <b>{rowTurnLabel(attempt.turnKind)}</b>
+                  {attempt.factsVersion !== state.factsVersion && (
+                    <span className="tag standby">Hechos anteriores</span>
+                  )}
+                </span>
                 <SupportMeter level={attempt.maxSupportSeen} />
                 <span className="small">Escrito</span>
               </div>
             ))}
           </div>
+
+          {(versions.hasMultipleVersions || versions.hasOutdatedAttempts) && (
+            <p className="note small" role="note">
+              Tus hechos cambiaron entre estos intentos o después de ellos. No
+              los compares como si contaran la misma historia.
+            </p>
+          )}
 
           <div className="note yellow">
             <h3>Próximo repaso · {reviewDayLabel}</h3>
@@ -155,7 +168,7 @@ export function OutcomeFlow() {
             <button
               type="button"
               className="primary"
-              onClick={() => handlePracticeOtherSkill(otherSkill.slug)}
+              onClick={() => startSkill(otherSkill.slug)}
             >
               {otherSkill.actionLabel} <ArrowIcon />
             </button>

@@ -11,11 +11,15 @@ import {
   getConfirmedFacts,
   getFactsScreenPolicy,
   getRouteForStep,
+  getUnfinishedCycleInfo,
   isActiveAttemptStep,
+  isFactBlockedByStaleCv,
   type PracticeFact,
   type ResolvedAmbiguousDecision,
+  type TransitionResult,
 } from "@/lib/practice";
 import { findSkillBySlug } from "@/lib/skills";
+import { ConfirmPanel } from "./cycle-guard";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt, TickIcon } from "./icons";
 import { RouteHeading } from "./route-heading";
@@ -115,6 +119,7 @@ export function FactsFlow() {
         : omittedContactCount === 1
           ? "Se omitió 1 fragmento por parecer dato de contacto"
           : `Se omitieron ${omittedContactCount} fragmentos por parecer datos de contacto`;
+  const cycle = getUnfinishedCycleInfo(state);
   const hasPracticeInProgress =
     hydrated &&
     (isActiveAttemptStep(state.step) || state.step.kind === "revision");
@@ -123,16 +128,24 @@ export function FactsFlow() {
       ? findSkillBySlug(state.step.preferredSkill)
       : undefined;
 
-  function handleDecideAttribution(
+  function needsAbandonConfirm(result: TransitionResult): boolean {
+    return (
+      !result.valid &&
+      (result.reason === "active_draft_exists" ||
+        result.reason === "unfinished_cycle_exists")
+    );
+  }
+
+  async function handleDecideAttribution(
     factId: string,
     decision: ResolvedAmbiguousDecision,
   ) {
-    const result = dispatch({
+    const result = await dispatch({
       type: "DECIDE_FACT_ATTRIBUTION",
       factId,
       decision,
     });
-    if (!result.valid && result.reason === "active_draft_exists") {
+    if (needsAbandonConfirm(result)) {
       setPendingChange({ kind: "ambiguous", factId, decision });
       return;
     }
@@ -140,12 +153,12 @@ export function FactsFlow() {
   }
 
   function handleConfirmFact(factId: string) {
-    dispatch({ type: "CONFIRM_FACT", factId });
+    void dispatch({ type: "CONFIRM_FACT", factId });
   }
 
-  function handleDiscardFact(factId: string) {
-    const result = dispatch({ type: "DISCARD_FACT", factId });
-    if (!result.valid && result.reason === "active_draft_exists") {
+  async function handleDiscardFact(factId: string) {
+    const result = await dispatch({ type: "DISCARD_FACT", factId });
+    if (needsAbandonConfirm(result)) {
       setPendingChange({ kind: "discard", factId });
       return;
     }
@@ -153,7 +166,7 @@ export function FactsFlow() {
   }
 
   function handleRestoreFact(factId: string) {
-    dispatch({ type: "RESTORE_FACT", factId });
+    void dispatch({ type: "RESTORE_FACT", factId });
   }
 
   function startEditing(factId: string, currentText: string) {
@@ -163,18 +176,18 @@ export function FactsFlow() {
     setPendingChange(null);
   }
 
-  function handleSaveEdit(factId: string) {
+  async function handleSaveEdit(factId: string) {
     const trimmed = editDraft.trim();
     if (trimmed.length === 0) {
       setEditError("Escribe un hecho con texto antes de guardar.");
       return;
     }
-    const result = dispatch({
+    const result = await dispatch({
       type: "EDIT_FACT",
       factId,
       text: trimmed,
     });
-    if (!result.valid && result.reason === "active_draft_exists") {
+    if (needsAbandonConfirm(result)) {
       setPendingChange({ kind: "edit", factId, text: trimmed });
       return;
     }
@@ -188,14 +201,14 @@ export function FactsFlow() {
     setEditError(null);
   }
 
-  function handleAddFactSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleAddFactSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = newFactText.trim();
     if (trimmed.length === 0) {
       setNewFactError("Escribe un hecho sobre tu experiencia antes de añadirlo.");
       return;
     }
-    const result = dispatch({
+    const result = await dispatch({
       type: "ADD_CUSTOM_FACT",
       text: trimmed,
       confirmImmediately: true,
@@ -209,9 +222,9 @@ export function FactsFlow() {
     }
   }
 
-  function handleReproposeFromCv() {
+  async function handleReproposeFromCv() {
     setCvReproposedNotice(false);
-    const result = dispatch({ type: "PROPOSE_FACTS_FROM_CV" });
+    const result = await dispatch({ type: "PROPOSE_FACTS_FROM_CV" });
     if (!result.valid && result.reason === "active_work_exists") {
       setPendingChange({ kind: "repropose-cv" });
       return;
@@ -221,8 +234,8 @@ export function FactsFlow() {
     }
   }
 
-  function handleSwitchToSample() {
-    const result = dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
+  async function handleSwitchToSample() {
+    const result = await dispatch({ type: "SWITCH_TO_SAMPLE_CASE" });
     if (!result.valid && result.reason === "active_work_exists") {
       setPendingChange({ kind: "switch-sample" });
       return;
@@ -232,34 +245,38 @@ export function FactsFlow() {
     }
   }
 
-  function handleConfirmPendingChange() {
+  async function handleConfirmPendingChange() {
     if (pendingChange === null) {
       return;
     }
     const current = pendingChange;
+    const confirmed = {
+      discardActiveDraft: true,
+      abandonUnfinishedCycle: true,
+    };
     setPendingChange(null);
 
     if (current.kind === "ambiguous") {
-      dispatch({
+      await dispatch({
         type: "DECIDE_FACT_ATTRIBUTION",
         factId: current.factId,
         decision: current.decision,
-        discardActiveDraft: true,
+        ...confirmed,
       });
       return;
     }
 
     if (current.kind === "discard") {
-      dispatch({
+      await dispatch({
         type: "DISCARD_FACT",
         factId: current.factId,
-        discardActiveDraft: true,
+        ...confirmed,
       });
       return;
     }
 
     if (current.kind === "repropose-cv") {
-      const res = dispatch({
+      const res = await dispatch({
         type: "PROPOSE_FACTS_FROM_CV",
         confirmReplaceWork: true,
       });
@@ -270,30 +287,30 @@ export function FactsFlow() {
     }
 
     if (current.kind === "switch-sample") {
-      dispatch({
+      await dispatch({
         type: "SWITCH_TO_SAMPLE_CASE",
         confirmReplaceWork: true,
       });
       return;
     }
 
-    dispatch({
+    await dispatch({
       type: "EDIT_FACT",
       factId: current.factId,
       text: current.text,
-      discardActiveDraft: true,
+      ...confirmed,
     });
     setEditingId(null);
     setEditDraft("");
     setEditError(null);
   }
 
-  function handleContinueFromFacts() {
+  async function handleContinueFromFacts() {
     if (!canContinue) {
       return;
     }
     if (preferredSkill !== undefined) {
-      const selected = dispatch({
+      const selected = await dispatch({
         type: "SELECT_SKILL",
         skill: preferredSkill.slug,
       });
@@ -302,7 +319,7 @@ export function FactsFlow() {
         return;
       }
     }
-    const proceeded = dispatch({ type: "PROCEED_TO_SKILLS" });
+    const proceeded = await dispatch({ type: "PROCEED_TO_SKILLS" });
     if (proceeded.valid) {
       router.push("/habilidad");
     }
@@ -352,7 +369,7 @@ export function FactsFlow() {
             <button
               type="button"
               className="secondary"
-              onClick={() => handleSaveEdit(fact.id)}
+              onClick={() => void handleSaveEdit(fact.id)}
             >
               Guardar
             </button>
@@ -367,7 +384,10 @@ export function FactsFlow() {
             >
               Cancelar
             </button>
-            <small>Al cambiarlo, rehacemos sus frases.</small>
+            <small>
+              Al cambiarlo, rehacemos sus frases
+              {fact.ambiguous && " y volvemos a preguntar quién lo hizo"}.
+            </small>
           </div>
         </div>
       </div>
@@ -440,7 +460,7 @@ export function FactsFlow() {
                     <button
                       type="button"
                       className="secondary"
-                      onClick={handleReproposeFromCv}
+                      onClick={() => void handleReproposeFromCv()}
                     >
                       Volver a proponer hechos
                     </button>
@@ -492,16 +512,16 @@ export function FactsFlow() {
             <div className="note yellow" role="status">
               <strong>Editaste el texto leído del CV</strong>
               <p className="small">
-                Los hechos propuestos abajo salen de la versión anterior del
-                texto. Confirmar, atribuir o añadir excedentes queda bloqueado
-                hasta actualizar las propuestas. Tus hechos ya confirmados se
-                conservan visibles hasta que decidas actualizar.
+                Los hechos que salieron del CV son de la versión anterior del
+                texto. Confirmarlos, atribuirlos o añadir excedentes queda
+                bloqueado hasta actualizar las propuestas. Los que añadiste a
+                mano se pueden seguir usando y se conservan.
               </p>
               <div className="row">
                 <button
                   type="button"
                   className="primary"
-                  onClick={handleReproposeFromCv}
+                  onClick={() => void handleReproposeFromCv()}
                 >
                   Actualizar hechos desde el texto editado
                 </button>
@@ -520,48 +540,35 @@ export function FactsFlow() {
           )}
 
           {pendingChange !== null && (
-            <div
-              className="confirm-panel"
-              role="region"
-              aria-label="Confirmar acción que puede reemplazar trabajo"
+            <ConfirmPanel
+              title={
+                pendingChange.kind === "switch-sample"
+                  ? "¿Cambiar al CV de ejemplo de Daniela Ríos?"
+                  : pendingChange.kind === "repropose-cv"
+                    ? "¿Regenerar hechos desde el texto editado?"
+                    : cycle?.hasDraft
+                      ? "Tienes un borrador sin enviar"
+                      : "Tienes un ciclo a medias"
+              }
+              confirmLabel={
+                pendingChange.kind === "switch-sample"
+                  ? "Sí, usar el ejemplo"
+                  : pendingChange.kind === "repropose-cv"
+                    ? "Sí, actualizar hechos"
+                    : cycle?.hasDraft
+                      ? "Guardar cambio y descartar borrador"
+                      : "Guardar cambio y abandonar el ciclo"
+              }
+              onConfirm={() => void handleConfirmPendingChange()}
+              onCancel={() => setPendingChange(null)}
             >
-              <div>
-                <strong>
-                  {pendingChange.kind === "switch-sample"
-                    ? "¿Cambiar al CV de ejemplo de Daniela Ríos?"
-                    : pendingChange.kind === "repropose-cv"
-                      ? "¿Regenerar hechos desde el texto editado?"
-                      : "Tienes un borrador sin enviar"}
-                </strong>
-                <p className="small">
-                  {pendingChange.kind === "switch-sample"
-                    ? "Se reemplazará tu preparación actual por el caso ficticio de Daniela Ríos."
-                    : pendingChange.kind === "repropose-cv"
-                      ? "Se reemplazarán los hechos actuales por nuevas propuestas pendientes y se descartará cualquier práctica en curso."
-                      : "Este cambio invalida tu práctica en curso y descartará el borrador escrito."}
-                </p>
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={handleConfirmPendingChange}
-                >
-                  {pendingChange.kind === "switch-sample"
-                    ? "Sí, usar el ejemplo"
-                    : pendingChange.kind === "repropose-cv"
-                      ? "Sí, actualizar hechos"
-                      : "Guardar cambio y descartar borrador"}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setPendingChange(null)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
+              {pendingChange.kind === "switch-sample"
+                ? "Se reemplazará tu preparación actual por el caso ficticio de Daniela Ríos."
+                : pendingChange.kind === "repropose-cv"
+                  ? "Se reemplazarán los hechos que salieron del CV por propuestas pendientes y se descartará la práctica en curso. Los que añadiste a mano se conservan."
+                  : "Este cambio invalida tu práctica en curso."}
+              {cycle !== null && ` ${cycle.pendingSummaryEs}`}
+            </ConfirmPanel>
           )}
 
           {!isSampleCase && state.facts.length === 0 ? (
@@ -581,7 +588,7 @@ export function FactsFlow() {
                 <button
                   type="button"
                   className="link"
-                  onClick={handleSwitchToSample}
+                  onClick={() => void handleSwitchToSample()}
                 >
                   Usar un CV de ejemplo
                 </button>
@@ -618,7 +625,7 @@ export function FactsFlow() {
                       className="choice-btn"
                       aria-pressed={state.ambiguousDecision === option.value}
                       onClick={() =>
-                        handleDecideAttribution("response-time", option.value)
+                        void handleDecideAttribution("response-time", option.value)
                       }
                     >
                       {option.label}
@@ -691,10 +698,10 @@ export function FactsFlow() {
                               key={option.value}
                               type="button"
                               className="choice-btn"
-                              disabled={!policy.canDecideProposalAttribution}
+                              disabled={isFactBlockedByStaleCv(state, fact)}
                               aria-pressed={fact.attribution === option.value}
                               onClick={() =>
-                                handleDecideAttribution(fact.id, option.value)
+                                void handleDecideAttribution(fact.id, option.value)
                               }
                             >
                               {option.label}
@@ -741,7 +748,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="choice-btn"
-                              disabled={!policy.canConfirmPendingProposal}
+                              disabled={isFactBlockedByStaleCv(state, fact)}
                               onClick={() => handleConfirmFact(fact.id)}
                             >
                               Confirmar
@@ -757,7 +764,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="edit"
-                              onClick={() => handleDiscardFact(fact.id)}
+                              onClick={() => void handleDiscardFact(fact.id)}
                               aria-label={`Descartar: ${fact.text}`}
                             >
                               Descartar
@@ -804,10 +811,10 @@ export function FactsFlow() {
                                 <button
                                   type="button"
                                   className="choice-btn"
-                                  disabled={!policy.canDecideProposalAttribution}
+                                  disabled={isFactBlockedByStaleCv(state, fact)}
                                   aria-pressed={fact.attribution === "yo"}
                                   onClick={() =>
-                                    handleDecideAttribution(fact.id, "yo")
+                                    void handleDecideAttribution(fact.id, "yo")
                                   }
                                 >
                                   Lo hice yo
@@ -815,10 +822,10 @@ export function FactsFlow() {
                                 <button
                                   type="button"
                                   className="choice-btn"
-                                  disabled={!policy.canDecideProposalAttribution}
+                                  disabled={isFactBlockedByStaleCv(state, fact)}
                                   aria-pressed={fact.attribution === "equipo"}
                                   onClick={() =>
-                                    handleDecideAttribution(fact.id, "equipo")
+                                    void handleDecideAttribution(fact.id, "equipo")
                                   }
                                 >
                                   Fue del equipo
@@ -836,7 +843,7 @@ export function FactsFlow() {
                             <button
                               type="button"
                               className="edit"
-                              onClick={() => handleDiscardFact(fact.id)}
+                              onClick={() => void handleDiscardFact(fact.id)}
                               aria-label={`Descartar: ${fact.text}`}
                             >
                               Descartar
@@ -896,7 +903,7 @@ export function FactsFlow() {
                         className="secondary"
                         disabled={!policy.canPromoteOverflow}
                         onClick={() =>
-                          dispatch({ type: "PROMOTE_ALL_OVERFLOW_FACTS" })
+                          void dispatch({ type: "PROMOTE_ALL_OVERFLOW_FACTS" })
                         }
                       >
                         Añadir todos ({state.overflowFacts.length})
@@ -914,7 +921,7 @@ export function FactsFlow() {
                             className="edit"
                             disabled={!policy.canPromoteOverflow}
                             onClick={() =>
-                              dispatch({
+                              void dispatch({
                                 type: "PROMOTE_OVERFLOW_FACT",
                                 factId: fact.id,
                               })
@@ -970,7 +977,7 @@ export function FactsFlow() {
                           className="edit"
                           disabled={alreadyAdded || !policy.canPromoteOverflow}
                           onClick={() =>
-                            dispatch({
+                            void dispatch({
                               type: "ADD_CUSTOM_FACT",
                               text: item.text,
                               confirmImmediately: false,
@@ -1084,7 +1091,7 @@ export function FactsFlow() {
                         ? "primary"
                         : "secondary"
                     }
-                    onClick={handleContinueFromFacts}
+                    onClick={() => void handleContinueFromFacts()}
                   >
                     {preferredSkill !== undefined
                       ? preferredSkill.actionLabel
@@ -1095,8 +1102,10 @@ export function FactsFlow() {
                     <button
                       type="button"
                       className="link"
-                      onClick={() => {
-                        const res = dispatch({ type: "PROCEED_TO_SKILLS" });
+                      onClick={async () => {
+                        const res = await dispatch({
+                          type: "PROCEED_TO_SKILLS",
+                        });
                         if (res.valid) {
                           router.push("/habilidad");
                         }
@@ -1137,7 +1146,7 @@ export function FactsFlow() {
               <button
                 type="button"
                 className="link"
-                onClick={handleSwitchToSample}
+                onClick={() => void handleSwitchToSample()}
               >
                 Usar un CV de ejemplo
               </button>

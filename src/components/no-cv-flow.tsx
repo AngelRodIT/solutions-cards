@@ -22,9 +22,9 @@ export function NoCvFlow() {
     (answer) => answer.trim().length > 0,
   ).length;
 
-  function handleSubmitAnswers(confirmReplaceWork: boolean) {
+  async function handleSubmitAnswers(confirmReplaceWork: boolean) {
     setErrorMessage(null);
-    const result = dispatch({
+    const result = await dispatch({
       type: "SUBMIT_GUIDED_ANSWERS",
       confirmReplaceWork,
     });
@@ -57,7 +57,7 @@ export function NoCvFlow() {
       setQuestionIndex(2);
       return;
     }
-    handleSubmitAnswers(false);
+    void handleSubmitAnswers(false);
   }
 
   return (
@@ -128,7 +128,7 @@ export function NoCvFlow() {
                 <button
                   type="button"
                   className="danger"
-                  onClick={() => handleSubmitAnswers(true)}
+                  onClick={() => void handleSubmitAnswers(true)}
                 >
                   Sí, usar estas respuestas
                 </button>
@@ -157,7 +157,7 @@ export function NoCvFlow() {
               value={currentValue}
               onChange={(event) => {
                 setErrorMessage(null);
-                dispatch({
+                void dispatch({
                   type: "UPDATE_GUIDED_ANSWER",
                   index: questionIndex,
                   text: event.target.value,
