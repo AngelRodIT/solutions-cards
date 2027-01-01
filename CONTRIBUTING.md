@@ -6,9 +6,9 @@ El backlog y el estado del desarrollo se mantienen en [GitHub Issues](https://gi
 
 1. Elegir un issue listo y comprobar sus dependencias. Azure y las tareas de voz permanecen en standby.
 2. Crear una rama para ese issue (un coder por issue y un editor por archivo) y mantener acotado el cambio.
-3. Ejecutar los checks locales, publicar el commit en la rama del issue y pasar revisión independiente sobre el SHA exacto ya publicado (máximo dos rondas, formato `SOL APROBADO`/`SOL CAMBIOS` según la adaptación vigente) antes de abrir o integrar el cambio (ver seguimiento en #18).
-4. Abrir un pull request que enlace el issue, describa el resultado y aporte evidencia de validación. Usar `Closes #N` solo si el PR resuelve todos los criterios del issue; en caso contrario, usar `Refs #N`.
-5. Cuando Sol emita `SOL APROBADO <sha>` para el head actual y pase `CI gate`, Coordinación realiza el merge sin pedir confirmación adicional al autor. Si cambia el head, revisar el nuevo SHA antes de integrar. Conservar las protecciones de rama y comprobar que GitHub confirma el merge.
+3. Ejecutar los checks locales, publicar la rama y abrir un pull request en borrador que enlace el issue, describa el resultado y aporte evidencia. Usar `Closes #N` solo si resuelve todos los criterios; en caso contrario, `Refs #N`. No hacer force-push.
+4. Con `CI gate` en verde, pasar la revisión independiente sobre el SHA exacto del head ya publicado. El veredicto es `SOL APROBADO <sha>` o `SOL CAMBIOS <sha>`. Un head nuevo necesita otro veredicto.
+5. Con la aprobación del head actual y `CI gate` en verde, Coordinación integra por squash sin pedir confirmación adicional al autor. [La metodología](docs/desarrollo/metodologia.md#revisión-independiente-pr-y-merge) define el tope de rondas y qué hacer al agotarlas. Conservar las protecciones de rama y comprobar que GitHub confirma el merge y que la CI de `main` queda en verde.
 6. Cerrar el issue solo cuando se cumplan sus criterios. Registrar cualquier validación manual pendiente y mantener los registros locales de sesiones o tareas fuera de Git.
 
 No se requiere contratar o conectar un runner propio. El workflow utiliza `ubuntu-24.04`, un runner estándar alojado por GitHub. Su cómputo está incluido para repositorios públicos, según [la documentación de GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).

@@ -6,58 +6,92 @@ Esta guía y el manifiesto [equipo-t3/equipo.json](../../equipo-t3/equipo.json) 
 
 ## Roles bajo demanda y concurrencia
 
-El equipo contempla seis roles disponibles bajo demanda:
+| Rol | ID | Perfil | Alcance |
+| --- | --- | --- | --- |
+| Coordinación | `coordinacion` | `claudeAgent/claude-sonnet-5-6` (`effort: "low"`) | Hilo fijo. Planifica, delega, prueba la entrega, integra y elige el siguiente issue. No programa. |
+| Desarrollo | `desarrollo` | `antigravity/gemini-4-neon` (`thought_level: "high"`, o `"medium"` en trabajo ligero) | Un issue, un worktree, un PR. No se revisa ni integra. |
+| Relevo de desarrollo | `desarrollo` | `claudeAgent/claude-opus-5-6` (`effort` explícito) | Sin cuota de Neon o por elección del autor. Se vuelve a Neon al reiniciarse la cuota. |
+| Revisión | `revision` | `codex/gpt-6.2-sol` (`reasoningEffort: "medium"`; `"high"` si el cambio toca permisos, datos personales, secretos o seguridad) | Solo lectura del diff sobre el SHA exacto. |
+| Relevo de revisión | `revision` | `claudeAgent/claude-sonnet-5-6` (`effort: "high"`) | Solo si Codex informa un límite de uso, y se declara en el PR. |
+| Investigación | `investigacion` | `antigravity/gemini-4-hydrogen` (`thought_level: "medium"`) | Fuentes y comparación, en lectura. |
+| Diseño y contenido | `diseno_contenido` | `antigravity/gemini-4-neon` (`thought_level: "medium"`) | Interfaz y textos cuando se requiera. |
+| Operaciones | `operaciones` | `antigravity/gemini-3.8-flash` (`thought_level: "low"`) | Tareas mecánicas cortas. |
 
-| Rol | ID | Perfil declarado | Estado | Alcance |
-| --- | --- | --- | --- | --- |
-| Coordinación | `coordinacion` | `claudeAgent/claude-sonnet-5-5` (`effort: "low"`) | Declarado | Planifica, redacta handoffs, verifica dependencias y coordina delegados. No programa. |
-| Desarrollo | `desarrollo` | `antigravity/gemini-4-neon` (`thought_level: "high"` o `"medium"`) o `claudeAgent/claude-opus-5-6` (`effort` explícito por encargo) | Catálogo T3 verificado; bajo demanda | Implementa cambios y ejecuta el gate local del issue asignado. |
-| Revisión | `revision` | `claudeAgent/claude-sonnet-5-5` (`effort: "high"`) | Declarado; no activado | Revisor independiente en solo lectura sobre el SHA exacto (`SOL APROBADO`/`SOL CAMBIOS`). |
-| Investigación | `investigacion` | `antigravity/gemini-4-hydrogen` (`thought_level: "medium"`) | No verificado; no activado | Lectura, contraste de fuentes y comparación técnica. |
-| Diseño y contenido | `diseno_contenido` | `antigravity/gemini-4-neon` (`thought_level: "medium"`) | No verificado; no activado | Contenido, interfaz y guiones cuando se requiera. |
-| Operaciones | `operaciones` | `antigravity/gemini-3.8-flash` (`thought_level: "low"`) | No verificado; no activado | Tareas mecánicas cortas (conteos, formato, filtros). |
+El autor puede usar otro modelo en el hilo de Coordinación. Ese hilo sigue sin programar ni emitir veredictos de revisión.
 
 Reglas de concurrencia:
 
-- **Coordinación no programa:** organiza el trabajo, define encargos cerrados y revisa entregas cortas; la edición corresponde al rol asignado.
-- **Máximo dos especialistas activos** a la vez además de Coordinación. Revisión cuenta como especialista.
-- **Un solo editor por archivo:** nunca se asignan dos especialistas para editar el mismo archivo en paralelo.
-- **Activación bajo demanda:** no se abren sesiones ni roles que la tarea no necesite.
+- **Hasta tres issues de código a la vez**, solo si no tocan los mismos archivos ni dependen entre sí. Cuando comparten módulos, se trabajan en serie.
+- **Un solo editor por archivo** y un coder por issue.
+- **Números de migración reservados** por Coordinación antes de lanzar trabajo en paralelo sobre la base de datos.
+- **Activación bajo demanda:** no se abren roles que la tarea no necesite.
+
+## Modo loop
+
+El loop encadena issues hasta encontrar una causa de parada. Avanza por eventos de T3: la entrega de un delegado o el cambio de un PR vigilado despiertan a Coordinación. No usa temporizadores, sondeos ni esperas activas.
+
+1. **Leer el estado en GitHub**, no en el historial del chat: issues, dependencias, PR y CI.
+2. **Elegir** el siguiente issue desbloqueado según prioridad y dependencias, y marcarlo `status: in progress` con su coder y su base.
+3. **Delegar** desde `origin/main` actualizado. El coder abre un PR en borrador, sin force-push.
+4. **Comprobar la entrega:** existen commit, push y PR, y no quedó ninguna prueba en marcha. Coordinación recorre la app real cuando cambia la interfaz y devuelve los fallos al mismo coder.
+5. **Vigilar el PR** con `watch_pull_request` y terminar el turno.
+6. **Revisar** en un delegado nuevo cuando `CI gate` está en verde en el head actual.
+7. **Corregir** si hay `SOL CAMBIOS`. El nuevo head pasa otra vez por CI y revisión.
+8. **Integrar** con `gh pr merge <n> --squash --match-head-commit <sha>`. Nunca `--admin` ni una aprobación en nombre del autor.
+9. **Cerrar:** comprobar la CI de `main`, dejar de vigilar el PR, anotar la deuda y desbloquear los issues dependientes.
+10. **Repetir** con el siguiente issue, sin pedir confirmación.
+
+Los PR de interfaz se integran con las mismas compuertas. El autor recibe capturas después del merge.
+
+### Cuándo para y pregunta
+
+- Gasto, inicio de sesión o recursos en la nube, incluida la primera llamada real a Bedrock.
+- Despliegue o publicación de la app.
+- Activación de Azure o cualquier cambio en su standby.
+- Licencia, alcance del MVP y otras decisiones del autor.
+- Cerrar un issue sin evidencia, cambiar la protección de ramas, borrar recursos o cualquier acción irreversible sin regla escrita.
+- Revisión bloqueada por un filtro de seguridad del proveedor, antes de cambiar de revisor.
+- Cuota agotada sin relevo disponible. Se conserva el estado y se anota el punto de reanudación.
+
+El autor detiene el loop en cualquier momento. El trabajo en curso se conserva en su rama.
 
 ## Reglas por issue y handoff
 
-1. **Un coder por issue:** cada issue tiene un único coder activo a la vez, elegido explícitamente en el encargo entre:
-   - `antigravity/gemini-4-neon` con `thought_level: "high"` por defecto o `thought_level: "medium"` para trabajo ligero. En Antigravity la opción real expuesta por T3 es `thought_level`, no `thinking_level`.
-   - `claudeAgent/claude-opus-5-6` con el nivel de `effort` indicado de forma explícita en el encargo.
-2. **Contenido mínimo del handoff:** cada encargo de Coordinación fija el coder y sus opciones, la rama o commit base (`origin/main` o base apilada), los archivos permitidos y fuera de alcance, los criterios de aceptación y el gate local obligatorio.
+1. **Un coder por issue:** Neon por defecto, u Opus 5.6 como relevo o por elección del autor, siempre con el esfuerzo indicado en el encargo. En Antigravity la opción expuesta por T3 es `thought_level`, no `thinking_level`.
+2. **Contenido mínimo del handoff:** objetivo en una frase; contexto con issue, base, enlaces y decisiones tomadas; criterios de aceptación con la prueba de cada uno; archivos permitidos y fuera de alcance; gate local e informe final. No se pega el chat. El coder no termina el turno con una prueba en marcha.
 3. **Cambio de coder:** solo procede tras detener explícitamente al coder anterior y dejar un relevo con estado, archivos modificados y trabajo pendiente.
-4. **Sin sustitución automática:** ningún modelo adicional sustituye al coder por iniciativa propia. Si un proveedor o herramienta falla o agota cuota, el agente conserva el estado, informa el bloqueo y se detiene sin activar fallbacks automáticos.
+4. **Relevos limitados:** solo los de la tabla de roles y solo por falta de cuota. Cualquier otro fallo de proveedor se informa y detiene esa tarea.
 5. **Entrega concisa:** al terminar, el especialista entrega a Coordinación un resumen corto (máximo 10 a 15 líneas) con rama, SHA completo, estado de PR, pruebas ejecutadas, criterios cubiertos y supuestos, sin copiar la conversación completa.
 
 ## Revisión independiente, PR y merge
 
-- **Independencia:** el coder no se revisa a sí mismo ni lanza revisores. Revisión trabaja en solo lectura, separada tanto del coder como del hilo de Coordinación, sin heredar su conversación.
-- **SHA exacto y tope de rondas:** cada revisión evalúa exactamente `git diff <base>...<head>` sobre el commit publicado. Hay como máximo **dos rondas**: la segunda comprueba únicamente los bloqueantes de la primera; no existe tercera ronda.
-- **Veredicto:** según la skill local `agente-sol` vigente, el revisor es Claude Sonnet 5.5 (`effort: "high"`) y conserva el formato `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`.
-- **PR y CI gate:** todo cambio se integra por PR enlazado al issue con el check `CI gate` en verde ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
-- **Cierre de issues:** incluir `Closes #N` únicamente si el PR cumple todos los criterios del issue; en entregas parciales usar `Refs #N`.
-- **Merge tras aprobación:** por decisión del autor del 31 de diciembre de 2026, Coordinación realiza el merge cuando existe `SOL APROBADO <sha>` de la revisión independiente para el head actual y `CI gate` está en verde. No requiere otra confirmación del autor. Si cambia el head, obtener la revisión del nuevo SHA antes de integrar. Mantener las protecciones de rama y verificar el estado `MERGED` en GitHub.
+- **Independencia:** el coder no se revisa a sí mismo ni lanza revisores. Cada revisión es un delegado nuevo, en solo lectura, sin el historial del coder ni de Coordinación.
+- **SHA exacto:** evalúa `git diff <base>...<head>` sobre el commit publicado. Si cambia el head, hace falta otro veredicto.
+- **Qué busca:** criterios no cumplidos, errores de corrección, permisos, datos y seguridad, cambios fuera de alcance y regresiones. Cada hallazgo lleva `archivo:línea`, severidad y escenario. También declara lo que no pudo verificar.
+- **Veredicto:** `SOL APROBADO <sha completo>` o `SOL CAMBIOS <sha completo>`. En relevo, `CLAUDE APROBADO` o `CLAUDE CAMBIOS`.
+- **Tope:** dos revisiones y dos correcciones por PR, más una ronda extraordinaria si el revisor la recomienda. La segunda revisión mira los bloqueantes de la primera.
+- **Rondas agotadas:** se integra y se abre un issue con la deuda, su escenario y su prioridad. Excepción de este proyecto: no se integra un cambio que exponga secretos o datos personales, o que permita gasto sin límite. En ese caso el loop para y pregunta.
+- **Aprobado con menores:** se integra y los menores pasan a un issue. Un menor que sea una regresión del propio PR se corrige antes.
+- **PR y CI gate:** todo cambio se integra por PR enlazado al issue con `CI gate` en verde ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+- **Cierre de issues:** `Closes #N` solo si el PR cumple todos los criterios; si no, `Refs #N`.
+- **Merge tras aprobación:** por decisión del autor del 31 de diciembre de 2026, Coordinación integra sin otra confirmación cuando se cumplen estas compuertas sobre el head actual. Se mantienen las protecciones de rama y se verifica el estado `MERGED`.
 
 ## Herramientas reales de T3
 
-- Los especialistas se ejecutan bajo demanda con `delegate_task`, usando `isolation: "worktree"` cuando necesitan un checkout aislado para editar.
+- Los especialistas se ejecutan con `delegate_task`, usando `isolation: "worktree"` cuando editan. Un coder ya lanzado continúa con `t3_thread_send` a su hilo.
 - No se crean nuevos hilos superiores ni se lanzan seis sesiones automáticamente por leer esta documentación o guardar [equipo-t3/equipo.json](../../equipo-t3/equipo.json).
 - El seguimiento de PRs utiliza las herramientas reales expuestas por T3 (`link_pull_request` y seguimiento de PR cuando corresponda), sin temporizadores, `schedule`, `cron`, `systemd` ni sondeos manuales.
 
 ## Excepciones frente a la plantilla base
 
-Solutions-cards aplica cinco adaptaciones explícitas sobre la plantilla genérica de metodología privada del autor:
+1. **Loop por eventos.** La plantilla ofrece un barrido programado. Aquí no se crea: el loop depende de las notificaciones de T3 y se reanuda con un mensaje del autor si se interrumpe.
+2. **Interfaz sin retención.** Los PR de interfaz no esperan una revisión visual previa, por la decisión del autor de integrar tras la aprobación de Sol.
+3. **Opus como coder a elección del autor**, además de relevo por cuota.
+4. **Parámetro `thought_level`** en Antigravity, confirmado en el catálogo de T3.
+5. **Sin integrar con secretos, datos personales expuestos o gasto sin límite**, aunque se agoten las rondas.
+6. **Estado público en GitHub.** Los registros locales de sesiones no se versionan.
 
-1. **Alternancia de coders (Neón u Opus 5.6):** el autor autorizó elegir `antigravity/gemini-4-neon` o `claudeAgent/claude-opus-5-6` como coder por issue, reemplazando el límite genérico que restringía Opus a consultor excepcional.
-2. **Parámetro `thought_level` en Antigravity:** el manifiesto y los encargos usan `thought_level` (opción confirmada en el catálogo real de T3 para Antigravity) en lugar de `thinking_level`.
-3. **Revisión con Claude Sonnet 5.5 (`agente-sol`):** por prioridad de las skills locales del autor, la revisión independiente usa `claudeAgent/claude-sonnet-5-5` con `effort: "high"` y formato `SOL APROBADO`/`SOL CAMBIOS`, en lugar del perfil `codex/gpt-6.2-sol` de la plantilla base.
-4. **Delegación con `delegate_task`:** los especialistas se delegan con `delegate_task` y `isolation: "worktree"` bajo demanda, sin precrear seis hilos fijos.
-5. **Estado público en GitHub:** el avance del proyecto reside en GitHub Issues; los registros locales de sesiones o tareas del equipo no se versionan.
+La revisión con Claude Sonnet 5.5, usada hasta el PR #28, queda sustituida por Sol con relevo de Claude.
 
 ## Restricciones de producto, presupuesto y privacidad
 
