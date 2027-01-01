@@ -84,6 +84,43 @@
         "launch_new_delegate_with_own_worktree"
       ],
       "startFromMainOnlyIf": "no_pending_changes_and_no_own_commits"
+    },
+    "standingAuthorization": {
+      "since": "2027-01-01",
+      "until": "first_mvp",
+      "authorReview": "after_first_mvp",
+      "keepGates": [
+        "ci_gate",
+        "independent_review"
+      ],
+      "roundsExhausted": "one_focused_correction_and_review_without_asking",
+      "rareTextCaseLeft": "open_issue_and_merge",
+      "blockingFailureLeft": "one_more_round_then_park_and_continue",
+      "productDecisions": "take_recommended_and_record_as_provisional",
+      "stillNeedsAuthor": [
+        "spend_outside_authenticated_agent_subscriptions",
+        "login_or_new_account",
+        "cloud_resources",
+        "deployment_or_publication",
+        "azure_any_change",
+        "license",
+        "mvp_scope",
+        "branch_protection",
+        "resource_deletion",
+        "irreversible_action"
+      ],
+      "overrides": [
+        "loop.onRoundsExhausted",
+        "loop.stopAndAsk"
+      ],
+      "neverMergeWith": [
+        "regression_of_a_fixed_case",
+        "data_loss_or_mixing",
+        "plain_email_or_phone_leak",
+        "spend_risk",
+        "exposed_secrets_or_personal_data"
+      ],
+      "publicNotes": "fictitious_data_only_no_secrets_personal_data_or_session_logs"
     }
   },
   "localStateIgnoredByGit": [
