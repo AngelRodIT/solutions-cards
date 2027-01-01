@@ -608,6 +608,244 @@ describe("criterio 5: reintento único solo ante salida ilegible/esquema inváli
     resolveLate();
     assert.equal(await timedOut.lateSettlement, "reconciled");
   });
+
+  test("ronda 2 punto 2 y sugerencia: no reintenta ante stopReason anómalo y conserva consumo/latencia del 1er intento si falla el 2º", async () => {
+    for (const stopReason of ["content_filtered", "guardrail_intervened", "max_tokens", "stop_sequence"] as const) {
+      let calls = 0;
+      const { usage } = makeUsageHarness();
+      const provider: TutorModelProvider = {
+        mode: "fake",
+        async invoke() {
+          calls += 1;
+          return {
+            rawText: validServiceJsonOutput(),
+            stopReason,
+            units: { input_token: 300, output_token: 100 },
+            latencyMs: 15,
+          };
+        },
+      };
+      const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+      const res = await service.reviewAttempt({
+        identity: accountIdentity("u-stop-01")!,
+        idempotencyKey: `clave-stop-${stopReason}`,
+        input: BASE_INPUT,
+      });
+      assert.equal(res.ok, false);
+      assert.equal(res.attempts, 1, `No debió reintentar con stopReason=${stopReason}`);
+      assert.equal(calls, 1, `Solo 1 llamada con stopReason=${stopReason}`);
+    }
+
+    // Sugerencia: si el 1er intento devolvió JSON inválido (conciliado) y el 2º es rechazado o queda indeterminado,
+    // el resultado final conserva usage y latencyMs del 1er intento.
+    for (const secondFailure of ["not_executed", "unknown"] as const) {
+      let calls = 0;
+      const { usage } = makeUsageHarness();
+      const provider: TutorModelProvider = {
+        mode: "fake",
+        async invoke() {
+          calls += 1;
+          if (calls === 1) {
+            return { rawText: "NO_JSON", stopReason: "end_turn", units: { input_token: 310, output_token: 45 }, latencyMs: 25 };
+          }
+          if (secondFailure === "not_executed") {
+            throw new ProviderNotExecutedError("rejected_by_provider");
+          }
+          throw new Error("corte_de_red");
+        },
+      };
+      const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+      const res = await service.reviewAttempt({
+        identity: accountIdentity("u-keep-01")!,
+        idempotencyKey: `clave-keep-${secondFailure}`,
+        input: BASE_INPUT,
+      });
+      assert.equal(res.ok, false);
+      assert.equal(res.attempts, 2);
+      assert.deepEqual(res.usage, { input_token: 310, output_token: 45 });
+      assert.equal(res.latencyMs, 25);
+    }
+  });
+});
+
+describe("ronda 2 puntos 4, 7, 8 y 9: teléfonos, fidelidad de correcciones, cifras en evidencia y cláusulas anidadas", () => {
+  test("punto 4: redacta teléfonos de 8 a 15 dígitos sin palabra de contacto y conserva fechas, miles, versiones e IP", async () => {
+    const { redactContactInfo } = await import("../src/lib/tutor/sanitize.ts");
+
+    for (const withPhone of [
+      "You can reach me at 55 0101 0101.",
+      "Call 55-0101-0101 anytime.",
+      "My line is 55.0101.0101 after work.",
+      "Number (55) 0101 0101 works.",
+      "International +52 55 0101 0101 works.",
+      "Compact +52(55)0101-0101 works.",
+      "Direct 5501010101 for emergencies.",
+      "Spanish mobile 612 345 678 or 612 34 56 78.",
+      "French mobile 06.12.34.56.78 works.",
+      "Office 415.555.0199 is available.",
+      "International 0034 612 345 678 available.",
+    ]) {
+      const sanitized = redactContactInfo(withPhone);
+      assert.ok(sanitized.includes("[teléfono omitido]"), `Debió omitir teléfono: ${withPhone} -> ${sanitized}`);
+      assert.ok(!/\d{4}/.test(sanitized), `Quedaron dígitos de teléfono: ${sanitized}`);
+    }
+
+    for (const safeText of [
+      "I worked there in 2021-2023 and released on 2024-05-12.",
+      "Timestamp 2024-05-12 10:30 and date 12-05-2024 with batch 20240512 completed.",
+      "We handled 1.200.000 requests and 1 200 000 events daily.",
+      "The table stores 12.500.000 rows, 12 500 000 records and 1 200 000 000 bytes.",
+      "We migrated from v1.20.300.12 to version 2.14.300.12.",
+      "Internal server 192.168.100.10:8080 talks to 10.120.200.55/24.",
+      "Order trace 1234567890123456 has sixteen digits.",
+    ]) {
+      assert.equal(redactContactInfo(safeText), safeText, `No debió tocar texto seguro: ${safeText}`);
+    }
+  });
+
+  test("punto 7: before y after conservan números, nombres propios/tecnologías, negación y sujeto exacto", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about your work.",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Mantuve 2 servicios y 5 tableros en PostgreSQL y Node.js con Ana y Luis." },
+        { id: "h2", attribution: "yo", text: "No tenía acceso a producción y configuré alertas." },
+        { id: "h3", attribution: "equipo", text: "El equipo redujo la latencia un 40%." },
+      ],
+      answerText:
+        "I had no production access. I maintained 2 services and 5 dashboards with Ana and Luis. I configured alerts in PostgreSQL and Node.js. The team reduced latency by 40%.",
+    };
+
+    const badCorrections = [
+      { before: "I had no production access", after: "I had production access", reason: "Quita negación." },
+      { before: "2 services", after: "5 services", reason: "Cambia cifra presente en hechos." },
+      { before: "with Ana", after: "with Luis", reason: "Cambia nombre propio presente en respuesta." },
+      { before: "I configured", after: "We configured", reason: "Cambia sujeto propio a equipo existiendo hecho de equipo." },
+      { before: "in PostgreSQL", after: "in PostgreSQL by 40%", reason: "Añade cifra presente en hechos." },
+    ];
+    const badOut = validateModelReviewOutput(
+      JSON.stringify({ communicatedIdeas: [], corrections: badCorrections, nextTurnTipCode: "mantener_estructura" }),
+      input,
+    );
+    assert.equal(badOut.ok, true);
+    assert.deepEqual(badOut.review.corrections, [], `Debió descartar todas: ${JSON.stringify(badOut.review.corrections)}`);
+
+    const badMore = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "in PostgreSQL", after: "in Node.js", reason: "Cambia tecnología presente en hechos." },
+          { before: "I configured alerts", after: "I configured alerts in PostgreSQL", reason: "Añade tecnología presente en hechos." },
+          { before: "in PostgreSQL", after: "in the database", reason: "Elimina tecnología de before." },
+          { before: "2 services", after: "two services", reason: "Misma cifra en letra (válida)." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      input,
+    );
+    assert.equal(badMore.ok, true);
+    assert.deepEqual(badMore.review.corrections.map((c) => c.after), ["two services"]);
+
+    // Variantes adicionales punto 7: swap de término en minúsculas presente en hechos, without->with, pronombres distintos
+    const lowerTechInput: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "What tools did you use?",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Usé redis y kafka sin cortes." },
+      ],
+      answerText: "I used redis and kafka without outages. He built scripts.",
+    };
+    const lowerTechOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "used redis", after: "used kafka", reason: "Cambia término en minúsculas presente en hechos." },
+          { before: "without outages", after: "with outages", reason: "Quita negación without." },
+          { before: "He built", after: "She built", reason: "Cambia pronombre sujeto." },
+          { before: "He built", after: "I built", reason: "Cambia tercero a I." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      lowerTechInput,
+    );
+    assert.equal(lowerTechOut.ok, true);
+    assert.deepEqual(lowerTechOut.review.corrections, []);
+  });
+
+  test("punto 8: cifras en la evidencia deben coincidir con el hecho vinculado", () => {
+    const facts = [
+      { id: "h1", attribution: "yo" as const, text: "Configuré 20 alertas en producción." },
+      { id: "h2", attribution: "yo" as const, text: "Migré el servicio de pagos a Node.js." },
+    ];
+    for (const [factId, answer, frag] of [
+      ["h1", "I configured 2 alerts in production.", "I configured 2 alerts in production"],
+      ["h1", "I configured two alerts in production.", "I configured two alerts in production"],
+      ["h1", "I configured 2 alerts in production.", "configured alerts"],
+      ["h2", "I migrated 5 payment services to Node.js.", "I migrated 5 payment services to Node.js"],
+    ] as const) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId, evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        { skill: "explicar-proyecto", question: "Tell me more.", confirmedFacts: facts, answerText: answer },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `No debió acreditar: ${answer} (${frag})`);
+    }
+
+    for (const [answer, frag] of [
+      ["I configured 20 alerts in production.", "I configured 20 alerts in production"],
+      ["I configured twenty alerts in production.", "I configured twenty alerts in production"],
+    ] as const) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        { skill: "explicar-proyecto", question: "Tell me more.", confirmedFacts: facts, answerText: answer },
+      );
+      assert.equal(out.ok, true);
+      assert.equal(out.review.communicatedIdeas.length, 1, `Debió aceptar: ${answer}`);
+    }
+  });
+
+  test("punto 9: descarta evidencia en cláusulas relativas y completivas anidadas (who, that, how, if…)", () => {
+    const facts = [
+      { id: "h1", attribution: "yo" as const, text: "Trabajo como analista de datos." },
+      { id: "h2", attribution: "yo" as const, text: "Configuré alertas en producción." },
+      { id: "h3", attribution: "equipo" as const, text: "El equipo redujo la latencia." },
+    ];
+
+    for (const [factId, answer] of [
+      ["h1", "I know people who work as data analysts."],
+      ["h1", "I know colleagues that work as data analysts."],
+      ["h1", "I know people that write SQL daily."],
+      ["h2", "I watched how Luis configured alerts."],
+      ["h2", "I saw that Ana configured alerts in production."],
+      ["h2", "I asked if they configured alerts in production."],
+      ["h2", "I wondered whether someone configured alerts."],
+      ["h2", "I watched Luis configure alerts in production."],
+      ["h2", "I explained what my colleague configured in alerts."],
+      ["h2", "I know a team where engineers configure alerts."],
+      ["h2", "I met an engineer whose team configured alerts."],
+      ["h3", "I asked if the team reduced latency."],
+    ] as const) {
+      const frag = answer.replace(/\.$/, "");
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId, evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        { skill: "explicar-proyecto", question: "Tell me more.", confirmedFacts: facts, answerText: answer },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `Debió descartar cláusula anidada: ${answer}`);
+    }
+  });
 });
 
 describe("criterio 6, adaptador Bedrock, alias opacos y saneamiento de contactos", () => {
@@ -754,6 +992,9 @@ describe("criterio 6, adaptador Bedrock, alias opacos y saneamiento de contactos
       `${"tel: +1 ".repeat(245)}x`,
       `${"(555) ".repeat(330)}x`,
       `${"123-456-".repeat(245)}x`,
+      `${"12 34 ".repeat(330)}x`,
+      `${"+1 (22) ".repeat(245)}x`,
+      `${"1.2.3.".repeat(330)}x`,
       `${"c.p. ".repeat(390)}12345`,
       `${"https://".repeat(245)}`,
       `${"site.dev/".repeat(220)}x`,

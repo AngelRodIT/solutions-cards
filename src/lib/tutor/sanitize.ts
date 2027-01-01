@@ -23,10 +23,98 @@ const INLINE_BARE_DOMAIN_PATH_RE =
   /\b[a-z0-9-]{2,}\.(?:dev|io|me|com|net|org|es|mx|co|ar|cl|pe)\/\S+/gi;
 const INLINE_LABELED_PHONE_RE =
   /\b(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp)[ \t]*(?:[:\-][ \t]*)?\+?(?:[\d().\-][ \t]*){7,20}/gi;
-const INLINE_INTERNATIONAL_PHONE_RE =
-  /(?<!\w)\+\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d{2,4}(?:[ .-]\d{2,4}){1,3}\b/g;
-const INLINE_PAREN_PHONE_RE = /\(\d{2,4}\)[ .-]?\d{3,4}[ .-]?\d{3,4}\b/g;
-const INLINE_HYPHEN_PHONE_RE = /\b\d{2,4}-\d{3,4}-\d{3,4}\b/g;
+const STANDALONE_PHONE_CANDIDATE_RE =
+  /(?<![\p{L}\d@/_])(?:\+(?=[ \t]*[\d(])[ \t]*(?:\d{1,3}[ \t.\-]*)?)?(?:\(\d{1,4}\)[ \t.\-]?|\d{1,15})(?:(?:[ \t]*[.\-][ \t]*|[ \t]+)(?:\(\d{1,4}\)[ \t.\-]?|\d{1,15})){0,6}(?![\p{L}\d])/gu;
+
+const YEAR_RANGE_RE = /^(?:19|20)\d{2}[ \t]*-[ \t]*(?:19|20)\d{2}$/;
+const ISO_OR_DOT_DATE_RE = /^(?:19|20)\d{2}([.\-])(?:0[1-9]|1[0-2])\1(?:0[1-9]|[12]\d|3[01])$/;
+const DATE_OR_YEAR_RANGE_PREFIX_RE =
+  /^(?:(?:19|20)\d{2}[.\-](?:0[1-9]|1[0-2])[.\-](?:0[1-9]|[12]\d|3[01])|(?:19|20)\d{2}[ \t]*-[ \t]*(?:19|20)\d{2})[ \t]+/;
+const DMY_OR_MDY_DATE_RE =
+  /^(?:(?:0[1-9]|[12]\d|3[01])([.\-])(?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])([.\-])(?:0[1-9]|[12]\d|3[01]))(?:\1|\2)(?:19|20)\d{2}$/;
+const COMPACT_YYYYMMDD_RE = /^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+const IPV4_RE = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/;
+const DOTTED_VERSION_SHAPE_RE = /^\d{1,4}(?:\.\d{1,4}){2,3}$/;
+const VERSION_PREFIX_CONTEXT_RE =
+  /\b(?:v|ver|version|versi[oó]n|release|build|tag|patch|hotfix|sdk|runtime|engine|kernel|os)[ \t:=#-]*$/i;
+const PHONE_PREFIX_CONTEXT_RE =
+  /\b(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whatsapp|call|ll[aá]mame|reach\s+me(?:\s+at)?|number|n[uú]mero)[ \t:=#-]*$/i;
+const DOT_THOUSANDS_RE = /^[1-9]\d{0,2}(?:\.\d{3}){2,4}$/;
+const SPACE_THOUSANDS_RE = /^[1-9]\d{0,2}(?:[ \t]\d{3}){2,4}$/;
+const CURRENCY_PREFIX_RE = /(?:\$|€|£|\b(?:USD|EUR|MXN|GBP))[ \t]*$/i;
+const METRIC_SUFFIX_RE =
+  /^[ \t]*(?:rows|records|users|requests|events|orders|messages|queries|items|bytes|dollars|euros|usd|eur|usuarios|registros|consultas|pedidos|eventos|visitas|transacciones|peticiones)\b/i;
+
+function isIpv4Address(raw: string): boolean {
+  if (!IPV4_RE.test(raw)) return false;
+  return raw.split(".").every((octet) => Number(octet) <= 255);
+}
+
+function isStandalonePhoneCandidate(raw: string, fullText: string, startIndex: number): boolean {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) return false;
+
+  const hasPlus = raw.startsWith("+");
+  const hasParens = raw.includes("(");
+  if (hasPlus || hasParens) return true;
+
+  if (
+    YEAR_RANGE_RE.test(raw) ||
+    ISO_OR_DOT_DATE_RE.test(raw) ||
+    DATE_OR_YEAR_RANGE_PREFIX_RE.test(raw) ||
+    DMY_OR_MDY_DATE_RE.test(raw) ||
+    COMPACT_YYYYMMDD_RE.test(raw)
+  ) {
+    return false;
+  }
+
+  if (isIpv4Address(raw)) return false;
+
+  const beforeContext = fullText.slice(Math.max(0, startIndex - 28), startIndex);
+  if (DOTTED_VERSION_SHAPE_RE.test(raw) && VERSION_PREFIX_CONTEXT_RE.test(beforeContext)) {
+    return false;
+  }
+
+  const hasPhoneContext = PHONE_PREFIX_CONTEXT_RE.test(beforeContext);
+  if (!hasPhoneContext) {
+    if (DOT_THOUSANDS_RE.test(raw)) return false;
+    if (SPACE_THOUSANDS_RE.test(raw)) {
+      const afterContext = fullText.slice(startIndex + raw.length, startIndex + raw.length + 28);
+      const groups = raw.split(/[ \t]+/);
+      const endsWithZeroTriple = groups[groups.length - 1] === "000";
+      const billionLike = groups.length >= 4 && groups[0]!.length <= 2;
+      if (
+        endsWithZeroTriple ||
+        billionLike ||
+        CURRENCY_PREFIX_RE.test(beforeContext) ||
+        METRIC_SUFFIX_RE.test(afterContext)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+export function containsStandalonePhoneNumber(text: string): boolean {
+  STANDALONE_PHONE_CANDIDATE_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = STANDALONE_PHONE_CANDIDATE_RE.exec(text)) !== null) {
+    if (isStandalonePhoneCandidate(match[0], text, match.index)) {
+      STANDALONE_PHONE_CANDIDATE_RE.lastIndex = 0;
+      return true;
+    }
+  }
+  return false;
+}
+
+function redactStandalonePhones(text: string): string {
+  STANDALONE_PHONE_CANDIDATE_RE.lastIndex = 0;
+  return text.replace(STANDALONE_PHONE_CANDIDATE_RE, (match, offset: number) =>
+    isStandalonePhoneCandidate(match, text, offset) ? REDACTED_PHONE_MARKER : match,
+  );
+}
 const INLINE_POSTAL_CODE_RE =
   /\b(?:c\.?[ \t]*p\.?|c[oó]digo[ \t]+postal|zip(?:[ \t]+code)?)[ \t]*[:#]?[ \t]*\d{4,6}\b/gi;
 const INLINE_SPANISH_STREET_RE =
@@ -75,7 +163,8 @@ export function containsSocialHandle(text: string): boolean {
 export function redactContactInfo(text: string): string {
   const hasCvContact = isContactInfoLine(text);
   const hasSocial = containsSocialHandle(text);
-  if (!hasCvContact && !hasSocial) {
+  const hasStandalonePhone = containsStandalonePhoneNumber(text);
+  if (!hasCvContact && !hasSocial && !hasStandalonePhone) {
     return text;
   }
 
@@ -99,12 +188,9 @@ export function redactContactInfo(text: string): string {
       .replace(INLINE_BARE_DOMAIN_PATH_RE, REDACTED_LINK_MARKER);
   }
 
-  if (containsPhoneNumber(result)) {
-    result = result
-      .replace(INLINE_LABELED_PHONE_RE, REDACTED_PHONE_MARKER)
-      .replace(INLINE_INTERNATIONAL_PHONE_RE, REDACTED_PHONE_MARKER)
-      .replace(INLINE_PAREN_PHONE_RE, REDACTED_PHONE_MARKER)
-      .replace(INLINE_HYPHEN_PHONE_RE, REDACTED_PHONE_MARKER);
+  if (containsPhoneNumber(result) || containsStandalonePhoneNumber(result)) {
+    result = result.replace(INLINE_LABELED_PHONE_RE, REDACTED_PHONE_MARKER);
+    result = redactStandalonePhones(result);
     if (containsPhoneNumber(result)) {
       result = REDACTED_PHONE_MARKER;
     }

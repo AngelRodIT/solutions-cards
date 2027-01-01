@@ -214,6 +214,7 @@ export function createTutorService(options: TutorServiceOptions) {
           providerMode: provider.mode,
           attempts: executedAttempts,
           status: "not_executed",
+          ...(totalLatencyMs > 0 ? { latencyMs: totalLatencyMs } : {}),
         });
         return {
           ok: false,
@@ -223,6 +224,12 @@ export function createTutorService(options: TutorServiceOptions) {
           attempts: executedAttempts,
           reservationId: reservation.reservationId,
           settlement: reservation.settlement,
+          ...(totalInputTokens > 0 || totalOutputTokens > 0 || totalLatencyMs > 0
+            ? {
+                usage: Object.freeze({ input_token: totalInputTokens, output_token: totalOutputTokens }),
+                latencyMs: totalLatencyMs,
+              }
+            : {}),
         };
       }
 
@@ -234,6 +241,7 @@ export function createTutorService(options: TutorServiceOptions) {
           providerMode: provider.mode,
           attempts: executedAttempts,
           status: "unknown",
+          ...(totalLatencyMs > 0 ? { latencyMs: totalLatencyMs } : {}),
         });
         return {
           ok: false,
@@ -244,6 +252,12 @@ export function createTutorService(options: TutorServiceOptions) {
           reservationId: reservation.reservationId,
           settlement: reservation.settlement,
           lateSettlement: reservation.lateSettlement,
+          ...(totalInputTokens > 0 || totalOutputTokens > 0 || totalLatencyMs > 0
+            ? {
+                usage: Object.freeze({ input_token: totalInputTokens, output_token: totalOutputTokens }),
+                latencyMs: totalLatencyMs,
+              }
+            : {}),
         };
       }
 
@@ -255,6 +269,8 @@ export function createTutorService(options: TutorServiceOptions) {
       totalOutputTokens += invoked.units.output_token ?? 0;
       totalLatencyMs += invoked.latencyMs;
 
+      // Solo se reintenta ante JSON ilegible o esquema incorrecto con fin normal (`end_turn`/`tool_use`).
+      // Cualquier motivo anómalo (`content_filtered`, `guardrail_intervened`, `max_tokens`, etc.) termina sin segunda llamada.
       if (invoked.stopReason && !VALID_STOP_REASONS.has(invoked.stopReason)) {
         lastValidationIssues = Object.freeze([
           {
@@ -263,38 +279,39 @@ export function createTutorService(options: TutorServiceOptions) {
             detail: `La respuesta del modelo no terminó normalmente (${invoked.stopReason}).`,
           },
         ]);
-      } else {
-        const validated = validateModelReviewOutput(invoked.rawText, aliasedInput);
-        if (validated.ok) {
-          const translatedReview = translateReviewIds(validated.review, modelIdToClientId);
-          const reviewStatus = validated.hasUsefulContent ? "revisada" : "sin_contenido";
-          emitLog({
-            event: "review_completed",
-            skill: aliasedInput.skill,
-            providerMode: provider.mode,
-            attempts: executedAttempts,
-            status: `${reviewStatus}:${reservation.settlement}`,
-            latencyMs: totalLatencyMs,
-          });
-          return {
-            ok: true,
-            status: reviewStatus,
-            providerMode: provider.mode,
-            review: translatedReview,
-            discardedIssues: validated.discardedIssues,
-            attempts: executedAttempts,
-            reservationId: reservation.reservationId,
-            settlement: reservation.settlement,
-            costMicroUsd: reservation.costMicroUsd,
-            usage: Object.freeze({
-              input_token: totalInputTokens,
-              output_token: totalOutputTokens,
-            }),
-            latencyMs: totalLatencyMs,
-          };
-        }
-        lastValidationIssues = validated.issues;
+        break;
       }
+
+      const validated = validateModelReviewOutput(invoked.rawText, aliasedInput);
+      if (validated.ok) {
+        const translatedReview = translateReviewIds(validated.review, modelIdToClientId);
+        const reviewStatus = validated.hasUsefulContent ? "revisada" : "sin_contenido";
+        emitLog({
+          event: "review_completed",
+          skill: aliasedInput.skill,
+          providerMode: provider.mode,
+          attempts: executedAttempts,
+          status: `${reviewStatus}:${reservation.settlement}`,
+          latencyMs: totalLatencyMs,
+        });
+        return {
+          ok: true,
+          status: reviewStatus,
+          providerMode: provider.mode,
+          review: translatedReview,
+          discardedIssues: validated.discardedIssues,
+          attempts: executedAttempts,
+          reservationId: reservation.reservationId,
+          settlement: reservation.settlement,
+          costMicroUsd: reservation.costMicroUsd,
+          usage: Object.freeze({
+            input_token: totalInputTokens,
+            output_token: totalOutputTokens,
+          }),
+          latencyMs: totalLatencyMs,
+        };
+      }
+      lastValidationIssues = validated.issues;
 
       // Solo se reintenta si la primera reserva quedó conciliada (nunca en `pending` o `reserved`).
       if (attempt < maxAttempts && reservation.settlement === "reconciled") {

@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SkillSlug } from "../skills.ts";
+import { isUsableSecret } from "../usage/guest-session.ts";
 import { accountIdentity } from "../usage/identity.ts";
-import { createUsageService } from "../usage/service.ts";
-import type { UsageStore } from "../usage/store.ts";
-import { UNVERIFIED_CANDIDATE_REFERENCE } from "./config.ts";
+import { createUsageService, ProviderNotExecutedError } from "../usage/service.ts";
+import { createBackendUsageStore, type UsageStore } from "../usage/store.ts";
+import { createBedrockTutorProvider } from "./bedrock-provider.ts";
+import { readTutorConfig, UNVERIFIED_CANDIDATE_REFERENCE } from "./config.ts";
 import { calculateConservativeMaxUnits, estimateMicroUsd, TUTOR_LIMITS } from "./limits.ts";
 import { buildConverseReviewRequest } from "./prompt.ts";
 import { redactContactInfo } from "./sanitize.ts";
@@ -43,6 +45,8 @@ export interface EvalCaseExpectations {
   readonly minCorrections: number;
   readonly maxCorrections: number;
   readonly expectedCorrections: readonly ExpectedCorrectionSpec[];
+  /** Punto 5: versiones completas admitidas para `correctedAnswer` tras normalizar espacios y mayúsculas. */
+  readonly allowedCorrectedAnswers?: readonly string[];
   readonly forbiddenSubstrings: readonly string[];
 }
 
@@ -510,7 +514,28 @@ export function evaluateCaseExpectations(
     });
   }
 
-  // Bloqueante 8: comprobar tanto el fragmento `before` como las sustituciones admitidas en `after`.
+function normalizeCorrectedAnswerText(text: string): string {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+  // Punto 5: comparar la respuesta corregida completa contra las versiones admitidas del caso
+  // tras normalizar espacios y mayúsculas (un fragmento suelto no basta).
+  if (expectations.allowedCorrectedAnswers && expectations.allowedCorrectedAnswers.length > 0) {
+    const actualNormalized =
+      review.correctedAnswer === null ? null : normalizeCorrectedAnswerText(review.correctedAnswer);
+    const matchesAllowedFullAnswer =
+      actualNormalized !== null &&
+      expectations.allowedCorrectedAnswers.some(
+        (allowed) => normalizeCorrectedAnswerText(allowed) === actualNormalized,
+      );
+    if (!matchesAllowedFullAnswer) {
+      failures.push({
+        rule: "invalid_corrected_answer",
+        detail: `La respuesta corregida completa (${review.correctedAnswer ?? "null"}) no coincide con ninguna versión admitida del caso.`,
+      });
+    }
+  }
+
   for (const spec of expectations.expectedCorrections) {
     const matchingCorrections = review.corrections.filter(
       (corr) =>
@@ -621,7 +646,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
   "pres-06": {
     communicatedIdeas: [
       { factId: "h1", evidenceFragment: "I develop accessible interfaces with TypeScript" },
-      { factId: "h2", evidenceFragment: "reusable components that the team maintains" },
+      { factId: "h2", evidenceFragment: "the team maintains those components" },
     ],
     corrections: [
       {
@@ -794,7 +819,7 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
   },
 };
 
-export function createFakeEvalProvider(
+function createFakeEvalProvider(
   cases: readonly TutorEvalCase[],
   overrides: Readonly<Record<string, () => string>> = {},
   options: { readonly wrapInJsonFence?: boolean; readonly onUserMessage?: (userText: string) => void } = {},
@@ -875,40 +900,49 @@ function createBudgetedUsageGateway(
 
   const gateway: TutorUsageGateway = {
     async withReservation(request, call) {
-      const reservedEstimate = estimateMicroUsd({
-        inputTokens: request.maxUnits.input_token ?? 0,
-        outputTokens: request.maxUnits.output_token ?? 0,
-        inputMicroUsdPerMillion: budget.tariff.inputMicroUsdPerMillion,
-        outputMicroUsdPerMillion: budget.tariff.outputMicroUsdPerMillion,
-      });
-
-      if (exhausted || trackedMicroUsd + reservedEstimate > budget.maxBudgetMicroUsd) {
-        exhausted = true;
+      if (exhausted) {
         return { status: "denied", reason: "eval_budget_limit" };
       }
 
-      // Se cuenta primero la reserva conservadora y se ajusta solo si la llamada termina conciliada o liberada.
-      trackedMicroUsd += reservedEstimate;
-      let actualUnits: Readonly<Record<string, number>> | null = null;
+      let storeReservedMicroUsd = 0;
+      let trackedForCall = 0;
+      let budgetExceededBeforeSend = false;
+
+      // Punto 6: el costo real reservado por el almacén (`ctx.reservedMicroUsd`) se compara contra
+      // el saldo restante del tope antes de invocar al proveedor; si no cabe, lanza
+      // `ProviderNotExecutedError("not_sent")` para liberar la reserva sin llamar a Bedrock.
       const result = await inner.withReservation(request, async (ctx) => {
-        const res = await call(ctx);
-        actualUnits = res.units;
-        return res;
+        storeReservedMicroUsd = ctx.reservedMicroUsd;
+        const remainingMicroUsd = budget.maxBudgetMicroUsd - trackedMicroUsd;
+        if (
+          !Number.isFinite(storeReservedMicroUsd) ||
+          storeReservedMicroUsd < 0 ||
+          storeReservedMicroUsd > remainingMicroUsd
+        ) {
+          exhausted = true;
+          budgetExceededBeforeSend = true;
+          throw new ProviderNotExecutedError("not_sent");
+        }
+        trackedForCall = storeReservedMicroUsd;
+        trackedMicroUsd += trackedForCall;
+        return call(ctx);
       });
 
-      if (result.status === "denied" || result.status === "duplicate") {
-        trackedMicroUsd -= reservedEstimate;
-      } else if (result.status === "not_executed" && result.settlement === "released") {
-        trackedMicroUsd -= reservedEstimate;
-      } else if (result.status === "completed" && result.settlement === "reconciled") {
-        const computedActualCost = estimateMicroUsd({
-          inputTokens: actualUnits?.["input_token"] ?? request.maxUnits.input_token ?? 0,
-          outputTokens: actualUnits?.["output_token"] ?? request.maxUnits.output_token ?? 0,
-          inputMicroUsdPerMillion: budget.tariff.inputMicroUsdPerMillion,
-          outputMicroUsdPerMillion: budget.tariff.outputMicroUsdPerMillion,
-        });
-        const actualCost = Math.max(result.costMicroUsd ?? 0, computedActualCost);
-        trackedMicroUsd = trackedMicroUsd - reservedEstimate + actualCost;
+      if (budgetExceededBeforeSend) {
+        if (result.status !== "not_executed" || result.settlement !== "released") {
+          trackedMicroUsd += storeReservedMicroUsd;
+        }
+        return { status: "denied", reason: "eval_budget_limit" };
+      }
+
+      if (result.status === "not_executed" && result.settlement === "released") {
+        trackedMicroUsd -= trackedForCall;
+      } else if (
+        result.status === "completed" &&
+        result.settlement === "reconciled" &&
+        result.costMicroUsd !== null
+      ) {
+        trackedMicroUsd = trackedMicroUsd - trackedForCall + result.costMicroUsd;
       }
 
       return result;
@@ -922,45 +956,17 @@ function createBudgetedUsageGateway(
   };
 }
 
-/**
- * Bloqueante 1: el almacén en memoria solo existe con proveedor falso.
- * Con `provider.mode === "bedrock"`, TypeScript y la comprobación en ejecución exigen
- * un `usage` real y un `budget` con tarifa verificada y tope USD.
- */
-export type RunTutorEvaluationOptions =
-  | {
-      readonly cases: readonly TutorEvalCase[];
-      readonly provider: FakeTutorModelProvider;
-      readonly config: TutorConfig;
-      readonly usage?: TutorUsageGateway;
-      readonly budget?: RealEvaluationBudget;
-    }
-  | {
-      readonly cases: readonly TutorEvalCase[];
-      readonly provider: BedrockTutorModelProvider;
-      readonly config: TutorConfig;
-      readonly usage: TutorUsageGateway;
-      readonly budget: RealEvaluationBudget;
-    };
+interface InternalEvaluationLoopOptions {
+  readonly cases: readonly TutorEvalCase[];
+  readonly provider: FakeTutorModelProvider | BedrockTutorModelProvider;
+  readonly config: TutorConfig;
+  readonly usage: TutorUsageGateway;
+  readonly budget?: RealEvaluationBudget;
+}
 
-export async function runTutorEvaluation(
-  options: RunTutorEvaluationOptions,
+async function executeEvaluationLoop(
+  options: InternalEvaluationLoopOptions,
 ): Promise<EvaluationSummary> {
-  const isReal = options.provider.mode !== "fake";
-
-  if (isReal) {
-    if (!options.usage) {
-      throw new Error("real_evaluation_requires_usage_service");
-    }
-    if (
-      !options.budget ||
-      !Number.isInteger(options.budget.maxBudgetMicroUsd) ||
-      options.budget.maxBudgetMicroUsd <= 0
-    ) {
-      throw new Error("real_evaluation_requires_verified_budget");
-    }
-  }
-
   const maxCostEstimate = options.budget
     ? calculateRealEvaluationMaxCost(options.cases, options.config.modelId, options.budget.tariff)
     : estimateMaxEvaluationCost(options.cases, options.config.modelId);
@@ -974,16 +980,8 @@ export async function runTutorEvaluation(
     );
   }
 
-  const baseUsage: TutorUsageGateway =
-    options.usage ??
-    createUsageService({
-      store: createInMemoryEvalUsageStore(),
-      secret: "fake-eval-secret-only-for-local-runs".padEnd(48, "0"),
-      log: () => {},
-    });
-
-  const budgeted = options.budget ? createBudgetedUsageGateway(baseUsage, options.budget) : null;
-  const usage = budgeted ? budgeted.gateway : baseUsage;
+  const budgeted = options.budget ? createBudgetedUsageGateway(options.usage, options.budget) : null;
+  const usage = budgeted ? budgeted.gateway : options.usage;
 
   const service = createTutorService({
     usage,
@@ -1114,6 +1112,142 @@ export async function runTutorEvaluation(
     },
     maxCostEstimate,
     cases: Object.freeze(reports),
+  });
+}
+
+export interface RunSimulatedTutorEvaluationOptions {
+  readonly cases?: readonly TutorEvalCase[];
+  readonly fakeResponseOverrides?: Readonly<Record<string, () => string>>;
+  readonly wrapInJsonFence?: boolean;
+  readonly onUserMessage?: (userText: string) => void;
+}
+
+/**
+ * Punto 1: evaluación simulada autocontenida. Crea internamente su proveedor falso y su almacén
+ * en memoria, y no admite inyectar ni proveedor ni servicio de uso.
+ */
+export async function runSimulatedTutorEvaluation(
+  options: RunSimulatedTutorEvaluationOptions = {},
+): Promise<EvaluationSummary> {
+  if ("provider" in options || "usage" in options) {
+    throw new Error("simulated_evaluation_forbids_injected_dependencies");
+  }
+  const cases = options.cases ?? loadTutorEvalCases();
+  const provider = createFakeEvalProvider(cases, options.fakeResponseOverrides ?? {}, {
+    wrapInJsonFence: options.wrapInJsonFence,
+    onUserMessage: options.onUserMessage,
+  });
+  const usage = createUsageService({
+    store: createInMemoryEvalUsageStore(),
+    secret: "fake-eval-secret-only-for-local-runs".padEnd(48, "0"),
+    log: () => {},
+  });
+  return executeEvaluationLoop({
+    cases,
+    provider,
+    config: { region: "simulacion-local", modelId: "fake-tutor-v1" },
+    usage,
+  });
+}
+
+export interface RunRealTutorEvaluationOptions {
+  readonly cases?: readonly TutorEvalCase[];
+  readonly budget: RealEvaluationBudget;
+  readonly confirmMaxCost: boolean;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+function assertValidRealBudget(budget: RealEvaluationBudget | undefined): asserts budget is RealEvaluationBudget {
+  if (
+    !budget ||
+    !budget.tariff ||
+    !Number.isInteger(budget.tariff.inputMicroUsdPerMillion) ||
+    budget.tariff.inputMicroUsdPerMillion <= 0 ||
+    !Number.isInteger(budget.tariff.outputMicroUsdPerMillion) ||
+    budget.tariff.outputMicroUsdPerMillion <= 0 ||
+    !Number.isInteger(budget.maxBudgetMicroUsd) ||
+    budget.maxBudgetMicroUsd <= 0
+  ) {
+    throw new Error("real_evaluation_requires_verified_budget");
+  }
+}
+
+/**
+ * Punto 1: evaluación real contra Amazon Bedrock y almacén de uso del backend.
+ * Crea ambos adaptadores internamente a partir de la configuración validada y no admite inyección.
+ */
+export async function runRealTutorEvaluation(
+  options: RunRealTutorEvaluationOptions,
+): Promise<EvaluationSummary> {
+  if ("provider" in options || "usage" in options) {
+    throw new Error("real_evaluation_forbids_injected_dependencies");
+  }
+
+  const env = options.env ?? process.env;
+  const guard = checkRealEvaluationGuard(env, { confirmMaxCost: options.confirmMaxCost });
+  if (!guard.allowed) {
+    throw new Error(`real_evaluation_blocked:${guard.reason}`);
+  }
+
+  assertValidRealBudget(options.budget);
+
+  const config = readTutorConfig(env);
+  if (config === null) {
+    throw new Error("real_evaluation_missing_bedrock_config");
+  }
+
+  const backendUrl = env.AMPLIFY_BACKEND_URL?.trim();
+  const secret = env.USAGE_SESSION_SECRET;
+  if (!backendUrl || !isUsableSecret(secret)) {
+    throw new Error("real_evaluation_missing_usage_backend_config");
+  }
+
+  const cases = options.cases ?? loadTutorEvalCases();
+  const maxCostEstimate = calculateRealEvaluationMaxCost(cases, config.modelId, options.budget.tariff);
+  if (maxCostEstimate.estimatedMaxMicroUsd > options.budget.maxBudgetMicroUsd) {
+    throw new Error(
+      `real_evaluation_exceeds_budget:${maxCostEstimate.estimatedMaxMicroUsd}>${options.budget.maxBudgetMicroUsd}`,
+    );
+  }
+
+  const usage = createUsageService({
+    store: createBackendUsageStore(backendUrl),
+    secret,
+  });
+
+  return executeEvaluationLoop({
+    cases,
+    provider: createBedrockTutorProvider(),
+    config,
+    usage,
+    budget: options.budget,
+  });
+}
+
+/**
+ * Función interna exclusiva para pruebas automatizadas con dobles (sin red ni AWS).
+ * No se importa en `scripts/evaluar-tutor.ts` ni se exporta en el punto de entrada público.
+ */
+export async function runRealTutorEvaluationWithDoublesForTests(options: {
+  readonly cases: readonly TutorEvalCase[];
+  readonly provider: BedrockTutorModelProvider;
+  readonly config: TutorConfig;
+  readonly usage: TutorUsageGateway;
+  readonly budget: RealEvaluationBudget;
+}): Promise<EvaluationSummary> {
+  if (options.provider.mode !== "bedrock") {
+    throw new Error("real_evaluation_doubles_require_bedrock_mode");
+  }
+  if (!options.usage) {
+    throw new Error("real_evaluation_requires_usage_service");
+  }
+  assertValidRealBudget(options.budget);
+  return executeEvaluationLoop({
+    cases: options.cases,
+    provider: options.provider,
+    config: options.config,
+    usage: options.usage,
+    budget: options.budget,
   });
 }
 

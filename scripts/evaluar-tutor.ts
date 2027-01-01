@@ -1,17 +1,14 @@
-import { createBedrockTutorProvider } from "../src/lib/tutor/bedrock-provider.ts";
 import { readTutorConfig, UNVERIFIED_CANDIDATE_REFERENCE } from "../src/lib/tutor/config.ts";
 import {
   calculateRealEvaluationMaxCost,
   checkRealEvaluationGuard,
-  createFakeEvalProvider,
   evaluateValidationTable,
   loadTutorEvalCases,
   REAL_EVAL_ALLOW_ENV,
-  runTutorEvaluation,
+  runRealTutorEvaluation,
+  runSimulatedTutorEvaluation,
   type RealEvaluationBudget,
 } from "../src/lib/tutor/evaluation.ts";
-import { createUsageService } from "../src/lib/usage/service.ts";
-import { createBackendUsageStore } from "../src/lib/usage/store.ts";
 
 function readFlagValue(argv: readonly string[], name: string): string | undefined {
   const prefix = `${name}=`;
@@ -66,15 +63,7 @@ async function main() {
   const cases = loadTutorEvalCases();
 
   if (!args.real) {
-    const config = {
-      region: "simulacion-local",
-      modelId: "fake-tutor-v1",
-    };
-    const summary = await runTutorEvaluation({
-      cases,
-      provider: createFakeEvalProvider(cases),
-      config,
-    });
+    const summary = await runSimulatedTutorEvaluation({ cases });
     const ajusteTable = evaluateValidationTable("ajuste");
     const reservadaTable = evaluateValidationTable("reservada");
 
@@ -206,17 +195,11 @@ async function main() {
     return;
   }
 
-  const usage = createUsageService({
-    store: createBackendUsageStore(backendUrl),
-    secret,
-  });
-
-  const summary = await runTutorEvaluation({
+  const summary = await runRealTutorEvaluation({
     cases,
-    provider: createBedrockTutorProvider(),
-    config,
-    usage,
     budget,
+    confirmMaxCost: args.confirmMaxCost,
+    env: process.env,
   });
 
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);

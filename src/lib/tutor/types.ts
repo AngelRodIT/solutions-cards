@@ -161,7 +161,11 @@ export interface TutorUsageGateway {
       maxUnits: Units;
       timeoutMs?: number;
     },
-    call: (context: { signal: AbortSignal; request: ReservedCall }) => Promise<{ value: T; units: Units }>,
+    call: (context: {
+      signal: AbortSignal;
+      request: ReservedCall;
+      reservedMicroUsd: number;
+    }) => Promise<{ value: T; units: Units }>,
   ): Promise<ReservationResult<T>>;
 }
 

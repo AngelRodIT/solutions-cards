@@ -5,7 +5,7 @@ import {
   containsUrlOrSocialLink,
 } from "../cv/contact-filter.ts";
 import { TUTOR_LIMITS } from "./limits.ts";
-import { containsSocialHandle } from "./sanitize.ts";
+import { containsSocialHandle, containsStandalonePhoneNumber } from "./sanitize.ts";
 import {
   TUTOR_TIP_MESSAGES,
   type ModelValidationResult,
@@ -141,7 +141,7 @@ const IRREGULAR_VARIANT_GROUPS: readonly (readonly string[])[] = [
 ];
 
 const ALLOWED_NON_ENTITY_PROPER_WORDS = new Set([
-  "i", "i'm", "i've", "i'd", "i'll", "english", "spanish",
+  "i", "i'm", "i've", "i'd", "i'll",
 ]);
 
 const COLLECTIVE_MARKER =
@@ -151,7 +151,10 @@ const SOLO_INTENSIFIER =
   /\b(single-?handedly|by\s+myself|on\s+my\s+own|solely|independently|all\s+by\s+myself|i\s+alone)\b/i;
 
 const CLAUSE_NEGATION_RE =
-  /\b(?:did\s+not|didn['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|have\s+not|haven['’]t|has\s+not|hasn['’]t|had\s+not|hadn['’]t|was\s+not|wasn['’]t|were\s+not|weren['’]t|am\s+not|is\s+not|isn['’]t|are\s+not|aren['’]t|cannot|can['’]t|could\s+not|couldn['’]t|would\s+not|wouldn['’]t|will\s+not|won['’]t|never|failed\s+to|unable\s+to|refused\s+to|instead\s+of|rather\s+than)\b/i;
+  /\b(?:did\s+not|didn['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|have\s+not|haven['’]t|has\s+not|hasn['’]t|had\s+not|hadn['’]t|was\s+not|wasn['’]t|were\s+not|weren['’]t|am\s+not|is\s+not|isn['’]t|are\s+not|aren['’]t|cannot|can['’]t|could\s+not|couldn['’]t|would\s+not|wouldn['’]t|will\s+not|won['’]t|never|failed\s+to|unable\s+to|refused\s+to|instead\s+of|rather\s+than|(?:had|have|has|did|do|does|wrote|built|made|added|created|got|found|received|there\s+(?:is|are|was|were))\s+no|no\s+one|nobody|nothing|neither|nor)\b/i;
+
+const CORRECTION_NEGATION_RE =
+  /\b(?:did\s+not|didn['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|have\s+not|haven['’]t|has\s+not|hasn['’]t|had\s+not|hadn['’]t|was\s+not|wasn['’]t|were\s+not|weren['’]t|am\s+not|is\s+not|isn['’]t|are\s+not|aren['’]t|cannot|can['’]t|could\s+not|couldn['’]t|would\s+not|wouldn['’]t|will\s+not|won['’]t|never|no|not|none|nothing|nobody|nowhere|neither|nor|without|hardly|barely|seldom|rarely|failed\s+to|unable\s+to|refused\s+to|instead\s+of|rather\s+than)\b/i;
 
 const NEGATIVE_FACT_MARKER_RE = /\b(?:no\s+|nunca|jam[aá]s|sin\s+)\b/i;
 
@@ -195,7 +198,7 @@ const JOINT_SUBJECT_WITH_I_RE =
   /^(?:(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|team|manager|lead|partner|friend)|he|she|they)\s+and\s+I\b|I\s+and\s+(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|team|manager|lead|partner|friend)|he|she|they)\b)/;
 
 const ASSISTING_OTHER_PERSON_RE =
-  /^I(?:'ve|'d)?\s+(?:helped|help|assisted|assist|supported|support|watched|watch|saw|see|observed|observe|let|had|asked|told)\s+(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|manager|lead|partner|friend|team)|him|her|them)\s+(?:to\s+|in\s+)?[a-z]+/;
+  /^I(?:'ve|'d)?\s+(?:helped|help|assisted|assist|supported|support|watched|watch|saw|see|heard|hear|observed|observe|noticed|notice|let|had|asked|told)\s+(?:[A-Z][a-z]{1,20}|(?:my|a|an|the|our|some|many)\s+(?:colleague|coworker|co-worker|teammate|manager|lead|partner|friend|team|developer|engineer|analyst|person|people)s?|people|someone|somebody|him|her|them)\s+(?:to\s+|in\s+)?[a-z]+/;
 
 const STATIVE_PARTICIPLE_ADJECTIVES = new Set([
   "scattered", "repeated", "outdated", "delayed", "broken", "crowded", "overloaded",
@@ -239,10 +242,22 @@ const NUMBER_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(tres|three)\b/gi, "3"], [/\b(cuatro|four)\b/gi, "4"], [/\b(cinco|five)\b/gi, "5"],
   [/\b(seis|six)\b/gi, "6"], [/\b(siete|seven)\b/gi, "7"], [/\b(ocho|eight)\b/gi, "8"],
   [/\b(nueve|nine)\b/gi, "9"], [/\b(diez|ten)\b/gi, "10"], [/\b(once|eleven)\b/gi, "11"],
-  [/\b(doce|twelve)\b/gi, "12"], [/\b(quince|fifteen)\b/gi, "15"], [/\b(veinte|twenty)\b/gi, "20"],
+  [/\b(doce|twelve)\b/gi, "12"], [/\b(trece|thirteen)\b/gi, "13"], [/\b(catorce|fourteen)\b/gi, "14"],
+  [/\b(quince|fifteen)\b/gi, "15"], [/\b(diecis[eé]is|sixteen)\b/gi, "16"],
+  [/\b(diecisiete|seventeen)\b/gi, "17"], [/\b(dieciocho|eighteen)\b/gi, "18"],
+  [/\b(diecinueve|nineteen)\b/gi, "19"], [/\b(veinte|twenty)\b/gi, "20"],
   [/\b(treinta|thirty)\b/gi, "30"], [/\b(cuarenta|forty)\b/gi, "40"], [/\b(cincuenta|fifty)\b/gi, "50"],
-  [/\b(cien|ciento|hundred)\b/gi, "100"], [/\b(mil|thousand)\b/gi, "1000"],
+  [/\b(sesenta|sixty)\b/gi, "60"], [/\b(setenta|seventy)\b/gi, "70"], [/\b(ochenta|eighty)\b/gi, "80"],
+  [/\b(noventa|ninety)\b/gi, "90"], [/\b(cien|ciento|hundred)\b/gi, "100"], [/\b(mil|thousand)\b/gi, "1000"],
 ];
+
+const ENGLISH_NUMBER_WORD_VALUES: Readonly<Record<string, string>> = {
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7",
+  eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12", thirteen: "13", fourteen: "14",
+  fifteen: "15", sixteen: "16", seventeen: "17", eighteen: "18", nineteen: "19", twenty: "20",
+  thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90",
+  hundred: "100", thousand: "1000",
+};
 
 const CANONICAL_SOURCE_ALIASES: Readonly<Record<string, RegExp>> = {
   ui: /\b(ui|interfaz|interfaces)\b/i,
@@ -363,6 +378,7 @@ export function findDisallowedVisibleContent(text: string): string | null {
   if (
     containsEmail(text) ||
     containsPhoneNumber(text) ||
+    containsStandalonePhoneNumber(text) ||
     containsObviousAddress(text) ||
     containsSocialHandle(text)
   ) {
@@ -384,6 +400,25 @@ export function findDisallowedVisibleContent(text: string): string | null {
 
 function extractNumericTokens(text: string): string[] {
   return (text.match(/\d+(?:[.,]\d+)?/g) ?? []).map((token) => token.replaceAll(",", "."));
+}
+
+/** Extrae el multiconjunto ordenado de cifras canónicas (dígitos y numerales en inglés) para comparar exactamente. */
+function extractCanonicalNumbers(text: string): string[] {
+  const nums: string[] = [];
+  for (const token of extractNumericTokens(text)) {
+    nums.push(token);
+  }
+  const words = extractWordTokens(text);
+  for (const word of words) {
+    const val = ENGLISH_NUMBER_WORD_VALUES[word];
+    if (val !== undefined) nums.push(val);
+  }
+  nums.sort();
+  return nums;
+}
+
+function sameNumberMultiset(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((val, i) => val === b[i]);
 }
 
 function buildAllowedNumericSet(texts: readonly string[]): Set<string> {
@@ -444,29 +479,26 @@ function isTermGroundedInSource(term: string, sourceText: string): boolean {
   return false;
 }
 
-/** Detecta entidades, nombres propios, siglas y términos técnicos ausentes en el texto permitido. */
-function findUngroundedEntitiesInCorrection(
-  before: string,
-  after: string,
-  allowedSource: string,
-): string[] {
-  const ungrounded = new Set<string>();
+/**
+ * Punto 7: extrae nombres propios, siglas y términos técnicos de un fragmento para verificar
+ * simétricamente que `before` y `after` conservan exactamente las mismas entidades/términos técnicos
+ * (sin importar que otra entidad exista en el resto de la respuesta o en los hechos).
+ */
+function extractCorrectionEntityTokens(snippet: string, peerSnippet: string): string[] {
+  const entities = new Set<string>();
+  const peerWords = extractWordTokens(peerSnippet);
 
-  for (const match of after.matchAll(/(?<![A-Za-z0-9])(?:\.NET|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+|[#+]{1,2}|\/[A-Za-z0-9]+))(?![A-Za-z0-9])/g)) {
+  for (const match of snippet.matchAll(/(?<![A-Za-z0-9])(?:\.NET|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+|[#+]{1,2}|\/[A-Za-z0-9]+))(?![A-Za-z0-9])/g)) {
     const token = match[0].replace(/[.,;:!?]+$/, "");
-    if (token.length >= 2 && !isTermGroundedInSource(token, allowedSource)) {
-      ungrounded.add(token);
-    }
+    if (token.length >= 2) entities.add(token);
   }
-  for (const match of after.matchAll(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b/g)) {
-    if (!isTermGroundedInSource(match[0], allowedSource)) ungrounded.add(match[0]);
+  for (const match of snippet.matchAll(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b/g)) {
+    entities.add(match[0]);
   }
-  for (const match of after.matchAll(/\b[A-Z]{2,}[A-Z0-9]*s?\b/g)) {
-    if (!isTermGroundedInSource(match[0], allowedSource)) ungrounded.add(match[0]);
+  for (const match of snippet.matchAll(/\b[A-Z]{2,}[A-Z0-9]*s?\b/g)) {
+    entities.add(match[0]);
   }
-
-  const beforeWords = extractWordTokens(before);
-  for (const match of after.matchAll(/\b[A-Z][a-z][A-Za-z0-9'-]*\b/g)) {
+  for (const match of snippet.matchAll(/\b[A-Z][a-z][A-Za-z0-9'-]*\b/g)) {
     const token = match[0];
     const lower = token.toLowerCase();
     if (ALLOWED_NON_ENTITY_PROPER_WORDS.has(lower)) continue;
@@ -474,42 +506,43 @@ function findUngroundedEntitiesInCorrection(
     if (
       atStart &&
       (CORRECTION_FUNCTION_WORDS.has(lower) ||
-        beforeWords.some((bw) => LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[bw]?.includes(lower)))
+        peerWords.some(
+          (pw) =>
+            pw === lower ||
+            LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[pw]?.includes(lower) ||
+            LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[lower]?.includes(pw),
+        ))
     ) {
       continue;
     }
-    if (!isTermGroundedInSource(token, allowedSource)) {
-      ungrounded.add(token);
-    }
+    entities.add(token);
   }
 
-  return [...ungrounded];
+  return [...entities];
 }
 
-function findUngroundedCorrectionWords(
-  before: string,
-  after: string,
-  answerText: string,
-  confirmedFacts: readonly TutorConfirmedFact[],
-): string[] {
+function findMismatchedCorrectionEntities(before: string, after: string): string[] {
+  const mismatched = new Set<string>();
+  for (const entity of extractCorrectionEntityTokens(after, before)) {
+    if (!isTermGroundedInSource(entity, before)) mismatched.add(entity);
+  }
+  for (const entity of extractCorrectionEntityTokens(before, after)) {
+    if (!isTermGroundedInSource(entity, after)) mismatched.add(entity);
+  }
+  return [...mismatched];
+}
+
+function findUngroundedCorrectionWords(before: string, after: string): string[] {
   const beforeWords = extractWordTokens(before);
   const afterWords = extractWordTokens(after);
-  const answerWords = extractWordTokens(answerText);
-  const factTokens = confirmedFacts.flatMap((fact) => extractWordTokens(fact.text));
-  const combinedFactText = confirmedFacts.map((fact) => fact.text).join(" ");
+  const beforeNums = new Set(extractCanonicalNumbers(before));
   const ungrounded: string[] = [];
 
   for (const word of afterWords) {
     if (/^\d+$/.test(word) || CORRECTION_FUNCTION_WORDS.has(word)) continue;
+    const numValue = ENGLISH_NUMBER_WORD_VALUES[word];
+    if (numValue !== undefined && beforeNums.has(numValue)) continue;
     if (beforeWords.some((bw) => areMorphologicalVariants(word, bw))) continue;
-    if (answerWords.some((aw) => areMorphologicalVariants(word, aw))) continue;
-
-    const groundedInFacts =
-      factTokens.some(
-        (ft) => ft === word || (ft.length >= 4 && word.length >= 4 && ft.slice(0, 4) === word.slice(0, 4)),
-      ) ||
-      BILINGUAL_CONCEPT_PAIRS.some(([esRe, enRe]) => esRe.test(combinedFactText) && enRe.test(word));
-    if (groundedInFacts) continue;
 
     const isAllowedAdjustment = beforeWords.some((bw) =>
       LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[bw]?.includes(word),
@@ -573,7 +606,13 @@ interface ClauseSpan {
   readonly text: string;
   readonly start: number;
   readonly end: number;
+  readonly embedded: boolean;
 }
+
+const EMBEDDED_CLAUSE_START_RE =
+  /^,?\s*(?:who|whom|whose|which|that|how|if|whether|what|where|why)\b/i;
+const PREPOSITION_BEFORE_THAT_RE =
+  /\b(?:in|for|on|at|during|after|before|from|about|like|to|of|with|by)\s*$/i;
 
 interface SentenceClauseContext {
   readonly subClauses: readonly ClauseSpan[];
@@ -666,8 +705,31 @@ function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): Clau
   )) {
     if ((match.index ?? 0) > 0) splitPoints.push(match.index!);
   }
-  for (const match of sentence.matchAll(/,\s+(?=which\b)/gi)) {
+  // Punto 9: dividir relativas y completivas (`who`, `whom`, `whose`, `which`, `how`, `if`, `whether`, `what`, `where`, `why`).
+  for (const match of sentence.matchAll(
+    /(?:,\s*|\s+)(?:who|whom|whose|which|how|if|whether|what|where|why)\s+/gi,
+  )) {
     if ((match.index ?? 0) > 0) splitPoints.push(match.index!);
+  }
+  // `that` abre relativa/completiva si no va tras preposición (`in that project`) y precede a una cláusula.
+  const RELATIVE_OR_COMPLEMENT_BEFORE_THAT_RE =
+    /\b(?:people|someone|somebody|anyone|everyone|colleagues|coworkers|developers|engineers|analysts|users|teammates|members|saw|see|seen|heard|hear|knew|know|known|thought|think|believed|believe|said|say|told|noticed|notice|mentioned|mention|learned|learn|read|remembered|remember|felt|feel|hoped|hope|suspected|suspect|assumed|assume|heard)\s*$/i;
+  const CLAUSE_SUBJECT_AFTER_THAT_RE =
+    /^(?:I(?:'ve|'m|'d|'ll)?|we(?:'ve|'re|'d|'ll)?|he(?:'s|'d)?|she(?:'s|'d)?|they(?:'re|'ve|'d)?|you(?:'re|'ve|'d)?|it(?:'s|'d)?|(?:the|my|our|a|an)\s+[a-z]+\s+[a-z]+|[A-Z][a-z]{1,20}\s+[a-z]+)\b/;
+  for (const match of sentence.matchAll(/(?:,\s*|\s+)that\s+/gi)) {
+    const idx = match.index ?? 0;
+    if (idx <= 0) continue;
+    const beforeThat = sentence.slice(0, idx);
+    if (PREPOSITION_BEFORE_THAT_RE.test(beforeThat)) continue;
+    const tail = sentence.slice(idx + match[0].length);
+    if (
+      RELATIVE_OR_COMPLEMENT_BEFORE_THAT_RE.test(beforeThat) ||
+      CLAUSE_SUBJECT_AFTER_THAT_RE.test(tail) ||
+      CLAUSE_HAS_VERB_RE.test(tail) ||
+      /\b[a-z]+(?:ed|es|s)\b/i.test(tail)
+    ) {
+      splitPoints.push(idx);
+    }
   }
   for (const match of sentence.matchAll(
     /(?:,\s*|\s+)(?:after|before)\s+(?=(?:I(?:'ve|'m|'d)?\b|we\b|he\b|she\b|they\b|[A-Z][a-z]{1,20}\s+[a-z]+|(?:my|the|our)\s+(?:team|colleague|coworker|manager)\s+[a-z]+))/g,
@@ -703,6 +765,7 @@ function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): Clau
       text: trimmed,
       start: baseOffset + rawStart + leadingTrim,
       end: baseOffset + rawStart + leadingTrim + trimmed.length,
+      embedded: rawStart > 0 && EMBEDDED_CLAUSE_START_RE.test(trimmed),
     });
   }
   return spans;
@@ -825,12 +888,21 @@ function classifyIdeaSubClauseSubject(
 function hasInvalidIdeaSubject(
   context: SentenceClauseContext,
   attribution: TutorConfirmedFact["attribution"],
+  linkedFact: TutorConfirmedFact,
 ): boolean {
+  // Punto 9: si el hecho cae en una cláusula relativa o completiva anidada, se descarta.
+  if (context.subClauses[context.matchedIndex]!.embedded) return true;
+
   const indices = context.overlappingIndices.length > 0 ? context.overlappingIndices : [context.matchedIndex];
   let hasValidAgent = false;
   let allDescriptive = true;
 
   for (const idx of indices) {
+    const span = context.subClauses[idx]!;
+    if (span.embedded) {
+      if (scoreFactAgainstEnglish(linkedFact, span.text) >= 1) return true;
+      continue;
+    }
     const verdict = classifyIdeaSubClauseSubject(context, idx, attribution);
     if (verdict === "invalid_subject") return true;
     if (verdict === "valid_agent") {
@@ -843,13 +915,26 @@ function hasInvalidIdeaSubject(
   return !allDescriptive;
 }
 
-type SnippetSubjectKind = "solo_i" | "collective" | "third_party" | "passive" | "other";
+type SnippetSubjectKind =
+  | "solo_i"
+  | "collective"
+  | "he"
+  | "she"
+  | "they"
+  | "you"
+  | "third_party"
+  | "passive"
+  | "other";
 
 function classifyCorrectionSnippetSubject(snippet: string): SnippetSubjectKind {
   const normalized = stripLeadingConnectors(snippet.trim());
   if (isActionPassiveClause(normalized) && !PASSIVE_BY_ME_RE.test(normalized) && !PASSIVE_BY_TEAM_RE.test(normalized)) {
     return "passive";
   }
+  if (/^he(?:'s|'d|'ll|\s)/i.test(normalized)) return "he";
+  if (/^she(?:'s|'d|'ll|\s)/i.test(normalized)) return "she";
+  if (/^they(?:'re|'ve|'d|'ll|\s)/i.test(normalized)) return "they";
+  if (/^you(?:'re|'ve|'d|'ll|\s)/i.test(normalized)) return "you";
   if (THIRD_PARTY_SUBJECT_RE.test(normalized) || ASSISTING_OTHER_PERSON_RE.test(normalized)) {
     return "third_party";
   }
@@ -864,6 +949,48 @@ function classifyCorrectionSnippetSubject(snippet: string): SnippetSubjectKind {
     return "third_party";
   }
   return "other";
+}
+
+function isClauseGroundedExclusivelyInTeamFact(
+  answerText: string,
+  before: string,
+  confirmedFacts: readonly TutorConfirmedFact[],
+): boolean {
+  const teamFacts = confirmedFacts.filter((f) => f.attribution === "equipo");
+  if (teamFacts.length === 0) return false;
+  const soloFacts = confirmedFacts.filter((f) => f.attribution === "yo");
+
+  let found = 0;
+  let searchFrom = 0;
+  while (searchFrom <= answerText.length - before.length) {
+    const idx = answerText.indexOf(before, searchFrom);
+    if (idx < 0) break;
+    found += 1;
+
+    let sentStart = idx;
+    while (sentStart > 0 && !isSentenceBoundaryPunctuation(answerText, sentStart - 1)) sentStart -= 1;
+    let sentEnd = idx + before.length;
+    while (sentEnd < answerText.length) {
+      if (isSentenceBoundaryPunctuation(answerText, sentEnd)) {
+        sentEnd += 1;
+        break;
+      }
+      sentEnd += 1;
+    }
+
+    const rawSentence = answerText.slice(sentStart, sentEnd);
+    const leadTrim = rawSentence.length - rawSentence.trimStart().length;
+    const subClauses = splitSentenceIntoSubClauses(rawSentence.trim(), sentStart + leadTrim);
+    const overlapping = subClauses.filter((span) => span.start < idx + before.length && span.end > idx);
+    const clauseText = overlapping.map((span) => span.text).join(" ") || before;
+
+    const bestTeamScore = Math.max(0, ...teamFacts.map((f) => scoreFactAgainstEnglish(f, clauseText)));
+    const bestSoloScore = Math.max(0, ...soloFacts.map((f) => scoreFactAgainstEnglish(f, clauseText)));
+    if (bestTeamScore < 1 || bestTeamScore <= bestSoloScore) return false;
+
+    searchFrom = idx + 1;
+  }
+  return found > 0;
 }
 
 /**
@@ -975,10 +1102,6 @@ export function validateModelReviewOutput(
   }
 
   const factsById = new Map(input.confirmedFacts.map((fact) => [fact.id, fact] as const));
-  const allFactTexts = input.confirmedFacts.map((fact) => fact.text);
-  const correctionAllowedSource = [...allFactTexts, input.answerText].join(" ");
-  const allowedCorrectionNumbers = buildAllowedNumericSet([...allFactTexts, input.answerText]);
-  const hasAnyTeamFact = input.confirmedFacts.some((fact) => fact.attribution === "equipo");
   const hasOnlyTeamFacts = input.confirmedFacts.length > 0 && input.confirmedFacts.every((fact) => fact.attribution === "equipo");
 
   // 1. communicatedIdeas (solo factId + evidenceFragment; servidor rellena `idea` literal)
@@ -1039,7 +1162,34 @@ export function validateModelReviewOutput(
         return;
       }
 
-      const nonNegatedContexts = contexts.filter((ctx) => {
+      // Punto 8: toda cifra presente en la cita (o en su sub-cláusula cuando el hecho lleva cifras) debe existir en el hecho.
+      const factNums = buildAllowedNumericSet([linkedFact.text]);
+      const evidenceNums = extractCanonicalNumbers(evidenceFragment);
+      if (evidenceNums.some((num) => !factNums.has(num))) {
+        discardedIssues.push({
+          code: "idea_fact_mismatch",
+          path: `${basePath}.evidenceFragment`,
+          detail: "Idea descartada: la cita contiene cifras que no figuran en el hecho vinculado.",
+        });
+        return;
+      }
+      const numericCompatibleContexts =
+        factNums.size > 0 && evidenceNums.length === 0
+          ? contexts.filter((ctx) => {
+              const clauseNums = extractCanonicalNumbers(ctx.subClauses[ctx.matchedIndex]!.text);
+              return clauseNums.length === 0 || clauseNums.some((num) => factNums.has(num));
+            })
+          : contexts;
+      if (numericCompatibleContexts.length === 0) {
+        discardedIssues.push({
+          code: "idea_fact_mismatch",
+          path: `${basePath}.evidenceFragment`,
+          detail: "Idea descartada: la cláusula contiene una cifra distinta a la del hecho vinculado.",
+        });
+        return;
+      }
+
+      const nonNegatedContexts = numericCompatibleContexts.filter((ctx) => {
         const indices = ctx.overlappingIndices.length > 0 ? ctx.overlappingIndices : [ctx.matchedIndex];
         return indices.every((idx) =>
           NEGATIVE_FACT_MARKER_RE.test(linkedFact.text) ? true : !CLAUSE_NEGATION_RE.test(ctx.subClauses[idx]!.text),
@@ -1064,7 +1214,7 @@ export function validateModelReviewOutput(
       }
 
       const validSubjectContexts = completedContexts.filter(
-        (ctx) => !hasInvalidIdeaSubject(ctx, linkedFact.attribution),
+        (ctx) => !hasInvalidIdeaSubject(ctx, linkedFact.attribution, linkedFact),
       );
       if (validSubjectContexts.length === 0) {
         discardedIssues.push({
@@ -1129,50 +1279,60 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // No invertir negación entre before y after.
-      if (CLAUSE_NEGATION_RE.test(before) !== CLAUSE_NEGATION_RE.test(after)) {
-        discardedIssues.push({ code: "correction_negation_flip", path: `${basePath}.after`, detail: "Corrección descartada: invierte la negación." });
+      // Punto 7: `before` y `after` deben conservar la misma negación (incluido determinativo `no`, `without`, etc.).
+      if (CORRECTION_NEGATION_RE.test(before) !== CORRECTION_NEGATION_RE.test(after)) {
+        discardedIssues.push({ code: "correction_negation_flip", path: `${basePath}.after`, detail: "Corrección descartada: cambia la negación entre before y after." });
         return;
       }
 
-      // No introducir números ausentes.
-      for (const num of extractNumericTokens(after)) {
-        if (!allowedCorrectionNumbers.has(num)) {
-          discardedIssues.push({ code: "correction_invented_metric", path: `${basePath}.after`, detail: `Corrección descartada: número ausente (${num}).` });
-          return;
-        }
-      }
-
-      // No introducir entidades ni palabras de contenido ajenas.
-      const ungroundedEntities = findUngroundedEntitiesInCorrection(before, after, correctionAllowedSource);
-      if (ungroundedEntities.length > 0) {
-        discardedIssues.push({ code: "correction_invented_entity", path: `${basePath}.after`, detail: `Corrección descartada: entidades ausentes (${ungroundedEntities.join(", ")}).` });
+      // Punto 7: `before` y `after` deben conservar exactamente los mismos números (admite «2» <-> «two»).
+      const beforeNums = extractCanonicalNumbers(before);
+      const afterNums = extractCanonicalNumbers(after);
+      if (!sameNumberMultiset(beforeNums, afterNums)) {
+        discardedIssues.push({
+          code: "correction_invented_metric",
+          path: `${basePath}.after`,
+          detail: `Corrección descartada: las cifras no coinciden entre before y after (${beforeNums.join(",")} vs ${afterNums.join(",")}).`,
+        });
         return;
       }
-      const ungroundedWords = findUngroundedCorrectionWords(before, after, input.answerText, input.confirmedFacts);
+
+      // Punto 7: `before` y `after` deben conservar los mismos nombres propios y términos técnicos.
+      const mismatchedEntities = findMismatchedCorrectionEntities(before, after);
+      if (mismatchedEntities.length > 0) {
+        discardedIssues.push({
+          code: "correction_invented_entity",
+          path: `${basePath}.after`,
+          detail: `Corrección descartada: nombres propios o términos técnicos distintos entre before y after (${mismatchedEntities.join(", ")}).`,
+        });
+        return;
+      }
+      const ungroundedWords = findUngroundedCorrectionWords(before, after);
       if (ungroundedWords.length > 0) {
         discardedIssues.push({ code: "correction_adds_ungrounded_facts", path: `${basePath}.after`, detail: `Corrección descartada: añade contenido ausente (${ungroundedWords.join(", ")}).` });
         return;
       }
 
-      // No cambiar sujeto de forma indebida ni violar atribución de equipo.
+      // Punto 7: `before` y `after` deben conservar el mismo sujeto, salvo corrección explícita
+      // de atribución `yo -> equipo` cuando la propia cláusula de `before` corresponde a un hecho de equipo.
       const beforeSubject = classifyCorrectionSnippetSubject(before);
       const afterSubject = classifyCorrectionSnippetSubject(after);
-      if (afterSubject === "third_party" && beforeSubject !== "third_party") {
-        discardedIssues.push({ code: "correction_subject_change", path: `${basePath}.after`, detail: "Corrección descartada: introduce un sujeto de tercera persona." });
-        return;
-      }
-      if (afterSubject === "passive" && beforeSubject !== "passive") {
-        discardedIssues.push({ code: "correction_subject_change", path: `${basePath}.after`, detail: "Corrección descartada: cambia una acción activa a pasiva sin agente." });
-        return;
-      }
-      if (beforeSubject === "collective" && afterSubject === "solo_i") {
-        discardedIssues.push({ code: "correction_team_attribution_violation", path: `${basePath}.after`, detail: "Corrección descartada: convierte atribución de equipo en individual." });
-        return;
-      }
-      if (beforeSubject === "solo_i" && afterSubject === "collective" && !hasAnyTeamFact) {
-        discardedIssues.push({ code: "correction_subject_change", path: `${basePath}.after`, detail: "Corrección descartada: cambia sujeto individual a equipo sin hechos de equipo." });
-        return;
+      if (beforeSubject !== afterSubject) {
+        const isTeamAttributionFix =
+          beforeSubject === "solo_i" &&
+          afterSubject === "collective" &&
+          isClauseGroundedExclusivelyInTeamFact(input.answerText, before, input.confirmedFacts);
+        if (!isTeamAttributionFix) {
+          discardedIssues.push({
+            code:
+              beforeSubject === "collective" && afterSubject === "solo_i"
+                ? "correction_team_attribution_violation"
+                : "correction_subject_change",
+            path: `${basePath}.after`,
+            detail: `Corrección descartada: cambia el sujeto (${beforeSubject} -> ${afterSubject}).`,
+          });
+          return;
+        }
       }
       if (hasOnlyTeamFacts && SOLO_INTENSIFIER.test(after)) {
         discardedIssues.push({ code: "correction_team_attribution_violation", path: `${basePath}.after`, detail: "Corrección descartada: autoría exclusiva con hechos de equipo." });

@@ -221,6 +221,23 @@ describe("withReservation", () => {
     assert.deepEqual(transitions, [{ to: "released", evidence: "rejected_by_provider" }]);
   });
 
+  test("pasa reservedMicroUsd en el contexto y libera si la llamada aborta antes de enviar", async () => {
+    const { usage, transitions } = setup({
+      reserve: async () => ({ outcome: "created", id: "reserva-cap", state: "reserved", reserved_microusd: 12_345 }),
+    });
+    let seenReserved: number | undefined;
+    const result = await usage.withReservation(request(), async (ctx) => {
+      seenReserved = (ctx as { reservedMicroUsd?: number }).reservedMicroUsd;
+      if ((seenReserved ?? 0) > 10_000) {
+        throw new ProviderNotExecutedError("not_sent");
+      }
+      return { value: "nunca", units: UNITS };
+    });
+    assert.equal(seenReserved, 12_345);
+    assert.equal(result.status, "not_executed");
+    assert.deepEqual(transitions, [{ to: "released", evidence: "not_sent" }]);
+  });
+
   test("si no puede conciliar, conserva la reserva", async () => {
     const rejected = setup({
       transition: async (_id, transition) =>
