@@ -9,7 +9,7 @@ export const NAME_PLACEHOLDER = "[nombre omitido]";
 export const CONTACT_PLACEHOLDER = "[dato de contacto omitido]";
 
 const NAME_PARTICLES = new Set([
-  "de", "del", "la", "las", "los", "y", "da", "das", "do", "dos", "van", "von",
+  "de", "del", "la", "las", "los", "y", "da", "das", "do", "dos", "van", "von", "der", "den", "di", "du",
 ]);
 
 // Un puesto junto a un nombre delata una cabecera («Desarrolladora | Ana López»).
@@ -70,7 +70,7 @@ function looksLikeName(segment: string): string[] {
 }
 
 const LABELLED_NAME_RE =
-  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b(?:[Ss]oy|SOY))\s+((?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|las|los|y|da|das|do|dos|van|von)\s+)*(?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)){0,7})/gu;
+  /(?:\b(?:[Mm]e llamo|[Mm]i nombre es|[Mm]y name is|[Nn]ombre(?: completo)?\s*:|[Nn]ame\s*:)|\b(?:[Ss]oy|SOY))\s+((?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)(?:\s+(?:(?:de|del|la|las|los|y|da|das|do|dos|van|von|der|den|di|du)\s+)*(?:\p{Lu}\.|\p{Lu}[\p{L}\p{M}'’-]*)){0,7})/gu;
 
 function isRoleOrTech(part: string): boolean {
   return NOT_NAME_WORDS.has(foldAccents(part));
