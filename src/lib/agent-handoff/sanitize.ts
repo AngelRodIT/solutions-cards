@@ -1,5 +1,7 @@
 import {
+  hasPhoneContactContext,
   isContactInfoLine,
+  isDateOrYearSpan,
   stripContactFragments,
 } from "../cv/contact-filter.ts";
 import type { GuestPracticeState } from "../practice/types.ts";
@@ -302,17 +304,17 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
 }
 
 const INLINE_EMAIL_RE =
-  /[^\s<>()[\]{},;:|]+@[^\s<>()[\]{},;|@/]+\.\p{L}{2,}/gu;
+  /(?<=^|[\s<>()[\]{},;:|])[^\s<>()[\]{},;:|@]{1,64}@[^\s<>()[\]{},;|@/]+\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)/giu;
 // Correo partido por espacios; exige un dominio conocido para no tocar «@pytest.fixture».
 const SPACED_EMAIL_RE =
-  /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\s?\.(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe|edu)\b/giu;
+  /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]{1,64}\s{0,3}@\s{0,3}[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\s?\.(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe|edu)(?![\p{L}\p{M}\p{N}])/giu;
 const INLINE_URL_RE =
   /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\/[^\s<>()]+/giu;
 const INLINE_DOMAIN_RE =
   /\b(?:[\p{L}0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\b/giu;
 const INLINE_HANDLE_RE = /(?<![\p{L}\p{N}_/])@[\p{L}\p{N}_.-]{2,}/gu;
 const INLINE_PHONE_RE =
-  /(?<![\p{L}\p{N}.,])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}(?![\p{L}\p{N}]|[.,]\d)/gu;
+  /(?<![\p{L}\p{N}.,])(?:\+\d{1,3}[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{1,4}\)[\s.\-\u2010-\u2015\u2212]?)?\d(?:[\s.\-\u2010-\u2015\u2212]?\d){6,14}(?![\p{L}\p{N}]|[.,]\d)/gu;
 
 // Frases que presentan un dominio como propio.
 const OWN_SITE_CUE_RE =
@@ -327,7 +329,9 @@ function isIpv4(candidate: string): boolean {
   const parts = candidate.split(".");
   return (
     parts.length === 4 &&
-    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+    parts.every(
+      (part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255,
+    )
   );
 }
 
@@ -339,19 +343,23 @@ function isQuantity(candidate: string): boolean {
   );
 }
 
-function isPhoneLike(candidate: string): boolean {
-  const digits = candidate.replace(/\D/g, "");
+function isPhoneLike(candidate: string, before: string, after: string): boolean {
+  const normalized = candidate.replace(/[\u2010-\u2015\u2212]/g, "-");
+  const digits = normalized.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) {
     return false;
   }
-  if (candidate.startsWith("+")) {
+  if (
+    normalized.startsWith("+") ||
+    hasPhoneContactContext(before, after, normalized)
+  ) {
     return true;
   }
   return !(
-    /^(?:19|20)\d{2}(?:\s*-\s*|\s)(?:19|20)\d{2}$/.test(candidate) ||
-    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate) ||
-    isIpv4(candidate) ||
-    isQuantity(candidate)
+    isDateOrYearSpan(normalized) ||
+    /^(?:19|20)\d{2}\s(?:19|20)\d{2}$/.test(normalized) ||
+    isIpv4(normalized) ||
+    isQuantity(normalized)
   );
 }
 
@@ -402,8 +410,14 @@ function redactContacts(text: string, tokens: ReadonlySet<string>): string {
     .replace(INLINE_URL_RE, CONTACT_PLACEHOLDER)
     .replace(INLINE_DOMAIN_RE, domain)
     .replace(INLINE_HANDLE_RE, handle)
-    .replace(INLINE_PHONE_RE, (match) =>
-      isPhoneLike(match) ? CONTACT_PLACEHOLDER : match,
+    .replace(INLINE_PHONE_RE, (match, offset: number, whole: string) =>
+      isPhoneLike(
+        match,
+        whole.slice(Math.max(0, offset - 48), offset),
+        whole.slice(offset + match.length, offset + match.length + 24),
+      )
+        ? CONTACT_PLACEHOLDER
+        : match,
     );
 }
 

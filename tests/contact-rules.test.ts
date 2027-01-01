@@ -72,7 +72,12 @@ test("fechas, años, versiones, IP y miles no son teléfonos", () => {
     "el build 10.0.19041.1234",
     "10.0.0.1",
     "192.168.100.200",
+    "15-03-2021",
+    "12-05-2024",
+    "2024-05-12",
     "el 15-03-2021",
+    "el 12-05-2024",
+    "el 2024-05-12",
     "el 2021-03-15 a las 10:30",
     "el 15.03.2021",
     "de 2021-03 - 2023-05",
@@ -86,10 +91,56 @@ test("fechas, años, versiones, IP y miles no son teléfonos", () => {
       fragment,
     );
   }
+  for (const line of [
+    "Desarrollé el formulario de contacto en 2021-2023.",
+    "Actualicé el módulo de contacto el 12-05-2024.",
+    "Integré la API de WhatsApp en 2021-2023.",
+    "Mantuve el servicio de facturación (2021-2023).",
+  ]) {
+    assert.equal(stripContactFragments(line).keptText, line, line);
+    assert.deepEqual(
+      propose(line).facts.map((fact) => fact.text),
+      [line],
+      line,
+    );
+  }
   // También junto a una dirección web, donde el filtro es más estricto
   for (const fragment of ["192.168.100.200", "1.200.000", "2021-2023"]) {
     const line = `Documenté la red ${fragment} en npmjs.com/demo`;
     assert.equal(propose(line).facts.length, 1, fragment);
+  }
+});
+
+test("un teléfono junto a una palabra de contacto o en pares se retira aunque parezca fecha", () => {
+  const cases = [
+    `${USEFUL}, llámame al 55 12 03 2021`,
+    `${USEFUL}, llámame al 12-05-2024`,
+    `${USEFUL}, llámame al 2024-05-12`,
+    `${USEFUL}, llámame al 2021-2023`,
+    `${USEFUL}, tel: 12-05-2024`,
+    `${USEFUL}, tel. 2024-05-12`,
+    `${USEFUL}, cel 12-05-2024`,
+    `${USEFUL}, cel. 2021-2023`,
+    `${USEFUL}, contacto: 12-05-2024`,
+    `${USEFUL}, whatsapp 2024-05-12`,
+    `${USEFUL}, 12-05-2024 (WhatsApp)`,
+    `${USEFUL}, 55 12 03 2021`,
+    `${USEFUL}, 55-12-03-2021`,
+    `${USEFUL}, 55.12.03.2021`,
+    `${USEFUL}, 55 12 03 20 21`,
+    `${USEFUL}, 12 05 20 24`,
+    `${USEFUL}, 12-05-20-24`,
+    `${USEFUL}, 12.05.20.24`,
+  ];
+  for (const line of cases) {
+    const result = propose(line);
+    const kept = result.facts.map((fact) => fact.text).join(" / ");
+    const digits = kept.normalize("NFKC").replace(/\D/g, "");
+    assert.ok(digits.length < 4, `${JSON.stringify(line)} -> ${kept}`);
+    assert.ok(
+      result.omittedContacts.length > 0,
+      `sin recuperar: ${JSON.stringify(line)}`,
+    );
   }
 });
 
@@ -105,6 +156,34 @@ test("un correo admite cualquier longitud de dominio", () => {
     const result = propose(`${USEFUL}. Escribí a ${address}`);
     assert.deepEqual(
       result.facts.map((fact) => fact.text),
+      [`${USEFUL}.`],
+      address,
+    );
+  }
+});
+
+test("un correo admite letras Unicode en usuario y dominio", () => {
+  for (const address of [
+    "ana@diseño.mx",
+    "ana@sub.diseño.mx",
+    "ana@diseño.españa",
+    "ana@diseño.café",
+    "ana@diseño.xn--p1ai",
+    "josé@ejemplo.com",
+    "ñandú@diseño.mx",
+    "ángel.pérez@diseño.mx",
+    "jose\u0301@disen\u0303o.mx",
+    "ana@disen\u0303o.espan\u0303a",
+    "josé@dis eño.mx",
+  ]) {
+    assert.equal(containsEmail(address), true, address);
+    const inline = propose(`${USEFUL}, ${address}`);
+    assert.deepEqual(inline.facts, [], `${USEFUL}, ${address}`);
+    assert.ok(inline.omittedContacts.length > 0, address);
+
+    const separate = propose(`${USEFUL}. Escribí a ${address}`);
+    assert.deepEqual(
+      separate.facts.map((fact) => fact.text),
       [`${USEFUL}.`],
       address,
     );

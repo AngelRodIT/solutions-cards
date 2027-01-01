@@ -5,13 +5,13 @@
  */
 
 // Las repeticiones van acotadas: sin tope, un texto largo se recorre al cuadrado.
-// El dominio admite cualquier longitud, también el superior.
+// Admite letras Unicode en usuario y dominio, de cualquier longitud (también el superior).
 const EMAIL_RE =
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.(?:xn--[A-Z0-9-]{2,}|[A-Z]{2,})\b/i;
+  /(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}._%+-]{1,64}@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)(?![\p{L}\p{M}\p{N}])/iu;
 
 // Correo partido por un salto de línea o espacio dentro del dominio (ej. "omar.velez@exam ple.org")
 const SPLIT_EMAIL_RE =
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9-]{1,63}(?:\s{1,3}[A-Z0-9-]{1,63}){1,4}\.[A-Z]{2,}\b/i;
+  /(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}._%+-]{1,64}@[\p{L}\p{M}\p{N}-]{1,63}(?:\s{1,3}[\p{L}\p{M}\p{N}-]{1,63}){1,4}\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)(?![\p{L}\p{M}\p{N}])/iu;
 
 const URL_RE =
   /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*/i;
@@ -126,30 +126,94 @@ const DATE_RANGE_RE = /^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/;
 // Dígitos unidos por los separadores de un teléfono, también los de Unicode.
 const DIGIT_RUN_RE =
   /\+?\(?\d(?:[\p{Zs}\t\u200B-\u200D\u2060\uFEFF().\-\u2010-\u2015\u2212]{0,5}\d)*/gu;
-// Lo que tiene forma de otra cosa. Las miradas atrás evitan empezar a medias.
-const DATE_RE =
-  /(?<!\d)(?:(?:19|20)\d{2}([-. ])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-. ])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})(?!\d)/g;
-const YEAR_SPAN_RE =
-  /(?<!\d)(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+(?!\d)/g;
+// Fechas completas e intervalos de años (no un trozo dentro de un teléfono más largo).
+const SINGLE_DATE_RE =
+  /^(?:(?:19|20)\d{2}([-.])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-.])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})$/;
+const SINGLE_YEAR_RE = /^(?:19|20)\d{2}$/;
+const SINGLE_YEAR_SPAN_RE = /^(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+$/;
+// IPv4 sin ceros a la izquierda en octetos de varias cifras («12.05.20.24» no es IP).
 const IP_RE =
-  /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d|\.\d)/g;
+  /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?!\d|\.\d)/g;
+const STANDALONE_IP_RE =
+  /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)$/;
 const DOTTED_RE = /(?<![\d.])\d+(?:\.\d+){2,}(?![\d.])/g;
 const THOUSANDS_RE = /(?<![\d.])\d{1,3}(?:\.\d{3})+(?!\d|\.\d)/g;
 const VERSION_LEAD_RE = /(?:\bv|\bversi[oó]n|\bversion|\bver\.|\bbuild|\brelease) ?$/i;
 
-function isPhoneRun(run: string, before: string, minDigits: number): boolean {
-  let rest = run
+// Agrupado en pares de cifras (ej. «12 05 20 24», «55-12-03-20-21», «55 12 03 2021»).
+const PAIRED_PHONE_RE =
+  /^\(?\d{2}\)?(?:[ .-]\d{2}){2,}(?:[ .-](?:\d{2}|\d{4}))?$/;
+
+// Palabras de contacto junto a un número: lo marcan como teléfono aunque parezca fecha.
+const PHONE_CONTACT_ACTION_LEAD_RE =
+  /(?<![\p{L}\p{N}])(?:ll[aá]m[ae](?:me|nos)?|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|m[aá]ndame|env[ií]ame|comun[ií]cate|(?:call|contact|reach|text|message|whatsapp|phone|dm)\s+(?:me|us))(?:\s+(?:al?|por|en|v[ií]a|via|at|on|by|to|con))?(?:\s+(?:el|mi|nuestro|my|our))?(?:\s+(?:n[uú]mero|tel[eé]fono|tel\.?|cel\.?|celular|m[oó]vil|whatsapp|whats\s+app|phone|mobile|number))?\s*[,:=\-–—.]?\s*$/iu;
+
+const PHONE_CONTACT_LABEL_LEAD_RE =
+  /(?<![\p{L}\p{N}])(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whats?app|whats\s+app|wsp|wapp|contacto|contact|n[uú]mero|number|ext(?:ensi[oó]n)?|directo)\.?(?:\s+(?:de\s+contacto|personal|directo|laboral|m[oó]vil|celular|principal))?(?:\s+(?:es|is|al?))?\s*\)?\s*[:=\-–—.#]?\s*$/iu;
+
+const PHONE_CONTACT_TRAIL_RE =
+  /^\s*\(\s*(?:tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|m[oó]vil|phone|mobile|whats?app|whats\s+app|contacto)\s*\)/iu;
+
+const PHONE_ABBREV_END_RE = /\b(?:tel|cel)\.$/i;
+
+export function isDateOrYearSpan(value: string): boolean {
+  const trimmed = value.trim();
+  if (SINGLE_DATE_RE.test(trimmed) || SINGLE_YEAR_SPAN_RE.test(trimmed)) {
+    return true;
+  }
+  const rangeParts = trimmed.split(" - ");
+  if (rangeParts.length === 2) {
+    const [left, right] = rangeParts as [string, string];
+    const isDateEndpoint = (part: string) =>
+      SINGLE_DATE_RE.test(part) || SINGLE_YEAR_RE.test(part);
+    return isDateEndpoint(left) && isDateEndpoint(right);
+  }
+  return false;
+}
+
+export function hasPhoneContactContext(
+  before: string,
+  after: string,
+  run: string,
+): boolean {
+  if (
+    PHONE_CONTACT_ACTION_LEAD_RE.test(before) ||
+    PHONE_CONTACT_TRAIL_RE.test(after)
+  ) {
+    return true;
+  }
+  if (!PHONE_CONTACT_LABEL_LEAD_RE.test(before)) {
+    return false;
+  }
+  // «Integré WhatsApp (2021-2023)» o «Módulo de contacto (2021-2023)» sin «:» es periodo.
+  const wrappedInParens = /^\([^)]+$/.test(run) && /^\)/.test(after);
+  return !(wrappedInParens && !/[:=]\s*$/.test(before));
+}
+
+function normalizePhoneRun(run: string): string {
+  return run
     .replace(/[\u2010-\u2015\u2212]/g, "-")
     .replace(/[\p{Zs}\t\u200B-\u200D\u2060\uFEFF]+/gu, " ");
-  // Con «+» delante no es fecha, ni versión, ni cantidad.
-  if (!/^\(?\+/.test(rest)) {
+}
+
+function isPhoneRun(
+  run: string,
+  before: string,
+  after: string,
+  minDigits: number,
+): boolean {
+  let rest = normalizePhoneRun(run);
+  // Con «+» delante o junto a una palabra de contacto no es fecha, ni versión, ni cantidad.
+  if (!/^\(?\+/.test(rest) && !hasPhoneContactContext(before, after, rest)) {
+    const candidate = /^\([^)]+$/.test(rest) ? rest.slice(1) : rest;
+    if (isDateOrYearSpan(candidate)) {
+      return false;
+    }
     if (VERSION_LEAD_RE.test(before)) {
       // Una versión lleva puntos: «v5512345678» sigue siendo un número.
       rest = rest.replace(/^\d+(?:\.\d+)+/, " ");
     }
     rest = rest
-      .replace(DATE_RE, " ")
-      .replace(YEAR_SPAN_RE, " ")
       .replace(IP_RE, " ")
       // Con puntos y un grupo de una cifra tras el primero: una versión.
       .replace(DOTTED_RE, (token) =>
@@ -176,14 +240,18 @@ function findPhoneRuns(
     .filter((match) =>
       isPhoneRun(
         match[0],
-        source.slice(Math.max(0, match.index - 12), match.index),
+        source.slice(Math.max(0, match.index - 48), match.index),
+        source.slice(
+          match.index + match[0].length,
+          match.index + match[0].length + 24,
+        ),
         minDigits,
       ),
     )
     .map((match) => [match.index, match.index + match[0].length] as const);
 }
 
-/** Un número partido por «. » sigue siendo una sola frase. */
+/** Un número partido por «. » o precedido por «Tel.» / «Cel.» sigue siendo una sola frase. */
 function splitSentences(text: string): string[] {
   const phones = findPhoneRuns(text);
   const sentences: string[] = [];
@@ -192,8 +260,15 @@ function splitSentences(text: string): string[] {
     if (phones.some(([from, to]) => match.index > from && match.index < to)) {
       continue;
     }
+    const afterSpace = match.index + match[0].length;
+    if (
+      PHONE_ABBREV_END_RE.test(text.slice(start, match.index)) &&
+      phones.some(([from]) => from >= afterSpace && from <= afterSpace + 4)
+    ) {
+      continue;
+    }
     sentences.push(text.slice(start, match.index));
-    start = match.index + match[0].length;
+    start = afterSpace;
   }
   sentences.push(text.slice(start));
   return sentences.map((part) => part.trim()).filter((part) => part.length > 0);
@@ -232,6 +307,32 @@ export function containsPhoneNumber(text: string): boolean {
   ) {
     const digits = trimmed.replace(/\D/g, "");
     if (digits.length >= 8 && digits.length <= 15) {
+      return true;
+    }
+  }
+
+  const withoutUrls = trimmed
+    .replace(new RegExp(URL_RE.source, "gi"), " ")
+    .replace(new RegExp(BARE_DOMAIN_PATH_RE.source, "gi"), " ");
+  const normalized = withoutUrls.normalize("NFKC");
+  const source =
+    normalized.length === withoutUrls.length ? normalized : withoutUrls;
+  for (const match of source.matchAll(DIGIT_RUN_RE)) {
+    const run = match[0];
+    const rest = normalizePhoneRun(run);
+    const digits = rest.replace(/\D/g, "").length;
+    if (digits < 8 || digits > 15) {
+      continue;
+    }
+    const before = source.slice(Math.max(0, match.index - 48), match.index);
+    const after = source.slice(
+      match.index + run.length,
+      match.index + run.length + 24,
+    );
+    if (
+      hasPhoneContactContext(before, after, rest) ||
+      (PAIRED_PHONE_RE.test(rest) && !STANDALONE_IP_RE.test(rest))
+    ) {
       return true;
     }
   }
@@ -280,7 +381,7 @@ function hasContactCue(text: string): boolean {
  */
 function isDoubtfulContactLine(line: string): boolean {
   const hasUrl = containsUrlOrSocialLink(line);
-  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "gi"), " ");
+  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "giu"), " ");
   if (
     AT_SIGN_RE.test(withoutEmails) &&
     (hasUrl ||
