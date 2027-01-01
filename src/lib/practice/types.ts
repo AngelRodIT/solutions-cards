@@ -197,11 +197,13 @@ export type GuestAction =
   | {
       readonly type: "DECIDE_AMBIGUOUS_FACT";
       readonly decision: ResolvedAmbiguousDecision;
+      readonly discardActiveDraft?: boolean;
     }
   | {
       readonly type: "EDIT_FACT";
       readonly factId: string;
       readonly text: string;
+      readonly discardActiveDraft?: boolean;
     }
   | { readonly type: "PROCEED_TO_SKILLS" }
   | {

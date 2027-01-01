@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AMBIGUOUS_FACT_SOURCE_TEXT,
   MAX_FACT_LENGTH,
   canProceedFromFacts,
   getConfirmedFacts,
+  getRouteForStep,
+  isActiveAttemptStep,
   type ResolvedAmbiguousDecision,
 } from "@/lib/practice";
 import { findSkillBySlug } from "@/lib/skills";
@@ -23,12 +26,26 @@ const AMBIGUOUS_OPTIONS: readonly {
   { value: "descartar", label: "Descartar" },
 ];
 
+type PendingFactChange =
+  | {
+      readonly kind: "ambiguous";
+      readonly decision: ResolvedAmbiguousDecision;
+    }
+  | {
+      readonly kind: "edit";
+      readonly factId: string;
+      readonly text: string;
+    };
+
 export function FactsFlow() {
   const router = useRouter();
   const { hydrated, state, recoveryNotice, dispatch } = useGuestPractice();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
+  const [pendingChange, setPendingChange] = useState<PendingFactChange | null>(
+    null,
+  );
 
   const confirmedFacts = getConfirmedFacts(state.facts);
   const editableFacts = state.facts.filter(
@@ -41,19 +58,28 @@ export function FactsFlow() {
   const totalCount =
     editableFacts.length + (state.ambiguousDecision === "descartar" ? 0 : 1);
   const canContinue = canProceedFromFacts(state);
+  const hasPracticeInProgress =
+    hydrated &&
+    (isActiveAttemptStep(state.step) || state.step.kind === "revision");
   const preferredSkill =
     state.step.kind === "hechos" && state.step.preferredSkill !== undefined
       ? findSkillBySlug(state.step.preferredSkill)
       : undefined;
 
   function handleDecide(decision: ResolvedAmbiguousDecision) {
-    dispatch({ type: "DECIDE_AMBIGUOUS_FACT", decision });
+    const result = dispatch({ type: "DECIDE_AMBIGUOUS_FACT", decision });
+    if (!result.valid && result.reason === "active_draft_exists") {
+      setPendingChange({ kind: "ambiguous", decision });
+      return;
+    }
+    setPendingChange(null);
   }
 
   function startEditing(factId: string, currentText: string) {
     setEditingId(factId);
     setEditDraft(currentText);
     setEditError(null);
+    setPendingChange(null);
   }
 
   function handleSaveEdit(factId: string) {
@@ -67,16 +93,45 @@ export function FactsFlow() {
       factId,
       text: trimmed,
     });
+    if (!result.valid && result.reason === "active_draft_exists") {
+      setPendingChange({ kind: "edit", factId, text: trimmed });
+      return;
+    }
     if (!result.valid && result.reason !== "unchanged_fact") {
       setEditError("No pudimos guardar el cambio en este hecho.");
       return;
     }
+    setPendingChange(null);
     setEditingId(null);
     setEditDraft("");
     setEditError(null);
   }
 
-  function handleContinue() {
+  function handleConfirmPendingChange() {
+    if (pendingChange === null) {
+      return;
+    }
+    if (pendingChange.kind === "ambiguous") {
+      dispatch({
+        type: "DECIDE_AMBIGUOUS_FACT",
+        decision: pendingChange.decision,
+        discardActiveDraft: true,
+      });
+    } else {
+      dispatch({
+        type: "EDIT_FACT",
+        factId: pendingChange.factId,
+        text: pendingChange.text,
+        discardActiveDraft: true,
+      });
+      setEditingId(null);
+      setEditDraft("");
+      setEditError(null);
+    }
+    setPendingChange(null);
+  }
+
+  function handleContinueFromFacts() {
     if (!canContinue) {
       return;
     }
@@ -127,11 +182,15 @@ export function FactsFlow() {
         <div className="stack">
           {hydrated && recoveryNotice !== null && (
             <div className="note alert" role="status">
-              <strong>Restauramos el caso de ejemplo</strong>
+              <strong>
+                {recoveryNotice === "incompatible_version"
+                  ? "Datos guardados de otra versión"
+                  : "Restauramos el caso de ejemplo"}
+              </strong>
               <p className="small">
                 {recoveryNotice === "incompatible_version"
-                  ? "Los datos guardados correspondían a otra versión del formato local."
-                  : "Detectamos datos locales incompletos y cargamos una sesión limpia."}
+                  ? "Los datos guardados pertenecen a otra versión del formato local. Los conservamos sin borrar; solo se reemplazarán si guardas un avance nuevo o borras tus datos."
+                  : "Detectamos datos locales incompletos y cargamos una sesión limpia. Los datos anteriores solo se reemplazarán si guardas un avance nuevo o los borras."}
               </p>
             </div>
           )}
@@ -143,6 +202,38 @@ export function FactsFlow() {
                 Cambiaste tus hechos confirmados. Las frases anteriores quedaron
                 invalidadas y se regenerarán al volver a practicar.
               </p>
+            </div>
+          )}
+
+          {pendingChange !== null && (
+            <div
+              className="confirm-panel"
+              role="region"
+              aria-label="Confirmar cambio de hecho con borrador activo"
+            >
+              <div>
+                <strong>Tienes un borrador sin enviar</strong>
+                <p className="small">
+                  Este cambio invalida las frases de tu práctica en curso y
+                  descartará el borrador escrito.
+                </p>
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={handleConfirmPendingChange}
+                >
+                  Guardar cambio y descartar borrador
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setPendingChange(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
             </div>
           )}
 
@@ -213,6 +304,7 @@ export function FactsFlow() {
                         onClick={() => {
                           setEditingId(null);
                           setEditError(null);
+                          setPendingChange(null);
                         }}
                       >
                         Cancelar
@@ -252,32 +344,52 @@ export function FactsFlow() {
           </div>
 
           {canContinue ? (
-            <div className="actions actions-flush">
-              <button
-                type="button"
-                className="primary"
-                onClick={handleContinue}
-              >
-                {preferredSkill !== undefined
-                  ? preferredSkill.actionLabel
-                  : "Elegir qué practicar"}{" "}
-                <ArrowIcon />
-              </button>
-              {preferredSkill !== undefined && (
+            hasPracticeInProgress ? (
+              <div className="actions actions-flush">
+                <Link
+                  className="primary"
+                  href={getRouteForStep(state.step)}
+                >
+                  Continuar práctica <ArrowIcon />
+                </Link>
+                <Link className="link" href="/habilidad">
+                  Elegir otra práctica
+                </Link>
+              </div>
+            ) : state.step.kind === "hechos" ? (
+              <div className="actions actions-flush">
                 <button
                   type="button"
-                  className="link"
-                  onClick={() => {
-                    const res = dispatch({ type: "PROCEED_TO_SKILLS" });
-                    if (res.valid) {
-                      router.push("/habilidad");
-                    }
-                  }}
+                  className="primary"
+                  onClick={handleContinueFromFacts}
                 >
-                  Ver las dos habilidades
+                  {preferredSkill !== undefined
+                    ? preferredSkill.actionLabel
+                    : "Elegir qué practicar"}{" "}
+                  <ArrowIcon />
                 </button>
-              )}
-            </div>
+                {preferredSkill !== undefined && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      const res = dispatch({ type: "PROCEED_TO_SKILLS" });
+                      if (res.valid) {
+                        router.push("/habilidad");
+                      }
+                    }}
+                  >
+                    Ver las dos habilidades
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="actions actions-flush">
+                <Link className="primary" href="/habilidad">
+                  Elegir qué practicar <ArrowIcon />
+                </Link>
+              </div>
+            )
           ) : (
             <p className="small">
               Elige una opción en el hecho pendiente para continuar.

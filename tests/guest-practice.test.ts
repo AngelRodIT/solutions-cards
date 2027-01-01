@@ -774,10 +774,195 @@ test("persistencia con versión de esquema resiste datos corruptos, otra versió
   assert.equal(otherVersion.foundVersion, GUEST_SCHEMA_VERSION + 1);
   assert.equal(otherVersion.state.step.kind, "hechos");
 
+  // Leer una versión incompatible desde storage NO borra ni sobreescribe los datos guardados
+  const futurePayload = JSON.stringify({
+    schemaVersion: GUEST_SCHEMA_VERSION + 1,
+    state: { futureField: "preserve-me" },
+  });
+  storage.setItem(GUEST_STORAGE_KEY, futurePayload);
+  const loadedFuture = loadGuestState(storage);
+  assert.equal(loadedFuture.status, "incompatible_version");
+  assert.equal(storage.getItem(GUEST_STORAGE_KEY), futurePayload);
+
   assert.equal(clearGuestState(storage), true);
   assert.equal(storage.getItem(GUEST_STORAGE_KEY), null);
   const afterClear = loadGuestState(storage);
   assert.equal(afterClear.status, "empty");
   assert.equal(afterClear.state.attempts.length, 0);
   assert.equal(afterClear.state.ambiguousDecision, "pendiente");
+});
+
+test("PROCEED_TO_SKILLS solo aplica desde hechos y conserva intento, revisión, reintento y transferencia", () => {
+  const clock = fixedClock("2026-01-18T15:00:00.000Z");
+
+  // Desde intento con borrador
+  const inIntento = advance(
+    createInitialGuestState(),
+    [
+      { type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" },
+      { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+      { type: "UPDATE_DRAFT", draft: "Draft in attempt 1" },
+    ],
+    clock,
+  );
+  const fromIntento = transitionGuestState(
+    inIntento,
+    { type: "PROCEED_TO_SKILLS" },
+    { clock },
+  );
+  assert.equal(fromIntento.valid, false);
+  assert.equal(fromIntento.reason, "invalid_step");
+  assert.equal(fromIntento.state.step.kind, "intento");
+  assert.equal(fromIntento.state.step.draft, "Draft in attempt 1");
+
+  // Desde revision
+  const inRevision = advance(
+    inIntento,
+    [{ type: "SUBMIT_ATTEMPT", submissionId: "turn-1" }],
+    clock,
+  );
+  const fromRevision = transitionGuestState(
+    inRevision,
+    { type: "PROCEED_TO_SKILLS" },
+    { clock },
+  );
+  assert.equal(fromRevision.valid, false);
+  assert.equal(fromRevision.reason, "invalid_step");
+  assert.equal(fromRevision.state.step.kind, "revision");
+  assert.equal(fromRevision.state.step.attempt.text, "Draft in attempt 1");
+
+  // Desde reintento con borrador
+  const inReintento = advance(
+    inRevision,
+    [
+      { type: "START_RETRY" },
+      { type: "UPDATE_DRAFT", draft: "Draft in retry" },
+    ],
+    clock,
+  );
+  const fromReintento = transitionGuestState(
+    inReintento,
+    { type: "PROCEED_TO_SKILLS" },
+    { clock },
+  );
+  assert.equal(fromReintento.valid, false);
+  assert.equal(fromReintento.reason, "invalid_step");
+  assert.equal(fromReintento.state.step.kind, "reintento");
+  assert.equal(fromReintento.state.step.draft, "Draft in retry");
+
+  // Desde transferencia con borrador
+  const inTransfer = advance(
+    inReintento,
+    [
+      { type: "SUBMIT_ATTEMPT", submissionId: "turn-2" },
+      { type: "START_TRANSFER" },
+      { type: "UPDATE_DRAFT", draft: "Draft in transfer" },
+    ],
+    clock,
+  );
+  const fromTransfer = transitionGuestState(
+    inTransfer,
+    { type: "PROCEED_TO_SKILLS" },
+    { clock },
+  );
+  assert.equal(fromTransfer.valid, false);
+  assert.equal(fromTransfer.reason, "invalid_step");
+  assert.equal(fromTransfer.state.step.kind, "transferencia");
+  assert.equal(fromTransfer.state.step.draft, "Draft in transfer");
+});
+
+test("cambiar o editar un hecho que invalida un borrador exige confirmación explícita", () => {
+  const clock = fixedClock("2026-01-18T15:00:00.000Z");
+  const withDraft = advance(
+    createInitialGuestState(),
+    [
+      { type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" },
+      { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+      { type: "UPDATE_DRAFT", draft: "My important draft in progress" },
+    ],
+    clock,
+  );
+
+  // Cambiar hecho ambiguo sin confirmación no borra el borrador ni cambia la decisión
+  const blockedAmbiguous = transitionGuestState(
+    withDraft,
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo" },
+    { clock },
+  );
+  assert.equal(blockedAmbiguous.valid, false);
+  assert.equal(blockedAmbiguous.reason, "active_draft_exists");
+  assert.equal(blockedAmbiguous.state.ambiguousDecision, "yo");
+  assert.equal(blockedAmbiguous.state.step.kind, "intento");
+  assert.equal(blockedAmbiguous.state.step.draft, "My important draft in progress");
+
+  // Editar un hecho dependiente sin confirmación no borra el borrador ni altera el hecho
+  const blockedEdit = transitionGuestState(
+    withDraft,
+    {
+      type: "EDIT_FACT",
+      factId: FACT_IDS.paymentsMigration,
+      text: "Migré el servicio de facturación a Go.",
+    },
+    { clock },
+  );
+  assert.equal(blockedEdit.valid, false);
+  assert.equal(blockedEdit.reason, "active_draft_exists");
+  assert.equal(blockedEdit.state.step.kind, "intento");
+  assert.equal(blockedEdit.state.step.draft, "My important draft in progress");
+  assert.equal(
+    blockedEdit.state.facts.find((f) => f.id === FACT_IDS.paymentsMigration)
+      ?.text,
+    "Migré el servicio de pagos de un monolito a una API en Node.js.",
+  );
+
+  // Editar un hecho NO dependiente del intento actual sí guarda sin perder el borrador
+  const independentEdit = transitionGuestState(
+    withDraft,
+    {
+      type: "EDIT_FACT",
+      factId: FACT_IDS.roleSince2021,
+      text: "Trabajo como ingeniera backend desde 2020.",
+    },
+    { clock },
+  );
+  assert.equal(independentEdit.valid, true);
+  assert.equal(independentEdit.state.step.kind, "intento");
+  assert.equal(
+    independentEdit.state.step.draft,
+    "My important draft in progress",
+  );
+
+  // Con discardActiveDraft: true sí aplica el cambio e invalida el paso activo
+  const confirmedAmbiguous = transitionGuestState(
+    withDraft,
+    {
+      type: "DECIDE_AMBIGUOUS_FACT",
+      decision: "equipo",
+      discardActiveDraft: true,
+    },
+    { clock },
+  );
+  assert.equal(confirmedAmbiguous.valid, true);
+  assert.equal(confirmedAmbiguous.state.ambiguousDecision, "equipo");
+  assert.equal(confirmedAmbiguous.state.step.kind, "hechos");
+  assert.equal(confirmedAmbiguous.state.phrasesInvalidatedNotice, true);
+
+  const confirmedEdit = transitionGuestState(
+    withDraft,
+    {
+      type: "EDIT_FACT",
+      factId: FACT_IDS.paymentsMigration,
+      text: "Migré el servicio de facturación a Go.",
+      discardActiveDraft: true,
+    },
+    { clock },
+  );
+  assert.equal(confirmedEdit.valid, true);
+  assert.equal(confirmedEdit.state.step.kind, "hechos");
+  assert.equal(confirmedEdit.state.phrasesInvalidatedNotice, true);
+  assert.equal(
+    confirmedEdit.state.facts.find((f) => f.id === FACT_IDS.paymentsMigration)
+      ?.text,
+    "Migré el servicio de facturación a Go.",
+  );
 });

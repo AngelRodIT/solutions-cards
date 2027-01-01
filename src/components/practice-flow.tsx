@@ -180,7 +180,9 @@ export function PracticeFlow() {
               hasEnglishKeywords &&
               activeStep.question.keywordsEn.join(" · ")}
             {activeStep.currentSupport === "sin-pistas" &&
-              "Inténtalo de memoria. Puedes volver a ver las pistas."}
+              (hasEnglishSentence || hasEnglishKeywords
+                ? "Inténtalo de memoria. Puedes volver a ver las pistas."
+                : "Inténtalo de memoria con tus propias palabras.")}
             {isUnavailableHint && (
               <div className="stack" style={{ gap: "12px" }}>
                 <p>

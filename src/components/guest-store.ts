@@ -64,7 +64,6 @@ function readFreshClientSnapshot(deletedNotice = false): GuestStoreSnapshot {
   const loaded = loadGuestState(storage);
 
   if (loaded.status === "corrupt" || loaded.status === "incompatible_version") {
-    clearGuestState(storage);
     return {
       hydrated: true,
       state: loaded.state,
@@ -151,6 +150,9 @@ export function dispatchGuestAction(action: GuestAction): TransitionResult {
   }
 
   if (result.valid) {
+    if (result.state === current.state) {
+      return result;
+    }
     const saved = saveGuestState(storage, result.state);
     clientSnapshot = {
       hydrated: true,

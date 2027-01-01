@@ -217,6 +217,20 @@ export function transitionGuestState(
         return valid(state);
       }
 
+      const invalidated = shouldInvalidateStepForFactChange(
+        state.step,
+        FACT_IDS.responseTime,
+        true,
+      );
+
+      if (
+        invalidated &&
+        hasActiveDraft(state) &&
+        action.discardActiveDraft !== true
+      ) {
+        return invalid(state, "active_draft_exists");
+      }
+
       const nextFactsVersion = state.factsVersion + 1;
       const nextFacts = state.facts.map((fact) => {
         if (fact.id !== FACT_IDS.responseTime) {
@@ -232,12 +246,6 @@ export function transitionGuestState(
           version: fact.version + 1,
         };
       });
-
-      const invalidated = shouldInvalidateStepForFactChange(
-        state.step,
-        FACT_IDS.responseTime,
-        true,
-      );
 
       return valid({
         ...state,
@@ -265,6 +273,20 @@ export function transitionGuestState(
         return invalid(state, "unchanged_fact");
       }
 
+      const invalidated = shouldInvalidateStepForFactChange(
+        state.step,
+        action.factId,
+        false,
+      );
+
+      if (
+        invalidated &&
+        hasActiveDraft(state) &&
+        action.discardActiveDraft !== true
+      ) {
+        return invalid(state, "active_draft_exists");
+      }
+
       const nextFactsVersion = state.factsVersion + 1;
       const nextFacts = state.facts.map((fact) =>
         fact.id === action.factId
@@ -274,12 +296,6 @@ export function transitionGuestState(
               version: fact.version + 1,
             }
           : fact,
-      );
-
-      const invalidated = shouldInvalidateStepForFactChange(
-        state.step,
-        action.factId,
-        false,
       );
 
       return valid({
@@ -293,11 +309,13 @@ export function transitionGuestState(
     }
 
     case "PROCEED_TO_SKILLS": {
+      if (state.step.kind !== "hechos") {
+        return invalid(state, "invalid_step");
+      }
       if (!canProceedFromFacts(state)) {
         return invalid(state, "facts_incomplete");
       }
-      const preferredSkill =
-        state.step.kind === "hechos" ? state.step.preferredSkill : undefined;
+      const preferredSkill = state.step.preferredSkill;
       return valid({
         ...state,
         phrasesInvalidatedNotice: false,
