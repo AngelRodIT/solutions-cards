@@ -548,7 +548,7 @@ test("2: dos pestañas tecleando campos distintos o el mismo no se borran entre 
     index: 1,
     text: "B one",
   });
-  tabA = await typeIn(tabA, { type: "UPDATE_VACANCY", vacancyText: "A two" });
+  await typeIn(tabA, { type: "UPDATE_VACANCY", vacancyText: "A two" });
   tabB = await typeIn(tabB, { type: "UPDATE_VACANCY", vacancyText: "B last" });
 
   const reloaded = readGuestStoreMemory(storage).state;
