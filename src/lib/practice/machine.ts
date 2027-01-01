@@ -4,6 +4,7 @@ import {
   proposeFactsFromGuidedAnswersWithMeta,
 } from "../cv/facts.ts";
 import {
+  MAX_CV_PAGES,
   MAX_CV_TEXT_LENGTH,
   MAX_GUIDED_ANSWER_LENGTH,
 } from "../cv/limits.ts";
@@ -24,11 +25,13 @@ import {
 import { computeNextReviewDate, defaultClock } from "./schedule.ts";
 import { maxSupportLevel, nextReducedSupport } from "./support.ts";
 import { simulatedTextTutor, type TextTutor } from "./tutor.ts";
+import type { SkillSlug, SupportLevelId } from "../skills.ts";
 import type {
   ActiveAttemptStep,
   AppRoute,
   Clock,
   CvPageText,
+  FactOrigin,
   GuestAction,
   GuestPracticeState,
   InvalidTransitionReason,
@@ -37,12 +40,53 @@ import type {
   PracticeFact,
   PracticeStep,
   PreparedQuestion,
+  ScopeGroup,
   TransitionResult,
 } from "./types.ts";
 
 export interface TransitionDeps {
   readonly tutor?: TextTutor;
   readonly clock?: Clock;
+}
+
+/** Identificador que no se repite entre preparaciones ni entre pestañas. */
+export function freshId(): string {
+  return Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+}
+
+export function freshScopes(
+  state: GuestPracticeState,
+  replaced: readonly ScopeGroup[],
+): NonNullable<GuestPracticeState["scopes"]> {
+  return {
+    ...state.scopes,
+    ...Object.fromEntries(replaced.map((group) => [group, freshId()])),
+  };
+}
+
+/** Qué CV, vacante o respuestas hay ahora; cambia cuando se reemplazan. */
+export function contentIdentity(
+  state: GuestPracticeState,
+  group: ScopeGroup,
+): string {
+  return state.scopes?.[group] ?? "initial";
+}
+
+function writesOverReplaced(
+  state: GuestPracticeState,
+  group: ScopeGroup,
+  over: string | undefined,
+): boolean {
+  return over !== undefined && over !== contentIdentity(state, group);
+}
+
+function isImportablePage(page: number | undefined): page is number {
+  return (
+    page !== undefined &&
+    Number.isInteger(page) &&
+    page >= 1 &&
+    page <= MAX_CV_PAGES
+  );
 }
 
 export function getConfirmedFacts(
@@ -75,6 +119,153 @@ export function isActiveAttemptStep(
 
 export function hasActiveDraft(state: GuestPracticeState): boolean {
   return isActiveAttemptStep(state.step) && state.step.draft.trim().length > 0;
+}
+
+export interface UnfinishedCycleInfo {
+  readonly kind: "draft" | "revision" | "reintento" | "transferencia";
+  readonly skill: SkillSlug;
+  readonly hasDraft: boolean;
+  readonly pendingSummaryEs: string;
+}
+
+/**
+ * Detecta si existe un ciclo de práctica a medias: un borrador escrito sin enviar,
+ * una revisión con pasos pendientes (reintento, pregunta nueva o cierre de resultado),
+ * o un turno de reintento / pregunta nueva aún sin completar.
+ */
+export function getUnfinishedCycleInfo(
+  state: GuestPracticeState,
+): UnfinishedCycleInfo | null {
+  const draft = hasActiveDraft(state);
+
+  switch (state.step.kind) {
+    case "hechos":
+    case "pregunta":
+    case "proximo-repaso":
+      return null;
+    case "intento":
+      if (!draft) {
+        return null;
+      }
+      return {
+        kind: "draft",
+        skill: state.step.skill,
+        hasDraft: true,
+        pendingSummaryEs:
+          "Tienes un borrador sin enviar en el primer intento.",
+      };
+    case "revision":
+      return {
+        kind: "revision",
+        skill: state.step.skill,
+        hasDraft: false,
+        pendingSummaryEs:
+          state.step.fromTurn === "intento"
+            ? "Te faltan el reintento y la pregunta nueva de este ciclo (el intento enviado se conserva)."
+            : state.step.fromTurn === "reintento"
+              ? "Te falta la pregunta nueva de este ciclo (los intentos enviados se conservan)."
+              : "Te falta ver el resultado para cerrar este ciclo y programar el próximo repaso (los intentos enviados se conservan).",
+      };
+    case "reintento":
+      return {
+        kind: "reintento",
+        skill: state.step.skill,
+        hasDraft: draft,
+        pendingSummaryEs: draft
+          ? "Tienes un borrador sin enviar en el reintento y aún falta la pregunta nueva (el intento anterior se conserva)."
+          : "Tienes pendiente el reintento y la pregunta nueva de este ciclo (el intento anterior se conserva).",
+      };
+    case "transferencia":
+      return {
+        kind: "transferencia",
+        skill: state.step.skill,
+        hasDraft: draft,
+        pendingSummaryEs: draft
+          ? "Tienes un borrador sin enviar en la pregunta nueva de este ciclo (los intentos anteriores se conservan)."
+          : "Tienes pendiente la pregunta nueva para cerrar este ciclo (los intentos anteriores se conservan).",
+      };
+    default: {
+      const _exhaustive: never = state.step;
+      return _exhaustive;
+    }
+  }
+}
+
+export function hasUnfinishedCycle(state: GuestPracticeState): boolean {
+  return getUnfinishedCycleInfo(state) !== null;
+}
+
+export function hasHintForSupport(
+  question: PreparedQuestion,
+  level: SupportLevelId,
+): boolean {
+  switch (level) {
+    case "frase-completa":
+      return question.fullSentenceEn.length > 0 || question.template !== undefined;
+    case "palabras-clave":
+      return question.keywordsEn.length > 0;
+    case "sin-pistas":
+      return true;
+    default: {
+      const _exhaustive: never = level;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * Intentos hechos con versiones distintas de los hechos no son comparables:
+ * la interfaz lo señala en resultado y progreso.
+ */
+export function summarizeAttemptFactVersions(
+  attempts: readonly PracticeAttempt[],
+  currentFactsVersion: number,
+): {
+  readonly hasMultipleVersions: boolean;
+  readonly hasOutdatedAttempts: boolean;
+} {
+  return {
+    hasMultipleVersions:
+      new Set(attempts.map((attempt) => attempt.factsVersion)).size > 1,
+    hasOutdatedAttempts: attempts.some(
+      (attempt) => attempt.factsVersion !== currentFactsVersion,
+    ),
+  };
+}
+
+/**
+ * Motivo para detenerse antes de abandonar un ciclo a medias, o null si la
+ * persona ya lo confirmó o no hay nada que perder.
+ */
+function blockedByUnfinishedCycle(
+  state: GuestPracticeState,
+  action: {
+    readonly discardActiveDraft?: boolean;
+    readonly abandonUnfinishedCycle?: boolean;
+  },
+): "active_draft_exists" | "unfinished_cycle_exists" | null {
+  const info = getUnfinishedCycleInfo(state);
+  if (info === null || action.abandonUnfinishedCycle === true) {
+    return null;
+  }
+  if (info.hasDraft) {
+    return action.discardActiveDraft === true ? null : "active_draft_exists";
+  }
+  return "unfinished_cycle_exists";
+}
+
+export function isCvProposedFact(fact: PracticeFact): boolean {
+  if (fact.origin !== undefined) {
+    return fact.origin === "cv";
+  }
+  return fact.id.startsWith("cv-");
+}
+
+export function isFactBlockedByStaleCv(
+  state: GuestPracticeState,
+  fact: PracticeFact,
+): boolean {
+  return isCvProposalStale(state) && isCvProposedFact(fact);
 }
 
 /**
@@ -406,6 +597,7 @@ function shouldInvalidateStepForFactChange(
 
 function buildPendingPracticeFactsFromProposed(
   proposed: ReturnType<typeof proposeFactsFromCvPagesWithMeta>["facts"],
+  origin: Extract<FactOrigin, "cv" | "guided">,
 ): readonly PracticeFact[] {
   return proposed.map((item) => ({
     id: item.id,
@@ -414,12 +606,25 @@ function buildPendingPracticeFactsFromProposed(
     sourceRef: item.sourceRef,
     sourcePage: item.sourcePage,
     sourceExcerpt: item.sourceExcerpt,
+    origin,
     status: "pendiente" as const,
     editable: true,
     ambiguous: item.ambiguous,
     attribution: item.ambiguous ? ("pendiente" as const) : undefined,
     version: 1,
   }));
+}
+
+function createUniqueManualFactId(
+  existingFacts: readonly PracticeFact[],
+  factsVersion: number,
+): string {
+  const existingIds = new Set(existingFacts.map((fact) => fact.id));
+  let counter = existingFacts.length + 1;
+  while (existingIds.has(`manual-${factsVersion}-${counter}`)) {
+    counter += 1;
+  }
+  return `manual-${factsVersion}-${counter}`;
 }
 
 function joinCvPagesExcerpt(pages: readonly CvPageText[]): string {
@@ -467,6 +672,7 @@ export function transitionGuestState(
       const freshSample = createInitialGuestState();
       return valid({
         ...freshSample,
+        scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
         step:
           action.preferredSkill !== undefined
             ? { kind: "hechos", preferredSkill: action.preferredSkill }
@@ -475,6 +681,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_VACANCY": {
+      if (writesOverReplaced(state, "vacancy", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       const normalized = normalizeVacancyText(action.vacancyText);
       const targetRole = deriveTargetRoleLabel(normalized);
       if (
@@ -493,11 +702,13 @@ export function transitionGuestState(
     }
 
     case "LOAD_CV_PREPARATION": {
-      const cleanedPages: CvPageText[] = action.pages.map((page, index) => ({
-        pageNumber:
-          Number.isInteger(page.pageNumber) && page.pageNumber >= 1
-            ? page.pageNumber
-            : index + 1,
+      const imported = action.pages.slice(0, MAX_CV_PAGES);
+      const numbers = imported.map((page) => page.pageNumber);
+      const numbered =
+        numbers.every(isImportablePage) &&
+        new Set(numbers).size === numbers.length;
+      const cleanedPages: CvPageText[] = imported.map((page, index) => ({
+        pageNumber: numbered ? page.pageNumber : index + 1,
         text: page.text.slice(0, MAX_CV_TEXT_LENGTH),
       }));
 
@@ -525,13 +736,23 @@ export function transitionGuestState(
         cleanedPages,
         safeFileName,
       );
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextFacts = buildPendingPracticeFactsFromProposed(
+        proposal.facts,
+        "cv",
+      );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
+        "cv",
       );
 
       return valid({
         ...createEmptyGuestState(),
+        scopes: freshScopes(
+          state,
+          preserved.vacancyText === state.vacancyText
+            ? ["guided", "cv"]
+            : ["vacancy", "guided", "cv"],
+        ),
         caseId: "custom",
         sourceKind: "uploaded-pdf",
         targetRole: preserved.targetRole,
@@ -551,6 +772,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_CV_PAGE_TEXT": {
+      if (writesOverReplaced(state, "cv", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       if (state.caseId !== "custom" || state.cvPages.length === 0) {
         return invalid(state, "no_cv_text");
       }
@@ -583,8 +807,9 @@ export function transitionGuestState(
         return invalid(state, "no_cv_text");
       }
 
+      const ownFacts = state.facts.filter((fact) => !isCvProposedFact(fact));
       const hasConfirmedOrPractice =
-        getConfirmedFacts(state.facts).length > 0 ||
+        getConfirmedFacts(state.facts).some(isCvProposedFact) ||
         hasActiveDraft(state) ||
         state.attempts.length > 0 ||
         state.factsVersion > 1;
@@ -597,10 +822,18 @@ export function transitionGuestState(
         state.cvPages,
         state.cvFileName,
       );
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const ownTexts = new Set(ownFacts.map((fact) => fact.text.trim()));
+      const isNewText = (fact: PracticeFact) => !ownTexts.has(fact.text.trim());
+      const nextFacts = [
+        ...buildPendingPracticeFactsFromProposed(proposal.facts, "cv").filter(
+          isNewText,
+        ),
+        ...ownFacts,
+      ];
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
-      );
+        "cv",
+      ).filter(isNewText);
       const hadActivePractice =
         isActiveAttemptStep(state.step) || state.step.kind === "revision";
 
@@ -620,6 +853,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_GUIDED_ANSWER": {
+      if (writesOverReplaced(state, "guided", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       const nextAnswers: [string, string, string] = [
         state.guidedAnswers[0],
         state.guidedAnswers[1],
@@ -654,9 +890,13 @@ export function transitionGuestState(
       }
 
       const preserved = resolvePreservedVacancyForCustom(state);
-      const nextFacts = buildPendingPracticeFactsFromProposed(proposal.facts);
+      const nextFacts = buildPendingPracticeFactsFromProposed(
+        proposal.facts,
+        "guided",
+      );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
+        "guided",
       );
       const excerpt = state.guidedAnswers
         .map((ans) => ans.trim())
@@ -665,6 +905,12 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        scopes: freshScopes(
+          state,
+          preserved.vacancyText === state.vacancyText
+            ? ["cv"]
+            : ["vacancy", "cv"],
+        ),
         caseId: "custom",
         sourceKind: "sin-cv",
         targetRole: preserved.targetRole,
@@ -695,12 +941,11 @@ export function transitionGuestState(
         true,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFactsVersion = state.factsVersion + 1;
@@ -732,10 +977,6 @@ export function transitionGuestState(
     }
 
     case "DECIDE_FACT_ATTRIBUTION": {
-      if (isCvProposalStale(state)) {
-        return invalid(state, "cv_text_changed");
-      }
-
       if (
         state.caseId === "daniela-rios" &&
         action.factId === FACT_IDS.responseTime
@@ -746,6 +987,7 @@ export function transitionGuestState(
             type: "DECIDE_AMBIGUOUS_FACT",
             decision: action.decision,
             discardActiveDraft: action.discardActiveDraft,
+            abandonUnfinishedCycle: action.abandonUnfinishedCycle,
           },
           deps,
         );
@@ -754,6 +996,9 @@ export function transitionGuestState(
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined) {
         return invalid(state, "fact_not_found");
+      }
+      if (isFactBlockedByStaleCv(state, target)) {
+        return invalid(state, "cv_text_changed");
       }
 
       const nextStatus =
@@ -771,12 +1016,11 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFacts = state.facts.map((fact) =>
@@ -801,13 +1045,12 @@ export function transitionGuestState(
     }
 
     case "CONFIRM_FACT": {
-      if (isCvProposalStale(state)) {
-        return invalid(state, "cv_text_changed");
-      }
-
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined) {
         return invalid(state, "fact_not_found");
+      }
+      if (isFactBlockedByStaleCv(state, target)) {
+        return invalid(state, "cv_text_changed");
       }
       if (
         target.ambiguous &&
@@ -854,6 +1097,7 @@ export function transitionGuestState(
             type: "DECIDE_AMBIGUOUS_FACT",
             decision: "descartar",
             discardActiveDraft: action.discardActiveDraft,
+            abandonUnfinishedCycle: action.abandonUnfinishedCycle,
           },
           deps,
         );
@@ -869,12 +1113,11 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFacts = state.facts.map((fact) =>
@@ -930,16 +1173,32 @@ export function transitionGuestState(
       if (trimmed.length === 0) {
         return invalid(state, "empty_fact");
       }
+      const origin: FactOrigin =
+        action.origin ??
+        (action.sourceRef === undefined
+          ? "manual"
+          : state.sourceKind === "sin-cv"
+            ? "guided"
+            : "cv");
+      if (origin === "cv" && isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
       const isAmbiguous = detectCollaborationCue(trimmed) !== undefined;
-      const newFactId = `manual-${state.factsVersion}-${state.facts.length + 1}`;
+      const newFactId = createUniqueManualFactId(
+        state.facts,
+        state.factsVersion,
+      );
       const shouldConfirm = action.confirmImmediately === true && !isAmbiguous;
       const newFact: PracticeFact = {
         id: newFactId,
         text: trimmed,
         defaultText: trimmed,
         sourceRef: action.sourceRef ?? "Añadido manualmente",
-        sourcePage: action.sourcePage,
+        sourcePage: isImportablePage(action.sourcePage)
+          ? action.sourcePage
+          : undefined,
         sourceExcerpt: trimmed,
+        origin,
         status: shouldConfirm ? "confirmado" : "pendiente",
         editable: true,
         ambiguous: isAmbiguous,
@@ -991,6 +1250,14 @@ export function transitionGuestState(
 
     case "EDIT_FACT": {
       const target = state.facts.find((fact) => fact.id === action.factId);
+      if (
+        action.expectedVersion !== undefined &&
+        (target?.version !== action.expectedVersion ||
+          (action.expectedText !== undefined &&
+            target.text !== action.expectedText))
+      ) {
+        return invalid(state, "fact_changed_elsewhere");
+      }
       if (target === undefined || !target.editable) {
         return invalid(state, "fact_not_editable");
       }
@@ -1010,14 +1277,6 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
-      }
-
       const nextFactsVersion = state.factsVersion + 1;
       const reevaluateCollaboration = state.caseId !== "daniela-rios";
       const nextFacts = state.facts.map((fact) => {
@@ -1031,23 +1290,14 @@ export function transitionGuestState(
             version: fact.version + 1,
           };
         }
-        const nowAmbiguous = detectCollaborationCue(trimmed) !== undefined;
-        if (nowAmbiguous) {
+        // Un texto distinto no hereda la atribución: se vuelve a preguntar.
+        if (fact.ambiguous || detectCollaborationCue(trimmed) !== undefined) {
           return {
             ...fact,
             text: trimmed,
             ambiguous: true,
             attribution: "pendiente" as const,
             status: "pendiente" as const,
-            version: fact.version + 1,
-          };
-        }
-        if (fact.ambiguous) {
-          return {
-            ...fact,
-            text: trimmed,
-            ambiguous: false,
-            attribution: undefined,
             version: fact.version + 1,
           };
         }
@@ -1066,6 +1316,12 @@ export function transitionGuestState(
         invalidated ||
         (state.step.kind !== "hechos" &&
           !canProceedFromFacts(nextStateForProceedCheck));
+      const blocked = mustReturnToFacts
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
+      }
 
       return valid({
         ...state,
@@ -1100,8 +1356,9 @@ export function transitionGuestState(
         return invalid(state, "facts_incomplete");
       }
 
-      if (hasActiveDraft(state) && action.discardActiveDraft !== true) {
-        return invalid(state, "active_draft_exists");
+      const blocked = blockedByUnfinishedCycle(state, action);
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextTurnCounter = state.turnCounter + 1;
@@ -1115,8 +1372,9 @@ export function transitionGuestState(
         factsVersion: state.factsVersion,
       });
 
-      const initialSupport =
-        question.fullSentenceEn.length > 0 ? "frase-completa" : "sin-pistas";
+      const initialSupport = hasHintForSupport(question, "frase-completa")
+        ? "frase-completa"
+        : "sin-pistas";
 
       return valid({
         ...state,
@@ -1125,7 +1383,7 @@ export function transitionGuestState(
         step: {
           kind: "intento",
           skill: action.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: initialSupport,
           maxSupportSeen: initialSupport,
@@ -1138,12 +1396,13 @@ export function transitionGuestState(
       if (!isActiveAttemptStep(state.step)) {
         return invalid(state, "invalid_step");
       }
-      const hasGeneratedHint =
-        action.level === "frase-completa"
-          ? state.step.question.fullSentenceEn.length > 0
-          : action.level === "palabras-clave"
-            ? state.step.question.keywordsEn.length > 0
-            : true;
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
+      }
+      const hasGeneratedHint = hasHintForSupport(
+        state.step.question,
+        action.level,
+      );
       return valid({
         ...state,
         step: {
@@ -1159,6 +1418,9 @@ export function transitionGuestState(
     case "UPDATE_DRAFT": {
       if (!isActiveAttemptStep(state.step)) {
         return invalid(state, "invalid_step");
+      }
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
       }
       return valid({
         ...state,
@@ -1189,8 +1451,13 @@ export function transitionGuestState(
       ) {
         return invalid(state, "duplicate_submission");
       }
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
+      }
 
-      const trimmedDraft = state.step.draft.trim();
+      const trimmedDraft = (action.draft ?? state.step.draft)
+        .slice(0, MAX_DRAFT_LENGTH)
+        .trim();
       if (trimmedDraft.length === 0) {
         return invalid(state, "empty_attempt");
       }
@@ -1276,7 +1543,7 @@ export function transitionGuestState(
         step: {
           kind: "reintento",
           skill: state.step.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: nextSupport,
           maxSupportSeen: nextSupport,
@@ -1316,7 +1583,7 @@ export function transitionGuestState(
         step: {
           kind: "transferencia",
           skill: state.step.skill,
-          turnId: `turn-${nextTurnCounter}`,
+          turnId: `turn-${nextTurnCounter}-${freshId()}`,
           question,
           currentSupport: "sin-pistas",
           maxSupportSeen: "sin-pistas",
@@ -1362,7 +1629,10 @@ export function transitionGuestState(
     }
 
     case "CLEAR_ALL_DATA": {
-      return valid(createEmptyGuestState());
+      return valid({
+        ...createEmptyGuestState(),
+        scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
+      });
     }
 
     default: {

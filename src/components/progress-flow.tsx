@@ -1,17 +1,17 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   canProceedFromFacts,
   describeReviewDayLabel,
   formatReviewDateEs,
-  hasActiveDraft,
+  summarizeAttemptFactVersions,
   type NextReviewItem,
   type TurnKind,
 } from "@/lib/practice";
 import { findSkillBySlug, type SkillSlug } from "@/lib/skills";
+import { useStartSkill } from "./cycle-guard";
 import { DeleteDataControl } from "./delete-data-control";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
@@ -35,10 +35,8 @@ function shortTurnLabel(turnKind: TurnKind): string {
 
 export function ProgressFlow() {
   const router = useRouter();
-  const { hydrated, state, deletedNotice, dispatch } = useGuestPractice();
-  const [pendingSkillSlug, setPendingSkillSlug] = useState<SkillSlug | null>(
-    null,
-  );
+  const { hydrated, state, deletedNotice } = useGuestPractice();
+  const { startSkill, abandonPanel } = useStartSkill();
 
   const scheduledReviews: NextReviewItem[] = Object.values(
     state.nextReviews,
@@ -48,37 +46,17 @@ export function ProgressFlow() {
   const hasProgress =
     hydrated && (writtenAttempts.length > 0 || scheduledReviews.length > 0);
   const now = new Date();
-  const pendingSkill =
-    pendingSkillSlug !== null ? findSkillBySlug(pendingSkillSlug) : undefined;
+  const versions = summarizeAttemptFactVersions(
+    state.attempts,
+    state.factsVersion,
+  );
 
   function handlePracticeSkill(skill: SkillSlug) {
     if (!canProceedFromFacts(state)) {
       router.push("/hechos");
       return;
     }
-    if (hasActiveDraft(state)) {
-      setPendingSkillSlug(skill);
-      return;
-    }
-    const result = dispatch({ type: "SELECT_SKILL", skill });
-    if (result.valid) {
-      router.push("/practica");
-    }
-  }
-
-  function handleConfirmDiscardAndStart() {
-    if (pendingSkillSlug === null) {
-      return;
-    }
-    const result = dispatch({
-      type: "SELECT_SKILL",
-      skill: pendingSkillSlug,
-      discardActiveDraft: true,
-    });
-    setPendingSkillSlug(null);
-    if (result.valid) {
-      router.push("/practica");
-    }
+    startSkill(skill);
   }
 
   return (
@@ -120,40 +98,7 @@ export function ProgressFlow() {
             </div>
           )}
 
-          {pendingSkill !== undefined && (
-            <div
-              className="confirm-panel"
-              role="region"
-              aria-label="Confirmar reemplazo de borrador"
-            >
-              <div>
-                <strong>Tienes un borrador sin enviar</strong>
-                <p className="small">
-                  Si empiezas «{pendingSkill.title}» ahora, se perderá tu
-                  borrador actual.
-                </p>
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="danger"
-                  onClick={handleConfirmDiscardAndStart}
-                >
-                  Descartar borrador y empezar
-                </button>
-                <Link className="secondary" href="/practica">
-                  Seguir con mi borrador
-                </Link>
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => setPendingSkillSlug(null)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
+          {abandonPanel}
 
           {!hasProgress ? (
             <>
@@ -211,6 +156,11 @@ export function ProgressFlow() {
                           Fecha programada: {formatReviewDateEs(review.dueDate)}{" "}
                           · Modalidad escrita.
                         </p>
+                        {review.factsVersion !== state.factsVersion && (
+                          <p className="small">
+                            Tus hechos cambiaron desde esa práctica.
+                          </p>
+                        )}
                         <div className="actions">
                           <button
                             type="button"
@@ -247,6 +197,9 @@ export function ProgressFlow() {
                       <span>
                         <b>{skill?.title ?? attempt.skill}</b> ·{" "}
                         {shortTurnLabel(attempt.turnKind)}
+                        {attempt.factsVersion !== state.factsVersion && (
+                          <span className="tag standby">Hechos anteriores</span>
+                        )}
                       </span>
                       <SupportMeter level={attempt.maxSupportSeen} />
                       <span className="small">Escrito</span>
@@ -254,6 +207,13 @@ export function ProgressFlow() {
                   );
                 })}
               </div>
+
+              {versions.hasOutdatedAttempts && (
+                <p className="note small" role="note">
+                  Los intentos con «Hechos anteriores» usaron otra versión de
+                  tus hechos y no son comparables con los nuevos.
+                </p>
+              )}
 
               <div className="rule">
                 <h3>Práctica oral</h3>

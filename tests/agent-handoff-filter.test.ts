@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildAgentContext } from "../src/lib/agent-handoff/index.ts";
+import {
+  createEmptyGuestState,
+  type GuestPracticeState,
+} from "../src/lib/practice/index.ts";
+
+// Sin personName, CV ni nombre de archivo: solo el propio texto.
+function withText(text: string, vacancyText = ""): GuestPracticeState {
+  return {
+    ...createEmptyGuestState(),
+    vacancyText,
+    facts: [
+      {
+        id: "f",
+        text,
+        defaultText: text,
+        sourceRef: "cv.pdf · pág. 1",
+        sourceExcerpt: text,
+        status: "confirmado",
+        editable: true,
+        ambiguous: false,
+        version: 1,
+      },
+    ],
+  };
+}
+
+const N = "[nombre omitido]";
+const C = "[dato de contacto omitido]";
+const INTACT = null;
+
+/** Entrada y texto que sale de la app; `INTACT` exige que no cambie. */
+const CASES: readonly (readonly [string, string | null])[] = [
+  // Nombre presentado
+  ["Soy Ana, desarrolladora web", `Soy ${N}, desarrolladora web`],
+  ["Soy Ana.", `Soy ${N}.`],
+  ["Hola, soy Ana", `Hola, soy ${N}`],
+  ["Soy Ana y Scrum Master", `Soy ${N} y Scrum Master`],
+  ["SOY ANA LÓPEZ", `SOY ${N}`],
+  ["Soy Ana López de Sistemas y lidero soporte.", `Soy ${N} de Sistemas y lidero soporte.`],
+  ["Soy Ana López de QA y hago pruebas automatizadas.", `Soy ${N} de QA y hago pruebas automatizadas.`],
+  ["Soy Ana LÓPEZ y trabajo en soporte", `Soy ${N} y trabajo en soporte`],
+  ["Soy ANA López, analista", `Soy ${N}, analista`],
+  ["Soy Ana López QA", `Soy ${N} QA`],
+  ["Soy María de la Cruz y lidero QA", `Soy ${N} y lidero QA`],
+  ["Soy Juan Pérez del Río, analista", `Soy ${N}, analista`],
+  ["Soy María de los Ángeles Pérez", `Soy ${N}`],
+  ["Soy Juan De La Cruz", `Soy ${N}`],
+  ["Soy Juan P. Pérez", `Soy ${N} P. ${N}`],
+  ["Me llamo María del RÍO y trabajo en soporte", `Me llamo ${N} y trabajo en soporte`],
+  ["Mi nombre es Juan de la CRUZ", `Mi nombre es ${N}`],
+  ["Me llamo ANA DEL RÍO", `Me llamo ${N}`],
+  ["Soy María DE LA CRUZ y lidero QA", `Soy ${N} y lidero QA`],
+  ["My name is Juan de la CRUZ and I lead QA", `My name is ${N} and I lead QA`],
+  ["Soy Ana de los SANTOS, analista", `Soy ${N}, analista`],
+  ["María del RÍO | Desarrolladora", `${N} | Desarrolladora`],
+  ["Soy Ana López de TI", `Soy ${N} de TI`],
+  ["Soy Ana López de AWS", `Soy ${N} de AWS`],
+  ["Soy Ana López de SAP", `Soy ${N} de SAP`],
+  ["Soy Juan van der Berg", `Soy ${N}`],
+  ["Soy Juan van der BERG", `Soy ${N}`],
+  ["Me llamo Ana di STEFANO", `Me llamo ${N}`],
+  ["Soy Pedro von der Heide, analista", `Soy ${N}, analista`],
+  ["Wei Du | Desarrollador", `${N} | Desarrollador`],
+  ["Linh Do | Desarrolladora", `${N} | Desarrolladora`],
+  ["Soy Wei Du", `Soy ${N}`],
+  ["Me llamo Linh Do y programo", `Me llamo ${N} y programo`],
+  ["Soy Thanh Van, analista", `Soy ${N}, analista`],
+  ["Me llamo Ana López de Sistemas", `Me llamo ${N} de Sistemas`],
+  ["Me llamo ANA y programo", `Me llamo ${N} y programo`],
+  ["Mi nombre es Ana LÓPEZ", `Mi nombre es ${N}`],
+
+  // Nombre junto a un puesto
+  ["Desarrolladora | Ana López", `Desarrolladora | ${N}`],
+  ["Ana López | Backend Developer", `${N} | Backend Developer`],
+  ["Desarrolladora web | ANA LÓPEZ", `Desarrolladora web | ${N}`],
+  ["Desarrolladora - Ana López", `Desarrolladora - ${N}`],
+  ["Desarrolladora — Ana López | Madrid", `Desarrolladora — ${N} | Madrid`],
+  ["Ana López, desarrolladora", `${N}, desarrolladora`],
+  ["Ana López - Desarrolladora", `${N} - Desarrolladora`],
+  ["Ana López – Desarrolladora", `${N} – Desarrolladora`],
+  ["Ana López — Desarrolladora", `${N} — Desarrolladora`],
+  ["Desarrolladora, Ana López", `Desarrolladora, ${N}`],
+  ["Desarrolladora web, Ana María López, Madrid", `Desarrolladora web, ${N}, Madrid`],
+  ["Ana López, desarrolladora web con cinco años de experiencia", `${N}, desarrolladora web con cinco años de experiencia`],
+  ["Ana López, Marketing Manager", `${N}, Marketing Manager`],
+  ["Madrid | Desarrolladora, Ana López", `Madrid | Desarrolladora, ${N}`],
+
+  // Contacto
+  ["Desarrolladora | ana.lopez @gmail.com", `Desarrolladora | ${C}`],
+  ["Desarrolladora | ana.lopez@ gmail.com", `Desarrolladora | ${C}`],
+  ["Desarrolladora | ana.lopez @ gmail .com", `Desarrolladora | ${C}`],
+  ["Desarrolladora | 612.345.678", `Desarrolladora | ${C}`],
+  ["Desarrolladora | 612 345 000", `Desarrolladora | ${C}`],
+  ["Desarrolladora | 55.12.34.56.78", `Desarrolladora | ${C}`],
+  ["Mi portafolio es alopez.dev", `Mi portafolio es ${C}`],
+  ["Mi web es alopez.com", `Mi web es ${C}`],
+  ["Más en alopez.com", `Más en ${C}`],
+  ["Portafolio alopez.io", `Portafolio ${C}`],
+  ["Desarrolladora | alopez.net", `Desarrolladora | ${C}`],
+  ["Desarrolladora, alopez.github.io", `Desarrolladora, ${C}`],
+  ["Contacto por Telegram @alopez", `Contacto por Telegram ${C}`],
+  ["Telegram @ALopez para hablar", `Telegram ${C} para hablar`],
+  ["Mi GitHub es @ALopez", `Mi GitHub es ${C}`],
+  ["Desarrolladora | @ALopez", `Desarrolladora | ${C}`],
+  ["Desarrolladora | @ana.lopez", `Desarrolladora | ${C}`],
+
+  // Puestos tras «Soy»
+  ["Soy QA Automation Engineer", INTACT],
+  ["Soy Scrum Master", INTACT],
+  ["Soy Backend Developer", INTACT],
+  ["Soy DevOps en AWS", INTACT],
+  ["Soy Tech Lead de Plataforma", INTACT],
+  ["Soy Full Stack Developer de Datos", INTACT],
+  ["Soy AWS Certified Solutions Architect", INTACT],
+  ["Soy Ingeniera de Software", INTACT],
+  ["Soy UX Researcher", INTACT],
+  ["Soy Business Intelligence Specialist", INTACT],
+  ["Soy Release Manager", INTACT],
+  ["Soy SAP Consultant", INTACT],
+  ["Soy QA", INTACT],
+  ["Soy de Argentina", INTACT],
+
+  // Frases y tecnología corrientes
+  ["Lideré QA, Scrum y soporte", INTACT],
+  ["Senior Backend Engineer - Python", INTACT],
+  ["Desarrolladora, equipo de Datos", INTACT],
+  ["Implementé Power BI, Azure DevOps y Jenkins", INTACT],
+  ["Trabajé como analista, con Google Cloud y SQL Server", INTACT],
+  ["Trabajé como analista, Mercado Libre", INTACT],
+  ["Fui tester, Mercado Libre fue el cliente.", INTACT],
+  ["Desarrollador | ASP.NET", INTACT],
+  ["Migré el backend a Node.js.", INTACT],
+  ["Desarrollé APIs en ASP.NET.", INTACT],
+  ["Usé socket.io para el chat.", INTACT],
+  ["Usé draw.io y socket.io.", INTACT],
+  ["Atendí 1.200.000 usuarios.", INTACT],
+  ["Gestioné 15.000.000 registros y 150.000.000 eventos.", INTACT],
+  ["reduje 30% en 2021-2023", INTACT],
+  ["Configuré el servidor 10.0.0.1 y el 192.168.100.200.", INTACT],
+  ["Publiqué componentes con @angular/core.", INTACT],
+  ["Usé @Transactional, @property y reglas @media.", INTACT],
+  ["Desarrollé el formulario de contacto en ASP.NET.", INTACT],
+];
+
+test("el filtro quita nombre y contacto sin romper el texto corriente", () => {
+  const wrong = CASES.flatMap(([text, expected]) => {
+    const actual = buildAgentContext(withText(text)).facts[0]?.text ?? "";
+    return actual === (expected ?? text) ? [] : [`${text} → ${actual}`];
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test("el puesto se filtra igual y conserva una empresa de una palabra", () => {
+  const named = buildAgentContext(withText("Migré los pagos.", "Desarrolladora, Ana López"));
+  assert.equal(named.role, `Desarrolladora, ${N}`);
+  const company = buildAgentContext(withText("Trabajé con Globant.", "Backend Engineer - Globant"));
+  assert.equal(company.role, "Backend Engineer - Globant");
+  assert.equal(company.redactedFacts, 0);
+});

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Courier_Prime, Gelasio, Lato } from "next/font/google";
 import type { ReactNode } from "react";
 import {
+  ContentReplacedNotice,
   SiteFooter,
   SiteHeader,
   StorageUnavailableBanner,
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
           <SiteHeader />
           <main className="site-main">
             <StorageUnavailableBanner />
+            <ContentReplacedNotice />
             {children}
           </main>
           <SiteFooter />

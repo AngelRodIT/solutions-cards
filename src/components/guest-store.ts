@@ -3,18 +3,24 @@
 import { useSyncExternalStore } from "react";
 import {
   GUEST_STORAGE_KEY,
+  applyTypedAction,
   checkStorageAvailability,
-  clearGuestState,
   createEmptyGuestState,
-  loadGuestState,
-  saveGuestState,
-  transitionGuestState,
+  executeAtomicGuestTransition,
+  isTypedAction,
+  isTypedTextKey,
+  openGuestStore,
+  readGuestStoreMemory,
+  replaceStoredGuestState,
+  type AtomicTransitionOutcome,
   type GuestAction,
   type GuestPracticeState,
+  type GuestStoreMemory,
+  type RecoveryNotice,
   type TransitionResult,
 } from "@/lib/practice";
 
-export type RecoveryNotice = "corrupt" | "incompatible_version" | null;
+export type { RecoveryNotice };
 
 export interface GuestStoreSnapshot {
   readonly hydrated: boolean;
@@ -22,6 +28,8 @@ export interface GuestStoreSnapshot {
   readonly recoveryNotice: RecoveryNotice;
   readonly deletedNotice: boolean;
   readonly storageUnavailable: boolean;
+  /** Algo recién tecleado no se aplicó porque otra pestaña lo reemplazó. */
+  readonly replacedNotice: boolean;
 }
 
 const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
@@ -30,11 +38,16 @@ const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
   recoveryNotice: null,
   deletedNotice: false,
   storageUnavailable: false,
+  replacedNotice: false,
 });
 
 const listeners = new Set<() => void>();
+let memory: GuestStoreMemory | null = null;
 let clientSnapshot: GuestStoreSnapshot | null = null;
-let lastKnownRawStorage: string | null | undefined = undefined;
+let deletedNotice = false;
+let storageUnavailable = false;
+let replacedNotice = false;
+let writeQueue: Promise<unknown> = Promise.resolve();
 let storageListenerAttached = false;
 
 function getBrowserStorage(): Storage | null {
@@ -48,89 +61,88 @@ function getBrowserStorage(): Storage | null {
   }
 }
 
-function readRawStorageKey(storage: Storage | null): string | null | undefined {
-  if (storage === null) {
-    return undefined;
-  }
-  try {
-    return storage.getItem(GUEST_STORAGE_KEY);
-  } catch {
-    return undefined;
-  }
-}
-
-function readFreshClientSnapshot(deletedNotice = false): GuestStoreSnapshot {
-  const storage = getBrowserStorage();
-  const available = checkStorageAvailability(storage);
-
-  if (!available) {
-    lastKnownRawStorage = undefined;
-    return {
-      hydrated: true,
-      state: createEmptyGuestState(),
-      recoveryNotice: null,
-      deletedNotice: false,
-      storageUnavailable: true,
-    };
-  }
-
-  lastKnownRawStorage = readRawStorageKey(storage);
-  const loaded = loadGuestState(storage);
-
-  if (loaded.status === "corrupt" || loaded.status === "incompatible_version") {
-    return {
-      hydrated: true,
-      state: loaded.state,
-      recoveryNotice: loaded.status,
-      deletedNotice: false,
-      storageUnavailable: false,
-    };
-  }
-
+function buildSnapshot(current: GuestStoreMemory): GuestStoreSnapshot {
   return {
     hydrated: true,
-    state: loaded.state,
-    recoveryNotice: null,
+    state: current.state,
+    recoveryNotice: current.recoveryNotice,
     deletedNotice,
-    storageUnavailable: false,
+    storageUnavailable: storageUnavailable || current.unsaved,
+    replacedNotice,
   };
 }
 
-function syncSnapshotWithStorageIfExternalChange(): GuestStoreSnapshot {
-  const storage = getBrowserStorage();
-  if (clientSnapshot === null) {
-    clientSnapshot = readFreshClientSnapshot(false);
-    return clientSnapshot;
+function ensureMemory(): GuestStoreMemory {
+  if (memory === null) {
+    const storage = getBrowserStorage();
+    // Sin cuota no se puede escribir, pero lo guardado se sigue leyendo.
+    storageUnavailable = !checkStorageAvailability(storage);
+    memory = openGuestStore(storage);
   }
-  const currentRaw = readRawStorageKey(storage);
-  if (currentRaw !== undefined && currentRaw !== lastKnownRawStorage) {
-    clientSnapshot = readFreshClientSnapshot(false);
-    emitChange();
-  }
-  return clientSnapshot;
-}
-
-function ensureClientSnapshot(): GuestStoreSnapshot {
-  if (clientSnapshot === null) {
-    clientSnapshot = readFreshClientSnapshot(false);
-  }
-  return clientSnapshot;
-}
-
-export function getLatestGuestState(): GuestPracticeState {
-  return syncSnapshotWithStorageIfExternalChange().state;
+  return memory;
 }
 
 function emitChange(): void {
+  clientSnapshot = buildSnapshot(ensureMemory());
   for (const listener of listeners) {
     listener();
   }
 }
 
-function handleStorageEvent(event: StorageEvent): void {
-  if (event.key === null || event.key === GUEST_STORAGE_KEY) {
-    clientSnapshot = readFreshClientSnapshot(false);
+function adopt(outcome: AtomicTransitionOutcome, cleared = false): void {
+  memory = {
+    state: outcome.state,
+    raw: outcome.raw,
+    recoveryNotice: outcome.recoveryNotice,
+    unsaved: outcome.unsaved,
+    typedKeys: outcome.typedKeys,
+    generation: outcome.generation,
+  };
+  storageUnavailable = outcome.storageUnavailable;
+  if (outcome.result.valid) {
+    deletedNotice = cleared;
+  }
+}
+
+/** Relee si otra pestaña guardó o tecleó algo. */
+function syncWithStorage(): void {
+  const current = ensureMemory();
+  const storage = getBrowserStorage();
+  if (storage === null) {
+    return;
+  }
+  const next = readGuestStoreMemory(storage);
+  if (next.raw === undefined) {
+    return;
+  }
+  const savedElsewhere = next.raw !== current.raw;
+  if (!savedElsewhere && current.unsaved) {
+    return;
+  }
+  memory = next;
+  if (
+    savedElsewhere ||
+    JSON.stringify(next.state) !== JSON.stringify(current.state)
+  ) {
+    if (savedElsewhere) {
+      deletedNotice = false;
+    }
     emitChange();
+  }
+}
+
+export function getLatestGuestState(): GuestPracticeState {
+  syncWithStorage();
+  return ensureMemory().state;
+}
+
+function handleStorageEvent(event: StorageEvent): void {
+  if (
+    event.key === null ||
+    event.key === GUEST_STORAGE_KEY ||
+    isTypedTextKey(event.key)
+  ) {
+    syncWithStorage();
   }
 }
 
@@ -156,55 +168,77 @@ function subscribe(listener: () => void): () => void {
 }
 
 function getClientSnapshot(): GuestStoreSnapshot {
-  return ensureClientSnapshot();
+  clientSnapshot ??= buildSnapshot(ensureMemory());
+  return clientSnapshot;
 }
 
 function getServerSnapshot(): GuestStoreSnapshot {
   return SERVER_SNAPSHOT;
 }
 
-export function dispatchGuestAction(action: GuestAction): TransitionResult {
-  const current = syncSnapshotWithStorageIfExternalChange();
-  const result = transitionGuestState(current.state, action);
-  const storage = getBrowserStorage();
-
-  if (action.type === "CLEAR_ALL_DATA") {
-    const cleared = clearGuestState(storage);
-    lastKnownRawStorage = cleared ? null : readRawStorageKey(storage);
-    clientSnapshot = {
-      hydrated: true,
-      state: result.state,
-      recoveryNotice: null,
-      deletedNotice: true,
-      storageUnavailable: !cleared || current.storageUnavailable,
-    };
-    emitChange();
-    return result;
-  }
-
-  if (result.valid) {
-    if (result.state === current.state) {
-      return result;
-    }
-    const saved = saveGuestState(storage, result.state);
-    if (saved) {
-      lastKnownRawStorage = readRawStorageKey(storage);
-    }
-    clientSnapshot = {
-      hydrated: true,
-      state: result.state,
-      recoveryNotice: null,
-      deletedNotice: false,
-      storageUnavailable: !saved,
-    };
-    emitChange();
-  }
-
-  return result;
+/** Serializa las escrituras de esta pestaña. */
+function enqueue(
+  write: () => Promise<AtomicTransitionOutcome>,
+  cleared = false,
+): Promise<TransitionResult> {
+  const run = writeQueue.then(async () => {
+    const outcome = await write();
+    adopt(outcome, cleared);
+    // Después de que quien llamó navegue: si no, la pantalla anterior redirige antes.
+    setTimeout(() => {
+      // Otra pestaña pudo teclear mientras se guardaba.
+      syncWithStorage();
+      emitChange();
+    }, 0);
+    return outcome.result;
+  });
+  writeQueue = run.catch(() => undefined);
+  return run;
 }
 
-export function clearAllGuestData(): void {
-  dispatchGuestAction({ type: "CLEAR_ALL_DATA" });
+export function dispatchGuestAction(
+  action: GuestAction,
+): Promise<TransitionResult> {
+  if (isTypedAction(action)) {
+    // Sin cola ni turno: lo que se ve escrito ya está guardado.
+    const outcome = applyTypedAction(
+      getBrowserStorage(),
+      ensureMemory(),
+      action,
+    );
+    adopt(outcome);
+    // Rechazar algo tecleado solo pasa si otra pestaña cambió lo que había.
+    replacedNotice ||= !outcome.result.valid;
+    emitChange();
+    return Promise.resolve(outcome.result);
+  }
+  return enqueue(
+    () =>
+      executeAtomicGuestTransition(getBrowserStorage(), ensureMemory(), action),
+    action.type === "CLEAR_ALL_DATA",
+  );
+}
+
+/**
+ * Sustituye toda la preparación de este navegador de forma atómica. Con
+ * `expectedStateToken` solo si nada cambió desde que la persona confirmó.
+ */
+export function replaceGuestState(
+  next: GuestPracticeState,
+  options: { readonly expectedStateToken?: string } = {},
+): Promise<TransitionResult> {
+  return enqueue(() =>
+    replaceStoredGuestState(getBrowserStorage(), next, options),
+  );
+}
+
+export function dismissReplacedNotice(): void {
+  replacedNotice = false;
+  emitChange();
+}
+
+export function clearAllGuestData(): Promise<TransitionResult> {
+  return dispatchGuestAction({ type: "CLEAR_ALL_DATA" });
 }
 
 export function useGuestPractice(): GuestStoreSnapshot & {

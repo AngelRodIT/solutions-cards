@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { canProceedFromFacts, hasActiveDraft } from "@/lib/practice";
+import { canProceedFromFacts, hasUnfinishedCycle } from "@/lib/practice";
 import type { SkillSlug } from "@/lib/skills";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon } from "./icons";
@@ -30,26 +30,30 @@ export function SkillEntryRedirect({
     }
     handledRef.current = true;
 
-    if (hasActiveDraft(state)) {
-      router.replace("/habilidad");
-      return;
-    }
-
-    if (canProceedFromFacts(state)) {
-      const result = dispatch({ type: "SELECT_SKILL", skill: slug });
-      if (result.valid) {
-        router.replace("/practica");
+    async function enter() {
+      if (hasUnfinishedCycle(state)) {
+        router.replace("/habilidad");
         return;
       }
+
+      if (canProceedFromFacts(state)) {
+        const result = await dispatch({ type: "SELECT_SKILL", skill: slug });
+        if (result.valid) {
+          router.replace("/practica");
+          return;
+        }
+      }
+
+      if (state.facts.length === 0) {
+        router.replace("/objetivo");
+        return;
+      }
+
+      await dispatch({ type: "START_GUEST_CASE", preferredSkill: slug });
+      router.replace("/hechos");
     }
 
-    if (state.facts.length === 0) {
-      router.replace("/objetivo");
-      return;
-    }
-
-    dispatch({ type: "START_GUEST_CASE", preferredSkill: slug });
-    router.replace("/hechos");
+    void enter();
   }, [hydrated, state, slug, dispatch, router]);
 
   return (

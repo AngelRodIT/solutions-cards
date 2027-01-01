@@ -4,6 +4,7 @@ import { createAccountClient } from "../src/lib/account/client.ts";
 import {
   guestStateFromHistory,
   hasLocalWork,
+  hasLocalWorkToReplace,
   historyFromGuestState,
   parseHistory,
 } from "../src/lib/account/history.ts";
@@ -16,6 +17,7 @@ import {
 import {
   createEmptyGuestState,
   createInitialGuestState,
+  deserializeGuestState,
   serializeGuestState,
   transitionGuestState,
 } from "../src/lib/practice/index.ts";
@@ -140,7 +142,8 @@ test("un hecho descartado del ejemplo tampoco sale traducido", () => {
     { type: "SELECT_SKILL", skill: "explicar-proyecto" },
     { type: "UPDATE_DRAFT", draft: "I reduced response time." },
     { type: "SUBMIT_ATTEMPT", submissionId: "ejemplo-1" },
-    { type: "DISCARD_FACT", factId: "response-time" },
+    // El ciclo sigue a medias: descartar exige confirmar que se abandona.
+    { type: "DISCARD_FACT", factId: "response-time", abandonUnfinishedCycle: true },
   ]);
   const [attempt] = historyFromGuestState(state)!.intentos;
   const derived = JSON.stringify(attempt!.revision);
@@ -235,4 +238,65 @@ test("añadir un hecho no recorta la revisión ya guardada del ejemplo", () => {
   )!;
   assert.ok(before.intentos.some((attempt) => attempt.revision.referenceSentenceEn !== ""));
   assert.deepEqual(after.intentos, before.intentos);
+});
+
+test("un borrador recién tecleado o unos datos ilegibles cuentan antes de reemplazar", () => {
+  const empty = createEmptyGuestState();
+  const raw = serializeGuestState(createInitialGuestState());
+  const typed = apply(createInitialGuestState(), [
+    { type: "UPDATE_VACANCY", vacancyText: "Platform engineer" },
+  ]);
+  assert.equal(hasLocalWorkToReplace(createInitialGuestState(), raw), false);
+  assert.equal(hasLocalWorkToReplace(typed, raw), true);
+  assert.equal(hasLocalWorkToReplace(empty, "{roto"), true);
+});
+
+test("un historial con intentos de versiones anteriores de los hechos se recupera", () => {
+  const own = apply(practicedState(), [
+    {
+      type: "ADD_CUSTOM_FACT",
+      text: "Documenté el servicio de inventario.",
+      confirmImmediately: true,
+    },
+    {
+      type: "SELECT_SKILL",
+      skill: "presentarse",
+      discardActiveDraft: true,
+    },
+    { type: "UPDATE_DRAFT", draft: "I document services." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "later-own" },
+  ]);
+  const edited = apply(own, [
+    {
+      type: "EDIT_FACT",
+      factId: own.facts.find((fact) => fact.status === "confirmado")!.id,
+      text: "Desarrollé una API de pedidos en Go.",
+      abandonUnfinishedCycle: true,
+    },
+  ]);
+  const sample = apply(practicedSampleState(), [
+    {
+      type: "EDIT_FACT",
+      factId: "payments-migration",
+      text: "Migré los pagos a una API en Node.js.",
+    },
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { type: "UPDATE_DRAFT", draft: "I migrated the payments API." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "later-sample" },
+  ]);
+
+  for (const state of [edited, sample]) {
+    const history = historyFromGuestState(state)!;
+    assert.ok(
+      history.intentos.some((item) => item.versionHechos < history.versionHechos),
+    );
+    const recovered = guestStateFromHistory(history);
+    assert.ok(recovered);
+    assert.equal(recovered.attempts.length, state.attempts.length);
+    assert.equal(
+      deserializeGuestState(serializeGuestState(recovered)).status,
+      "ok",
+    );
+    apply(recovered, [{ type: "SELECT_SKILL", skill: "presentarse" }]);
+  }
 });

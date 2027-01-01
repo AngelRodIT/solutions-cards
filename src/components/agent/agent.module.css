@@ -1,0 +1,104 @@
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps > li {
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+
+.steps > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.label {
+  display: block;
+  font-weight: 700;
+}
+
+.copyText,
+.pasteText {
+  font-weight: 400;
+}
+
+.copyText {
+  background: #f3f0e9;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  overflow: auto;
+  resize: vertical;
+}
+
+.copyActions {
+  margin-top: 12px;
+}
+
+.status:not(:empty) {
+  margin-top: 8px;
+}
+
+.list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick {
+  cursor: pointer;
+}
+
+.pick > input {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin: 3px 0 0;
+}
+
+.pick > span {
+  display: block;
+}
+
+.type {
+  white-space: normal;
+}
+
+.line {
+  display: block;
+  margin-top: 8px;
+}
+
+.line > span {
+  display: block;
+}
+
+.said {
+  font-size: 1.1rem;
+}
+
+.picked {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.list + p {
+  margin-top: 12px;
+}
+
+.sideActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}

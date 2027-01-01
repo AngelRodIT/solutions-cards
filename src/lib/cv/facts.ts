@@ -114,6 +114,7 @@ const COLLABORATION_CUES: readonly RegExp[] = [
   /\bjunto\s+(?:con|a)\b/i,
   /\ben\s+equipo\b/i,
   /\bcon\s+el\s+equipo\b/i,
+  /^(?:el|mi|nuestro)\s+equipo\b/i,
   /\b(?:trabajamos|desarrollamos|migramos|redujimos|implementamos|creamos|disenamos|logramos|mejoramos|construimos)\b/i,
   // Inglés: verbos, formas nominales y pertenencia a equipo
   /\bparticipated\b/i,
@@ -135,6 +136,7 @@ const COLLABORATION_CUES: readonly RegExp[] = [
   /\bpart\s+of\s+(?:a|the)\s+team\b/i,
   /\bwith\s+the\s+team\b/i,
   /\bteam\s+effort\b/i,
+  /^(?:the|my|our)\s+team\b/i,
   /\bwe\s+(?:built|migrated|reduced|developed|implemented|created|designed|improved|launched|maintained)\b/i,
 ];
 
