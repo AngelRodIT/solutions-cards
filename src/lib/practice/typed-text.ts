@@ -33,13 +33,6 @@ export function isTypedTextKey(key: string): boolean {
   return key.startsWith(TYPED_KEY_PREFIX);
 }
 
-/** Claves cuyo cambio en otra pestaña obliga a releer lo guardado. */
-export function isStoreKey(key: string): boolean {
-  return (
-    key === GUEST_STORAGE_KEY || key === GENERATION_KEY || isTypedTextKey(key)
-  );
-}
-
 export function isTypedAction(action: GuestAction): action is TypedAction {
   return (
     action.type === "UPDATE_DRAFT" ||

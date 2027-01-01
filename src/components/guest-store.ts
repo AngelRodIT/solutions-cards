@@ -2,12 +2,14 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  GUEST_STORAGE_KEY,
   applyTypedAction,
   checkStorageAvailability,
   createEmptyGuestState,
   executeAtomicGuestTransition,
-  isStoreKey,
   isTypedAction,
+  isTypedTextKey,
+  openGuestStore,
   readGuestStoreMemory,
   replaceStoredGuestState,
   type AtomicTransitionOutcome,
@@ -75,7 +77,7 @@ function ensureMemory(): GuestStoreMemory {
     const storage = getBrowserStorage();
     // Sin cuota no se puede escribir, pero lo guardado se sigue leyendo.
     storageUnavailable = !checkStorageAvailability(storage);
-    memory = readGuestStoreMemory(storage);
+    memory = openGuestStore(storage);
   }
   return memory;
 }
@@ -135,7 +137,11 @@ export function getLatestGuestState(): GuestPracticeState {
 }
 
 function handleStorageEvent(event: StorageEvent): void {
-  if (event.key === null || isStoreKey(event.key)) {
+  if (
+    event.key === null ||
+    event.key === GUEST_STORAGE_KEY ||
+    isTypedTextKey(event.key)
+  ) {
     syncWithStorage();
   }
 }

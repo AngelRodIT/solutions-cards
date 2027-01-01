@@ -106,13 +106,7 @@ export function readGuestStoreMemory(
   return {
     state: typed.state,
     typedKeys: typed.keys,
-    // Quien ve datos guardados antes de que existiera la marca, la estrena.
-    generation:
-      storage === null
-        ? null
-        : typeof raw === "string"
-          ? ensureGeneration(storage)
-          : readGeneration(storage),
+    generation: storage === null ? null : readGeneration(storage),
     raw,
     // Si no se puede ni leer, no hay datos que dar por corruptos.
     recoveryNotice:
@@ -122,6 +116,19 @@ export function readGuestStoreMemory(
         : null,
     unsaved: false,
   };
+}
+
+/**
+ * Primera lectura de una pestaña. Si hay datos guardados antes de que existiera
+ * la marca de borrado, la estrena. Solo al abrir: releer nunca escribe.
+ */
+export function openGuestStore(
+  storage: StorageLike | null,
+): GuestStoreMemory {
+  if (storage !== null && typeof readRaw(storage) === "string") {
+    ensureGeneration(storage);
+  }
+  return readGuestStoreMemory(storage);
 }
 
 function applyInMemory(
@@ -211,7 +218,10 @@ function removeAppKeys(storage: StorageLike): boolean {
   for (let pass = 0; pass < 3; pass += 1) {
     try {
       // El turno de escritura no guarda datos y otra pestaña puede pedirlo ya.
-      const keys = listAppKeys(storage);
+      // La preparación primero: quien vea faltar lo demás ya no la ve.
+      const keys = [...listAppKeys(storage)].sort(
+        (a) => (a === GUEST_STORAGE_KEY ? -1 : 1),
+      );
       if (
         pass > 0 &&
         keys.every((key) => key === GUEST_STORAGE_LEASE_KEY)

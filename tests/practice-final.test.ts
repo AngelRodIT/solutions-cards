@@ -12,6 +12,7 @@ import {
   createInitialGuestState,
   deserializeGuestState,
   executeAtomicGuestTransition,
+  openGuestStore,
   readGuestStoreMemory,
   replaceStoredGuestState,
   serializeGuestState,
@@ -80,8 +81,9 @@ async function twoTabs(start: GuestPracticeState | null) {
   if (start !== null) {
     storage.setItem(GUEST_STORAGE_KEY, serializeGuestState(start));
   }
-  let fresh: GuestStoreMemory = readGuestStoreMemory(storage);
-  let stale: GuestStoreMemory = readGuestStoreMemory(storage);
+  // Como al abrir la app en dos pestañas
+  let fresh: GuestStoreMemory = openGuestStore(storage);
+  let stale: GuestStoreMemory = openGuestStore(storage);
   const run = async (tab: GuestStoreMemory, action: GuestAction) => {
     const outcome = await executeAtomicGuestTransition(
       storage,
@@ -241,7 +243,7 @@ test("1: si otra pestaña cambia algo sin reemplazar el contenido, se sigue tecl
 test("1: con datos guardados por main, borrar y empezar de nuevo tampoco deja volver lo viejo", async () => {
   const tabs = await twoTabs(null);
   tabs.storage.setItem(GUEST_STORAGE_KEY, SAVED_BY_MAIN);
-  const stale = readGuestStoreMemory(tabs.storage);
+  const stale = openGuestStore(tabs.storage);
 
   await tabs.inFresh({ type: "CLEAR_ALL_DATA" });
   await tabs.inFresh({
@@ -258,6 +260,37 @@ test("1: con datos guardados por main, borrar y empezar de nuevo tampoco deja vo
 
   assert.equal(outcome.result.reason, "content_replaced");
   assert.equal(tabs.reload().vacancyText, "");
+});
+
+test("1: leer nunca escribe, o releer a mitad de un borrado dejaría restos", () => {
+  const storage = memoryStorage();
+  storage.setItem(GUEST_STORAGE_KEY, SAVED_BY_MAIN);
+  readGuestStoreMemory(storage);
+  assert.equal(storage.length, 1);
+});
+
+test("1: otra pestaña que relee a mitad de un borrado no deja restos", async () => {
+  const backing = memoryStorage();
+  backing.setItem(GUEST_STORAGE_KEY, SAVED_BY_MAIN);
+  openGuestStore(backing);
+  const storage = {
+    ...backing,
+    get length() {
+      return backing.length;
+    },
+    removeItem: (key: string) => {
+      backing.removeItem(key);
+      readGuestStoreMemory(backing);
+    },
+  };
+  const outcome = await executeAtomicGuestTransition(
+    storage,
+    readGuestStoreMemory(storage),
+    { type: "CLEAR_ALL_DATA" },
+    options,
+  );
+  assert.equal(outcome.result.valid, true);
+  assert.equal(backing.length, 0);
 });
 
 // ---------- 2: red social y dos puntos ----------
