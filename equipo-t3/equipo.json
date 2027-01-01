@@ -30,8 +30,9 @@
     "parallelOnlyIfFilesDisjoint": true,
     "mergeMethod": "squash",
     "reviewAfterGreenCi": true,
-    "maxReviews": 2,
+    "maxOrdinaryReviews": 2,
     "maxCorrections": 2,
+    "maxExtraordinaryReviews": 1,
     "onRoundsExhausted": "merge_current_head_with_green_ci_and_open_debt_issue",
     "neverMergeWith": [
       "exposed_secrets_or_personal_data",
@@ -166,7 +167,8 @@
         },
         "onlyWhen": "codex_usage_limit",
         "verdictFormat": "CLAUDE APROBADO <sha> | CLAUDE CAMBIOS <sha>"
-      }
+      },
+      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen."
     },
     {
       "id": "investigacion",
