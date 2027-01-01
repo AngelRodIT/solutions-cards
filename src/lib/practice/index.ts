@@ -5,3 +5,5 @@ export * from "./sample-case.ts";
 export * from "./tutor.ts";
 export * from "./machine.ts";
 export * from "./storage.ts";
+export * from "./storage-lock.ts";
+export * from "./templates.ts";

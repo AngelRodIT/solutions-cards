@@ -171,70 +171,45 @@ export function hasHintForSupport(
   }
 }
 
-export interface AttemptVersionSummary {
-  readonly hasMultipleVersions: boolean;
-  readonly hasOutdatedAttempts: boolean;
-  readonly distinctVersions: readonly number[];
-  readonly currentFactsVersion: number;
-}
-
-export interface AttemptVersionGroup {
-  readonly factsVersion: number;
-  readonly isCurrentVersion: boolean;
-  readonly attempts: readonly PracticeAttempt[];
-}
-
-export function areAttemptsComparable(
-  a: PracticeAttempt,
-  b: PracticeAttempt,
-): boolean {
-  return a.factsVersion === b.factsVersion;
-}
-
+/**
+ * Intentos hechos con versiones distintas de los hechos no son comparables:
+ * la interfaz lo señala en resultado y progreso.
+ */
 export function summarizeAttemptFactVersions(
   attempts: readonly PracticeAttempt[],
   currentFactsVersion: number,
-): AttemptVersionSummary {
-  const versionSet = new Set<number>();
-  let hasOutdatedAttempts = false;
-
-  for (const attempt of attempts) {
-    versionSet.add(attempt.factsVersion);
-    if (attempt.factsVersion !== currentFactsVersion) {
-      hasOutdatedAttempts = true;
-    }
-  }
-
-  const distinctVersions = [...versionSet].sort((a, b) => b - a);
+): {
+  readonly hasMultipleVersions: boolean;
+  readonly hasOutdatedAttempts: boolean;
+} {
   return {
-    hasMultipleVersions: distinctVersions.length > 1,
-    hasOutdatedAttempts,
-    distinctVersions,
-    currentFactsVersion,
+    hasMultipleVersions:
+      new Set(attempts.map((attempt) => attempt.factsVersion)).size > 1,
+    hasOutdatedAttempts: attempts.some(
+      (attempt) => attempt.factsVersion !== currentFactsVersion,
+    ),
   };
 }
 
-export function groupAttemptsByFactVersion(
-  attempts: readonly PracticeAttempt[],
-  currentFactsVersion: number,
-): readonly AttemptVersionGroup[] {
-  const byVersion = new Map<number, PracticeAttempt[]>();
-  for (const attempt of attempts) {
-    const bucket = byVersion.get(attempt.factsVersion);
-    if (bucket !== undefined) {
-      bucket.push(attempt);
-    } else {
-      byVersion.set(attempt.factsVersion, [attempt]);
-    }
+/**
+ * Motivo para detenerse antes de abandonar un ciclo a medias, o null si la
+ * persona ya lo confirmó o no hay nada que perder.
+ */
+function blockedByUnfinishedCycle(
+  state: GuestPracticeState,
+  action: {
+    readonly discardActiveDraft?: boolean;
+    readonly abandonUnfinishedCycle?: boolean;
+  },
+): "active_draft_exists" | "unfinished_cycle_exists" | null {
+  const info = getUnfinishedCycleInfo(state);
+  if (info === null || action.abandonUnfinishedCycle === true) {
+    return null;
   }
-
-  return [...byVersion.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([factsVersion, groupedAttempts]) => ({
-      factsVersion,
-      isCurrentVersion: factsVersion === currentFactsVersion,
-      attempts: groupedAttempts,
-    }));
+  if (info.hasDraft) {
+    return action.discardActiveDraft === true ? null : "active_draft_exists";
+  }
+  return "unfinished_cycle_exists";
 }
 
 export function isCvProposedFact(fact: PracticeFact): boolean {
@@ -775,8 +750,9 @@ export function transitionGuestState(
         return invalid(state, "no_cv_text");
       }
 
+      const ownFacts = state.facts.filter((fact) => !isCvProposedFact(fact));
       const hasConfirmedOrPractice =
-        getConfirmedFacts(state.facts).length > 0 ||
+        getConfirmedFacts(state.facts).some(isCvProposedFact) ||
         hasActiveDraft(state) ||
         state.attempts.length > 0 ||
         state.factsVersion > 1;
@@ -789,14 +765,18 @@ export function transitionGuestState(
         state.cvPages,
         state.cvFileName,
       );
-      const nextFacts = buildPendingPracticeFactsFromProposed(
-        proposal.facts,
-        "cv",
-      );
+      const ownTexts = new Set(ownFacts.map((fact) => fact.text.trim()));
+      const isNewText = (fact: PracticeFact) => !ownTexts.has(fact.text.trim());
+      const nextFacts = [
+        ...buildPendingPracticeFactsFromProposed(proposal.facts, "cv").filter(
+          isNewText,
+        ),
+        ...ownFacts,
+      ];
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
         "cv",
-      );
+      ).filter(isNewText);
       const hadActivePractice =
         isActiveAttemptStep(state.step) || state.step.kind === "revision";
 
@@ -852,11 +832,11 @@ export function transitionGuestState(
       const preserved = resolvePreservedVacancyForCustom(state);
       const nextFacts = buildPendingPracticeFactsFromProposed(
         proposal.facts,
-        "cv",
+        "guided",
       );
       const nextOverflow = buildPendingPracticeFactsFromProposed(
         proposal.overflowFacts,
-        "cv",
+        "guided",
       );
       const excerpt = state.guidedAnswers
         .map((ans) => ans.trim())
@@ -895,12 +875,11 @@ export function transitionGuestState(
         true,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFactsVersion = state.factsVersion + 1;
@@ -932,10 +911,6 @@ export function transitionGuestState(
     }
 
     case "DECIDE_FACT_ATTRIBUTION": {
-      if (isCvProposalStale(state)) {
-        return invalid(state, "cv_text_changed");
-      }
-
       if (
         state.caseId === "daniela-rios" &&
         action.factId === FACT_IDS.responseTime
@@ -946,6 +921,7 @@ export function transitionGuestState(
             type: "DECIDE_AMBIGUOUS_FACT",
             decision: action.decision,
             discardActiveDraft: action.discardActiveDraft,
+            abandonUnfinishedCycle: action.abandonUnfinishedCycle,
           },
           deps,
         );
@@ -954,6 +930,9 @@ export function transitionGuestState(
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined) {
         return invalid(state, "fact_not_found");
+      }
+      if (isFactBlockedByStaleCv(state, target)) {
+        return invalid(state, "cv_text_changed");
       }
 
       const nextStatus =
@@ -971,12 +950,11 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFacts = state.facts.map((fact) =>
@@ -1001,13 +979,12 @@ export function transitionGuestState(
     }
 
     case "CONFIRM_FACT": {
-      if (isCvProposalStale(state)) {
-        return invalid(state, "cv_text_changed");
-      }
-
       const target = state.facts.find((fact) => fact.id === action.factId);
       if (target === undefined) {
         return invalid(state, "fact_not_found");
+      }
+      if (isFactBlockedByStaleCv(state, target)) {
+        return invalid(state, "cv_text_changed");
       }
       if (
         target.ambiguous &&
@@ -1054,6 +1031,7 @@ export function transitionGuestState(
             type: "DECIDE_AMBIGUOUS_FACT",
             decision: "descartar",
             discardActiveDraft: action.discardActiveDraft,
+            abandonUnfinishedCycle: action.abandonUnfinishedCycle,
           },
           deps,
         );
@@ -1069,12 +1047,11 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
+      const blocked = invalidated
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextFacts = state.facts.map((fact) =>
@@ -1130,8 +1107,21 @@ export function transitionGuestState(
       if (trimmed.length === 0) {
         return invalid(state, "empty_fact");
       }
+      const origin: FactOrigin =
+        action.origin ??
+        (action.sourceRef === undefined
+          ? "manual"
+          : state.sourceKind === "sin-cv"
+            ? "guided"
+            : "cv");
+      if (origin === "cv" && isCvProposalStale(state)) {
+        return invalid(state, "cv_text_changed");
+      }
       const isAmbiguous = detectCollaborationCue(trimmed) !== undefined;
-      const newFactId = `manual-${state.factsVersion}-${state.facts.length + 1}`;
+      const newFactId = createUniqueManualFactId(
+        state.facts,
+        state.factsVersion,
+      );
       const shouldConfirm = action.confirmImmediately === true && !isAmbiguous;
       const newFact: PracticeFact = {
         id: newFactId,
@@ -1140,6 +1130,7 @@ export function transitionGuestState(
         sourceRef: action.sourceRef ?? "Añadido manualmente",
         sourcePage: action.sourcePage,
         sourceExcerpt: trimmed,
+        origin,
         status: shouldConfirm ? "confirmado" : "pendiente",
         editable: true,
         ambiguous: isAmbiguous,
@@ -1210,14 +1201,6 @@ export function transitionGuestState(
         false,
       );
 
-      if (
-        invalidated &&
-        hasActiveDraft(state) &&
-        action.discardActiveDraft !== true
-      ) {
-        return invalid(state, "active_draft_exists");
-      }
-
       const nextFactsVersion = state.factsVersion + 1;
       const reevaluateCollaboration = state.caseId !== "daniela-rios";
       const nextFacts = state.facts.map((fact) => {
@@ -1231,23 +1214,14 @@ export function transitionGuestState(
             version: fact.version + 1,
           };
         }
-        const nowAmbiguous = detectCollaborationCue(trimmed) !== undefined;
-        if (nowAmbiguous) {
+        // Un texto distinto no hereda la atribución: se vuelve a preguntar.
+        if (fact.ambiguous || detectCollaborationCue(trimmed) !== undefined) {
           return {
             ...fact,
             text: trimmed,
             ambiguous: true,
             attribution: "pendiente" as const,
             status: "pendiente" as const,
-            version: fact.version + 1,
-          };
-        }
-        if (fact.ambiguous) {
-          return {
-            ...fact,
-            text: trimmed,
-            ambiguous: false,
-            attribution: undefined,
             version: fact.version + 1,
           };
         }
@@ -1266,6 +1240,12 @@ export function transitionGuestState(
         invalidated ||
         (state.step.kind !== "hechos" &&
           !canProceedFromFacts(nextStateForProceedCheck));
+      const blocked = mustReturnToFacts
+        ? blockedByUnfinishedCycle(state, action)
+        : null;
+      if (blocked !== null) {
+        return invalid(state, blocked);
+      }
 
       return valid({
         ...state,
@@ -1300,8 +1280,9 @@ export function transitionGuestState(
         return invalid(state, "facts_incomplete");
       }
 
-      if (hasActiveDraft(state) && action.discardActiveDraft !== true) {
-        return invalid(state, "active_draft_exists");
+      const blocked = blockedByUnfinishedCycle(state, action);
+      if (blocked !== null) {
+        return invalid(state, blocked);
       }
 
       const nextTurnCounter = state.turnCounter + 1;
@@ -1315,8 +1296,9 @@ export function transitionGuestState(
         factsVersion: state.factsVersion,
       });
 
-      const initialSupport =
-        question.fullSentenceEn.length > 0 ? "frase-completa" : "sin-pistas";
+      const initialSupport = hasHintForSupport(question, "frase-completa")
+        ? "frase-completa"
+        : "sin-pistas";
 
       return valid({
         ...state,
@@ -1338,12 +1320,13 @@ export function transitionGuestState(
       if (!isActiveAttemptStep(state.step)) {
         return invalid(state, "invalid_step");
       }
-      const hasGeneratedHint =
-        action.level === "frase-completa"
-          ? state.step.question.fullSentenceEn.length > 0
-          : action.level === "palabras-clave"
-            ? state.step.question.keywordsEn.length > 0
-            : true;
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
+      }
+      const hasGeneratedHint = hasHintForSupport(
+        state.step.question,
+        action.level,
+      );
       return valid({
         ...state,
         step: {
@@ -1359,6 +1342,9 @@ export function transitionGuestState(
     case "UPDATE_DRAFT": {
       if (!isActiveAttemptStep(state.step)) {
         return invalid(state, "invalid_step");
+      }
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
       }
       return valid({
         ...state,
@@ -1388,6 +1374,9 @@ export function transitionGuestState(
         state.processedSubmissionIds.includes(submissionId)
       ) {
         return invalid(state, "duplicate_submission");
+      }
+      if (action.turnId !== undefined && action.turnId !== state.step.turnId) {
+        return invalid(state, "stale_question");
       }
 
       const trimmedDraft = state.step.draft.trim();

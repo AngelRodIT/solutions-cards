@@ -336,9 +336,21 @@ export type GuestAction =
       readonly discardActiveDraft?: boolean;
       readonly abandonUnfinishedCycle?: boolean;
     }
-  | { readonly type: "CHANGE_SUPPORT"; readonly level: SupportLevelId }
-  | { readonly type: "UPDATE_DRAFT"; readonly draft: string }
-  | { readonly type: "SUBMIT_ATTEMPT"; readonly submissionId: string }
+  | {
+      readonly type: "CHANGE_SUPPORT";
+      readonly level: SupportLevelId;
+      readonly turnId?: string;
+    }
+  | {
+      readonly type: "UPDATE_DRAFT";
+      readonly draft: string;
+      readonly turnId?: string;
+    }
+  | {
+      readonly type: "SUBMIT_ATTEMPT";
+      readonly submissionId: string;
+      readonly turnId?: string;
+    }
   | { readonly type: "START_RETRY" }
   | { readonly type: "START_TRANSFER" }
   | { readonly type: "COMPLETE_PRACTICE" }
@@ -360,7 +372,8 @@ export type InvalidTransitionReason =
   | "invalid_step"
   | "empty_attempt"
   | "duplicate_submission"
-  | "stale_question";
+  | "stale_question"
+  | "storage_busy";
 
 export interface TransitionResult {
   readonly state: GuestPracticeState;

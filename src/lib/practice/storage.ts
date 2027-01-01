@@ -1,4 +1,4 @@
-import { isSkillSlug } from "../skills.ts";
+import { isSkillSlug, type SkillSlug } from "../skills.ts";
 import { DANIELA_CASE, createEmptyGuestState } from "./sample-case.ts";
 import { isValidIsoCalendarDate } from "./schedule.ts";
 import { isSupportLevelId } from "./support.ts";
@@ -12,6 +12,7 @@ import type {
   PracticeAttempt,
   PracticeFact,
   PracticeStep,
+  PracticeTemplate,
   PreparationSourceKind,
   PreparedQuestion,
   TurnKind,
@@ -171,7 +172,34 @@ function isV2PracticeFact(value: unknown): value is PracticeFact {
       (typeof record.sourcePage === "number" &&
         Number.isInteger(record.sourcePage) &&
         record.sourcePage >= 1)) &&
-    (record.attribution === undefined || isAmbiguousDecision(record.attribution))
+    (record.attribution === undefined ||
+      isAmbiguousDecision(record.attribution)) &&
+    (record.origin === undefined ||
+      record.origin === "sample" ||
+      record.origin === "cv" ||
+      record.origin === "guided" ||
+      record.origin === "manual")
+  );
+}
+
+function isPracticeTemplate(value: unknown): value is PracticeTemplate {
+  return (
+    isRecord(value) &&
+    (value.attributionMode === "individual" ||
+      value.attributionMode === "team" ||
+      value.attributionMode === "mixed") &&
+    typeof value.textEn === "string" &&
+    isStringArray(value.connectorKeywordsEn) &&
+    Array.isArray(value.segments) &&
+    value.segments.every(
+      (segment) =>
+        isRecord(segment) &&
+        (segment.kind === "text"
+          ? typeof segment.text === "string"
+          : segment.kind === "slot" &&
+            typeof segment.id === "string" &&
+            typeof segment.labelEs === "string"),
+    )
   );
 }
 
@@ -188,6 +216,9 @@ function isPreparedQuestion(value: unknown): value is PreparedQuestion {
     typeof value.promptEs === "string" &&
     isStringArray(value.expectedIdeas) &&
     typeof value.fullSentenceEn === "string" &&
+    (value.template === undefined || isPracticeTemplate(value.template)) &&
+    (value.technicalKeywords === undefined ||
+      isStringArray(value.technicalKeywords)) &&
     isStringArray(value.keywordsEn) &&
     isStringArray(value.untranslatedFacts) &&
     typeof value.factsVersion === "number" &&
@@ -229,6 +260,7 @@ function isAttemptReview(value: unknown): value is AttemptReview {
         typeof item.reason === "string",
     ) &&
     typeof value.referenceSentenceEn === "string" &&
+    (value.template === undefined || isPracticeTemplate(value.template)) &&
     isStringArray(value.untranslatedFacts) &&
     typeof value.nextTurnTip === "string"
   );
@@ -491,6 +523,87 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
   return true;
 }
 
+/**
+ * La forma puede ser válida y aun así contradecirse: paso, pregunta y habilidad
+ * que no cuadran, o referencias a hechos e intentos que no existen.
+ */
+function findStateIncoherence(state: GuestPracticeState): string | null {
+  const factIds = new Set(state.facts.map((fact) => fact.id));
+  const attempts = new Map(
+    state.attempts.map((attempt) => [attempt.id, attempt]),
+  );
+
+  const cycleMatches = (
+    ids: readonly string[],
+    skill: SkillSlug,
+    requiredTurns: readonly TurnKind[],
+  ) =>
+    ids.every((id) => attempts.get(id)?.skill === skill) &&
+    requiredTurns.every((turn) =>
+      ids.some((id) => attempts.get(id)?.turnKind === turn),
+    );
+
+  for (const [skill, review] of Object.entries(state.nextReviews)) {
+    if (review === undefined) {
+      continue;
+    }
+    const last = attempts.get(review.lastAttemptId);
+    if (review.skill !== skill || (last && last.skill !== review.skill)) {
+      return "incoherent_next_review";
+    }
+  }
+
+  const { step } = state;
+  switch (step.kind) {
+    case "hechos":
+    case "pregunta":
+      return null;
+    case "intento":
+    case "reintento":
+    case "transferencia": {
+      const { question } = step;
+      if (question.skill !== step.skill || question.turnKind !== step.kind) {
+        return "question_does_not_match_step";
+      }
+      if (
+        question.sourceFactVersions.some((ref) => !factIds.has(ref.factId))
+      ) {
+        return "missing_fact";
+      }
+      if (
+        step.kind !== "intento" &&
+        !cycleMatches(
+          step.cycleAttemptIds,
+          step.skill,
+          step.kind === "reintento" ? ["intento"] : ["intento", "reintento"],
+        )
+      ) {
+        return "incoherent_cycle";
+      }
+      return null;
+    }
+    case "revision":
+      return step.attempt.skill === step.skill &&
+        step.attempt.turnKind === step.fromTurn &&
+        step.cycleAttemptIds.includes(step.attempt.id) &&
+        attempts.get(step.attempt.id)?.turnKind === step.fromTurn &&
+        cycleMatches(step.cycleAttemptIds, step.skill, [])
+        ? null
+        : "incoherent_review";
+    case "proximo-repaso":
+      return step.nextReview.skill === step.completedSkill &&
+        attempts.get(step.nextReview.lastAttemptId)?.skill ===
+          step.completedSkill &&
+        cycleMatches(step.cycleAttemptIds, step.completedSkill, [])
+        ? null
+        : "incoherent_outcome";
+    default: {
+      const _exhaustive: never = step;
+      return _exhaustive;
+    }
+  }
+}
+
 export function checkStorageAvailability(storage: StorageLike | null): boolean {
   if (storage === null) {
     return false;
@@ -555,11 +668,16 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
         state: createEmptyGuestState(),
       };
     }
-    return {
-      status: "ok",
-      migratedFromVersion: 1,
-      state: migrateV1ToV2(parsed.state),
-    };
+    const migrated = migrateV1ToV2(parsed.state);
+    const incoherence = findStateIncoherence(migrated);
+    if (incoherence !== null) {
+      return {
+        status: "corrupt",
+        reason: incoherence,
+        state: createEmptyGuestState(),
+      };
+    }
+    return { status: "ok", migratedFromVersion: 1, state: migrated };
   }
 
   if (parsed.schemaVersion !== GUEST_SCHEMA_VERSION) {
@@ -574,6 +692,15 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     return {
       status: "corrupt",
       reason: "invalid_state_shape",
+      state: createEmptyGuestState(),
+    };
+  }
+
+  const incoherence = findStateIncoherence(parsed.state);
+  if (incoherence !== null) {
+    return {
+      status: "corrupt",
+      reason: incoherence,
       state: createEmptyGuestState(),
     };
   }

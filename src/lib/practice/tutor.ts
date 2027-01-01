@@ -59,6 +59,16 @@ interface CuratedFactSegment {
   readonly evidenceRule: EvidenceRule;
 }
 
+const REDUCE_VERBS = "reduc\\w*|cut\\w*|lower\\w*|improv\\w*|decreas\\w*";
+
+/** Negación hasta dos palabras antes del verbo: «did not add», «haven't added», «never actually reduced». */
+function negated(verbs: string): RegExp {
+  return new RegExp(
+    `(?:\\b(?:not|never)|n['’]t|\\bdidnt)\\b(?:\\s+\\w+){0,2}?\\s+(?:${verbs})\\b`,
+    "i",
+  );
+}
+
 const SAMPLE_FACT_ID_SET = new Set<string>(Object.values(FACT_IDS));
 
 function isSampleCaseInput(
@@ -91,9 +101,7 @@ function buildCuratedFactSegment(
           /\b(developer|engineer|dev)\b/i,
           /\b2021\b/,
         ],
-        forbiddenPatterns: [
-          /\b(?:not|never|haven'?t|have\s+not|don'?t|do\s+not)\s+(?:worked|work|been)\b/i,
-        ],
+        forbiddenPatterns: [negated("work\\w*|been")],
         requireSameSentence: true,
       },
     };
@@ -112,7 +120,7 @@ function buildCuratedFactSegment(
           /\b(node(?:\.js)?|api|monolith)\b/i,
         ],
         forbiddenPatterns: [
-          /\b(?:didn'?t|did\s+not|never|not)\s+(?:migrate|move|transition|rebuild)\b/i,
+          negated("migrat\\w*|mov\\w+|transition\\w*|rebuil\\w+"),
           /\b(?:the\s+|my\s+)?team\b[^.!?\n]*\b(?:migrated|moved|transitioned|rebuilt)\b/i,
         ],
         requireSameSentence: true,
@@ -132,7 +140,9 @@ function buildCuratedFactSegment(
           /\bpostgres(?:ql)?\b/i,
         ],
         forbiddenPatterns: [
-          /\b(?:didn'?t|did\s+not|never|not)\s+(?:add|create|build|implement|introduce)\b/i,
+          negated("add\\w*|creat\\w*|buil\\w+|implement\\w*|introduc\\w*"),
+          /\b(?:no|without)\s+(?:\w+\s+)?index/i,
+          /\bteam\b[^.!?\n]*\b(?:added|created|built|implemented|introduced)\b/i,
         ],
         requireSameSentence: true,
       },
@@ -153,7 +163,7 @@ function buildCuratedFactSegment(
           ],
           forbiddenPatterns: [
             /\b(the\s+|my\s+)?team\b[^.!?\n]*\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
-            /\b(?:didn'?t|did\s+not|never|not)\s+(?:reduce|cut|lower|improve|decrease)\b/i,
+            negated(REDUCE_VERBS),
           ],
           requireSameSentence: true,
         },
@@ -170,9 +180,7 @@ function buildCuratedFactSegment(
             /\b(reduc(?:ed|ing)|cut|lowered|improved|decreased)\b/i,
             /\b(response\s+times?|latency)\b/i,
           ],
-          forbiddenPatterns: [
-            /\b(?:didn'?t|did\s+not|never|not)\s+(?:reduce|cut|lower|improve|decrease)\b/i,
-          ],
+          forbiddenPatterns: [negated(REDUCE_VERBS)],
           requireSameSentence: true,
         },
       };
@@ -255,6 +263,7 @@ function buildQuestionMetadata(
   isSampleCase: boolean,
   chosenFacts: readonly PracticeFact[],
   attributionMode: TemplateAttributionMode,
+  useTemplate: boolean,
 ): {
   readonly id: string;
   readonly intent: string;
@@ -262,95 +271,88 @@ function buildQuestionMetadata(
   readonly promptEs: string;
 } {
   const isTransfer = turnKind === "transferencia";
-  const singleFact = chosenFacts.length <= 1;
+  const unseen = (base: string) =>
+    seenQuestionIds.includes(base) ? `${base}-2` : base;
 
   switch (skill) {
     case "presentarse": {
-      if (isTransfer) {
-        const candidateId = seenQuestionIds.includes("presentarse-transfer")
-          ? "presentarse-transfer-2"
-          : "presentarse-transfer";
-        if (!isSampleCase && attributionMode === "team") {
-          return {
-            id: candidateId,
-            intent: "resumir-trabajo-de-equipo",
-            promptEn: "What has your team worked on recently?",
-            promptEs: "¿En qué ha trabajado tu equipo recientemente?",
-          };
-        }
+      if (!isTransfer) {
         return {
-          id: candidateId,
+          id: "presentarse-base",
+          intent: "presentacion-general",
+          promptEn: "Tell me about yourself.",
+          promptEs: "Háblame de ti.",
+        };
+      }
+      if (!useTemplate) {
+        return {
+          id: unseen("presentarse-transfer"),
           intent: "resumir-experiencia-clave",
           promptEn: "What have you worked on recently?",
           promptEs: "¿En qué has trabajado recientemente?",
         };
       }
       return {
-        id: "presentarse-base",
-        intent: "presentacion-general",
-        promptEn: "Tell me about yourself.",
-        promptEs: "Háblame de ti.",
+        id: unseen("presentarse-transfer"),
+        intent: "destacar-una-experiencia",
+        promptEn: "Which part of your experience would you like to highlight?",
+        promptEs: "¿Qué parte de tu experiencia quieres destacar?",
       };
     }
     case "explicar-proyecto": {
-      if (isTransfer) {
-        const hasUneditedPostgresFact =
-          isSampleCase &&
-          chosenFacts.some(
-            (fact) =>
-              fact.id === FACT_IDS.postgresIndexes &&
-              fact.text.trim() === fact.defaultText.trim(),
-          );
-        if (hasUneditedPostgresFact) {
-          const candidateId = seenQuestionIds.includes("proyecto-transfer")
-            ? "proyecto-transfer-2"
-            : "proyecto-transfer";
-          return {
-            id: candidateId,
-            intent: "explicar-solucion-tecnica",
-            promptEn: "How did you deal with slow queries?",
-            promptEs: "¿Cómo abordaste las consultas lentas?",
-          };
-        }
-
-        const candidateId = seenQuestionIds.includes("proyecto-transfer-custom")
-          ? "proyecto-transfer-custom-2"
-          : "proyecto-transfer-custom";
-
-        if (attributionMode === "team") {
-          return {
-            id: candidateId,
-            intent: "explicar-reto-de-equipo",
-            promptEn:
-              "What challenge did your team face, and how did your team handle it?",
-            promptEs: "¿Qué reto enfrentó tu equipo y cómo lo abordó?",
-          };
-        }
-
-        if (singleFact) {
-          return {
-            id: candidateId,
-            intent: "explicar-enfoque-tecnico",
-            promptEn: "Why was that work needed, and how did you approach it?",
-            promptEs: "¿Por qué hacía falta ese trabajo y cómo lo abordaste?",
-          };
-        }
-
+      if (!isTransfer) {
         return {
-          id: candidateId,
-          intent: "explicar-reto-tecnico",
-          promptEn:
-            "What technical challenge did you face in that project, and how did you handle it?",
-          promptEs:
-            "¿Qué reto técnico enfrentaste en ese proyecto y cómo lo abordaste?",
+          id: "proyecto-base",
+          intent: "explicar-proyecto-principal",
+          promptEn: "Tell me about a project you worked on.",
+          promptEs: "Cuéntame de un proyecto en el que trabajaste.",
         };
       }
-      return {
-        id: "proyecto-base",
-        intent: "explicar-proyecto-principal",
-        promptEn: "Tell me about a project you worked on.",
-        promptEs: "Cuéntame de un proyecto en el que trabajaste.",
-      };
+      const hasUneditedPostgresFact =
+        isSampleCase &&
+        chosenFacts.some(
+          (fact) =>
+            fact.id === FACT_IDS.postgresIndexes &&
+            fact.text.trim() === fact.defaultText.trim(),
+        );
+      if (hasUneditedPostgresFact) {
+        return {
+          id: unseen("proyecto-transfer"),
+          intent: "explicar-solucion-tecnica",
+          promptEn: "How did you deal with slow queries?",
+          promptEs: "¿Cómo abordaste las consultas lentas?",
+        };
+      }
+
+      const id = unseen("proyecto-transfer-custom");
+      switch (attributionMode) {
+        case "individual":
+          return {
+            id,
+            intent: "explicar-contribucion-propia",
+            promptEn: "What was your own contribution to that project?",
+            promptEs: "¿Cuál fue tu propia contribución en ese proyecto?",
+          };
+        case "team":
+          return {
+            id,
+            intent: "explicar-trabajo-del-equipo",
+            promptEn: "What did your team do in that project?",
+            promptEs: "¿Qué hizo tu equipo en ese proyecto?",
+          };
+        case "mixed":
+          return {
+            id,
+            intent: "separar-contribuciones",
+            promptEn:
+              "In that project, what did you do and what did your team do?",
+            promptEs: "En ese proyecto, ¿qué hiciste tú y qué hizo tu equipo?",
+          };
+        default: {
+          const _exhaustive: never = attributionMode;
+          return _exhaustive;
+        }
+      }
     }
     default: {
       const _exhaustive: never = skill;
@@ -575,6 +577,7 @@ export const simulatedTextTutor: TextTutor = {
     }
 
     const attributionMode = resolveTemplateAttributionMode(chosenFacts);
+    const useTemplate = curatedSegments.length === 0 && chosenFacts.length > 0;
     const meta = buildQuestionMetadata(
       input.skill,
       input.turnKind,
@@ -582,6 +585,7 @@ export const simulatedTextTutor: TextTutor = {
       sampleCase,
       chosenFacts,
       attributionMode,
+      useTemplate,
     );
 
     const sourceFactVersions: readonly FactVersionRef[] = chosenFacts.map(
@@ -591,7 +595,6 @@ export const simulatedTextTutor: TextTutor = {
       }),
     );
 
-    const useTemplate = curatedSegments.length === 0 && chosenFacts.length > 0;
     const template = useTemplate
       ? buildPracticeTemplate(input.skill, input.turnKind, attributionMode)
       : undefined;
@@ -600,7 +603,7 @@ export const simulatedTextTutor: TextTutor = {
       ? extractLiteralTechnicalTerms(chosenFacts)
       : [];
 
-    const keywordsEn = useTemplate && template !== undefined
+    const keywordsEn = template !== undefined
       ? [...template.connectorKeywordsEn, ...technicalKeywords]
       : curatedSegments.flatMap((segment) => segment.keywordsEn);
 

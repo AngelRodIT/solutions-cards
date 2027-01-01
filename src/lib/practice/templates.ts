@@ -79,52 +79,40 @@ export function buildPracticeTemplate(
 
   if (skill === "presentarse") {
     if (isTransfer) {
-      switch (attributionMode) {
-        case "individual":
-          return makeTemplate(
-            "individual",
-            [
-              t("Recently, I worked on "),
-              slot("recent-work", "en qué trabajaste recientemente"),
-              t(". My main responsibility was "),
-              slot("responsibility", "qué hiciste tú"),
-              t(", and it helped "),
-              slot("impact", "qué mejora o resultado trajo"),
-              t("."),
-            ],
-            ["Recently, I worked on", "My main responsibility was", "and it helped"],
-          );
-        case "team":
-          return makeTemplate(
-            "team",
-            [
-              t("Recently, my team worked on "),
-              slot("team-recent", "en qué trabajó tu equipo"),
-              t(". My team handled "),
-              slot("team-action", "qué hizo el equipo"),
-              t(" so we could "),
-              slot("team-outcome", "qué objetivo logró el equipo"),
-              t("."),
-            ],
-            ["Recently, my team worked on", "My team handled", "so we could"],
-          );
-        case "mixed":
-          return makeTemplate(
-            "mixed",
-            [
-              t("Recently, I handled "),
-              slot("own-recent", "qué hiciste tú"),
-              t(". At the same time, my team "),
-              slot("team-recent-result", "qué hizo o logró el equipo"),
-              t("."),
-            ],
-            ["Recently, I handled", "At the same time", "my team"],
-          );
-        default: {
-          const _exhaustive: never = attributionMode;
-          return _exhaustive;
-        }
-      }
+      const opening = [
+        t("One experience I want to highlight is "),
+        slot("highlight", "qué experiencia quieres destacar"),
+        t(". In that work, "),
+      ];
+      const closing = [
+        t(". It matters for this role because "),
+        slot("relevance", "por qué importa para el puesto"),
+        t("."),
+      ];
+      const byMode: Record<TemplateAttributionMode, readonly TemplateSegment[]> = {
+        individual: [t("I "), slot("own-action", "qué hiciste tú")],
+        team: [t("my team "), slot("team-action", "qué hizo el equipo")],
+        mixed: [
+          t("I "),
+          slot("own-action", "qué hiciste tú"),
+          t(", and my team "),
+          slot("team-action", "qué hizo el equipo"),
+        ],
+      };
+      const subject: Record<TemplateAttributionMode, string> = {
+        individual: "In that work, I",
+        team: "In that work, my team",
+        mixed: "and my team",
+      };
+      return makeTemplate(
+        attributionMode,
+        [...opening, ...byMode[attributionMode], ...closing],
+        [
+          "One experience I want to highlight is",
+          subject[attributionMode],
+          "It matters for this role because",
+        ],
+      );
     }
 
     switch (attributionMode) {
@@ -184,43 +172,47 @@ export function buildPracticeTemplate(
         return makeTemplate(
           "individual",
           [
-            t("One technical challenge was "),
-            slot("challenge", "qué problema o reto había"),
-            t(". To address it, I "),
-            slot("own-solution", "qué hiciste tú"),
-            t(". As a result, "),
-            slot("result", "qué cambió o qué resultado lograste"),
+            t("In that project, I was responsible for "),
+            slot("own-part", "de qué parte te encargaste"),
+            t(". To do it, I "),
+            slot("own-action", "qué hiciste tú"),
+            t(". The result was "),
+            slot("result", "qué cambió o qué resultado hubo"),
             t("."),
           ],
-          ["One technical challenge was", "To address it, I", "As a result"],
+          ["In that project, I was responsible for", "To do it, I", "The result was"],
         );
       case "team":
         return makeTemplate(
           "team",
           [
-            t("One technical challenge was "),
-            slot("challenge", "qué problema o reto había"),
-            t(". To address it, my team "),
-            slot("team-solution", "qué hizo el equipo"),
-            t(". As a result, my team "),
+            t("In that project, my team was responsible for "),
+            slot("team-part", "de qué se encargó el equipo"),
+            t(". To do it, my team "),
+            slot("team-action", "qué hizo el equipo"),
+            t(". The result for my team was "),
             slot("team-result", "qué resultado logró el equipo"),
             t("."),
           ],
-          ["One technical challenge was", "To address it, my team", "As a result, my team"],
+          [
+            "In that project, my team was responsible for",
+            "To do it, my team",
+            "The result for my team was",
+          ],
         );
       case "mixed":
         return makeTemplate(
           "mixed",
           [
-            t("One technical challenge was "),
-            slot("challenge", "qué problema o reto había"),
-            t(". I focused on "),
-            slot("own-part", "qué hiciste tú"),
-            t(", while my team "),
-            slot("team-part", "qué hizo o logró el equipo"),
+            t("In that project, I "),
+            slot("own-action", "qué hiciste tú"),
+            t(", and my team "),
+            slot("team-action", "qué hizo el equipo"),
+            t(". The result was "),
+            slot("result", "qué cambió o qué resultado hubo"),
             t("."),
           ],
-          ["One technical challenge was", "I focused on", "while my team"],
+          ["In that project, I", "and my team", "The result was"],
         );
       default: {
         const _exhaustive: never = attributionMode;
@@ -574,7 +566,7 @@ export function extractLiteralTechnicalTerms(
 
     // 2. Tokens individuales (conservando símbolos como C#, C++, Node.js, .NET)
     const tokenRe =
-      /(?<![A-Za-z0-9_.+-])(?:\.NET|[A-Za-z][A-Za-z0-9.+#-]{0,30})(?![A-Za-z0-9_+#-])/g;
+      /(?<![\p{L}\p{N}_.+-])(?:\.NET|[A-Za-z][A-Za-z0-9.+#-]{0,30})(?![\p{L}\p{N}_+#-])/gu;
     let match: RegExpExecArray | null = tokenRe.exec(text);
     while (match !== null) {
       const start = match.index;

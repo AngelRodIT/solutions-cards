@@ -444,10 +444,24 @@ test("separa completamente preparación propia y caso de Daniela: jamás se mezc
     { clock },
   ).state;
   assert.equal(state.step.kind, "intento");
-  assert.equal(state.step.currentSupport, "sin-pistas");
-  assert.equal(state.step.maxSupportSeen, "sin-pistas");
+  assert.equal(state.step.currentSupport, "frase-completa");
+  assert.equal(state.step.maxSupportSeen, "frase-completa");
   assert.equal(state.step.question.fullSentenceEn, "");
-  assert.deepEqual(state.step.question.keywordsEn, []);
+  // La plantilla es un armazón fijo: ni el hecho en español ni nada de Daniela entra en ella
+  const template = state.step.question.template;
+  assert.ok(template);
+  assert.equal(
+    template.textEn,
+    "I worked on ___. The problem was ___, so I ___. As a result, ___.",
+  );
+  const technical = state.step.question.technicalKeywords ?? [];
+  assert.deepEqual(state.step.question.keywordsEn, [
+    ...template.connectorKeywordsEn,
+    ...technical,
+  ]);
+  for (const term of technical) {
+    assert.ok(firstRegular.text.includes(term));
+  }
   assert.deepEqual(state.step.question.untranslatedFacts, [firstRegular.text]);
 
   // Intento 1 -> Revisión -> Reintento -> Revisión -> Transferencia -> Revisión -> Resultado
@@ -471,7 +485,7 @@ test("separa completamente preparación propia y caso de Daniela: jamás se mezc
 
   state = transitionGuestState(state, { type: "START_RETRY" }, { clock }).state;
   assert.equal(state.step.kind, "reintento");
-  assert.equal(state.step.currentSupport, "sin-pistas");
+  assert.equal(state.step.currentSupport, "palabras-clave");
   state = transitionGuestState(
     state,
     {
