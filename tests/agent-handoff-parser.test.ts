@@ -68,6 +68,7 @@ test("tolera mayúsculas, tildes, viñetas, negritas, comillas, código y texto 
     "SOLUTIONS-CARDS 1\r\n   DIJE :   I migrate   \r\nMEJOR: I migrated\r\nPOR QUÉ: Va en pasado.\r\nTIPO: gramática\r\n",
     "SOLUTIONS-CARDS 1\nDIJE:\nI migrate\nMEJOR:\nI migrated\nPOR QUÉ:\nVa en pasado.\nTIPO:\ngramática",
     "SOLUTIONS-CARDS 1\nTIPO: gramática\nPOR QUÉ: Va en pasado.\nMEJOR: I migrated\nDIJE: I migrate",
+    "SOLUTIONS-CARDS 1\n\nDIJE: I migrate\n\nMEJOR: I migrated\n\nPOR QUÉ: Va en pasado.\n\nTIPO: gramática\nFALTÓ: nada",
     // Texto descompuesto (NFD), como lo pegan algunos teclados.
     "SOLUTIONS-CARDS 1\nDIJE: I migrate\nMEJOR: I migrated\nPOR QUÉ: Va en pasado.\nTIPO: gramática".normalize("NFD"),
   ];

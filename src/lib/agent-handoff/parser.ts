@@ -168,8 +168,10 @@ function hasAllRequired(block: Block): boolean {
 
 function splitBlocks(lines: readonly Line[]): Block[] {
   // Si hay campos contiguos, una línea en blanco separa fallos distintos.
+  const required = (line: Line | undefined) =>
+    line?.kind === "field" && line.field !== "FALTÓ";
   const compact = lines.some(
-    (line, i) => line.kind === "field" && lines[i + 1]?.kind === "field",
+    (line, i) => required(line) && required(lines[i + 1]),
   );
   const blocks: Block[] = [];
   let block: Block = new Map();

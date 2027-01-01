@@ -19,7 +19,7 @@ export function AgentFlow() {
   const { hydrated, state } = useGuestPractice();
   const view = useAgentView();
   const [agent, setAgent] = useState<AgentName>("ChatGPT");
-  const [draft, setDraft] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ base: string | null; text: string }>();
   const [pasted, setPasted] = useState("");
   const [failure, setFailure] = useState<ParseFailure | null>(null);
   const [review, setReview] = useState<Review | null>(null);
@@ -28,6 +28,8 @@ export function AgentFlow() {
 
   const context = useMemo(() => buildAgentContext(state), [state]);
   const message = useMemo(() => buildAgentMessage(context), [context]);
+  // Si cambian los hechos, una edición anterior deja de valer.
+  const draft = edit?.base === message ? edit.text : null;
 
   if (!hydrated) {
     return (
@@ -53,6 +55,7 @@ export function AgentFlow() {
     const ids = new Set(result.faults.map((fault) => fault.id));
     setChosen((previous) => new Set([...previous].filter((id) => ids.has(id))));
     setReview({ origin, result });
+    setKept(false);
     setFailure(null);
     showView("revisar");
   }
@@ -104,7 +107,9 @@ export function AgentFlow() {
       message={message}
       draft={draft}
       agent={agent}
-      onDraft={setDraft}
+      onDraft={(text) =>
+        setEdit(text === null ? undefined : { base: message, text })
+      }
       onAgent={setAgent}
       onPaste={paste}
       onExample={() => read(EXAMPLE_SUMMARY, "ejemplo")}

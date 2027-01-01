@@ -25,7 +25,11 @@ const NOT_NAME_WORDS = new Set(
     "google docker kubernetes linux scrum master product owner team equipo remoto remote hibrido final " +
     "actualizado nuevo copia version ingles english espanol spanish ciudad city cv el en para con por " +
     "un una the of and in for with my mi technical tecnico tecnica support soporte security seguridad " +
-    "network redes database administrador administradora administrator designer disenador disenadora"
+    "network redes database administrador administradora administrator designer disenador disenadora " +
+    "especialista infraestructura infrastructure platform plataforma solutions soluciones site " +
+    "reliability machine learning desarrollo development aplicaciones applications coordinador jefe " +
+    "jefa director directora practicante becario intern trainee objetivo trayectoria laboral " +
+    "informacion personal personales datos historial trabajo work history career objective"
   ).split(" "),
 );
 
@@ -187,7 +191,7 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
 }
 
 const INLINE_EMAIL_RE =
-  /[^\s<>()[\]{},;:|]+\s?@\s?[^\s<>()[\]{},;|@]+\.\p{L}{2,}/gu;
+  /[^\s<>()[\]{},;:|]+@[^\s<>()[\]{},;|@/]+\.\p{L}{2,}/gu;
 const INLINE_URL_RE =
   /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\/[^\s<>()]+/giu;
 const INLINE_DOMAIN_RE =

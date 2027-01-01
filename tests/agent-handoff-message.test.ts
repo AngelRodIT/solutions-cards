@@ -145,6 +145,7 @@ test("no confunde métricas, fechas ni tecnologías con contacto", () => {
     "Usé @Transactional y @types/node en ASP.NET.",
     "Publiqué el 2021-03-15 la versión 12.4.1 para 120000000 registros.",
     "Bajé la latencia de 1200 ms a 300 ms.",
+    "Usé @nestjs/core.js en 3 servicios.",
   ];
   const context = buildAgentContext(
     custom({ personName: "Omar Vélez", facts: facts.map((f) => fact(f)) }),
