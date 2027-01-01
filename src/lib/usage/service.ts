@@ -28,6 +28,7 @@ export type ReservedCall = Readonly<Pick<ReserveInput, "provider" | "region" | "
 export type ProviderCall<T> = (context: {
   signal: AbortSignal;
   request: ReservedCall;
+  reservedMicroUsd: number;
 }) => Promise<{ value: T; units: Units }>;
 
 export type ReservationResult<T> =
@@ -181,10 +182,12 @@ export function createUsageService(options: UsageServiceOptions) {
 
     const controller = new AbortController();
     const { provider, region, model, maxUnits } = request;
+    const reservedMicroUsd = reservation.reserved_microusd;
     const answer = (async () => {
       const response = await call({
         signal: controller.signal,
         request: Object.freeze({ provider, region, model, maxUnits }),
+        reservedMicroUsd,
       });
       return { value: response?.value, units: copyUnits(response?.units, 0, MAX_ACTUAL_UNITS) };
     })();
