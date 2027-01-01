@@ -83,16 +83,20 @@ async function main() {
           `revisiones inválidas con reintento: ${summary.invalidReviewsTriggeringRetry}\n`,
       );
       process.stdout.write(
-        `Tabla ajuste — ideas buenas aceptadas: ${ajusteTable.goodIdeasAccepted}/${ajusteTable.goodIdeasTotal} (${ajusteTable.goodIdeasAcceptedRatePct}%), ` +
-          `ideas falsas mostradas: ${ajusteTable.falseIdeasShown}/${ajusteTable.falseIdeasTotal} | ` +
-          `correcciones buenas aceptadas: ${ajusteTable.goodCorrectionsAccepted}/${ajusteTable.goodCorrectionsTotal} (${ajusteTable.goodCorrectionsAcceptedRatePct}%), ` +
-          `correcciones falsas mostradas: ${ajusteTable.falseCorrectionsShown}/${ajusteTable.falseCorrectionsTotal}\n`,
+        `Tabla ajuste — ideas buenas: ${ajusteTable.goodIdeasAccepted}/${ajusteTable.goodIdeasTotal} (${ajusteTable.goodIdeasAcceptedRatePct}%), ` +
+          `gramática aceptada: ${ajusteTable.goodGrammarAccepted}/${ajusteTable.goodGrammarTotal} (${ajusteTable.goodGrammarAcceptedRatePct}%), ` +
+          `vocabulario sugerido: ${ajusteTable.vocabularySuggestionsAccepted}/${ajusteTable.vocabularySuggestionsTotal} (${ajusteTable.vocabularySuggestionsAcceptedRatePct}%) | ` +
+          `falsas mostradas — ideas: ${ajusteTable.falseIdeasShown}/${ajusteTable.falseIdeasTotal}, ` +
+          `gramática: ${ajusteTable.falseGrammarShown}/${ajusteTable.falseCorrectionsTotal}, ` +
+          `vocabulario: ${ajusteTable.falseVocabularyShown}/${ajusteTable.falseCorrectionsTotal}\n`,
       );
       process.stdout.write(
-        `Tabla reservada — ideas buenas aceptadas: ${reservadaTable.goodIdeasAccepted}/${reservadaTable.goodIdeasTotal} (${reservadaTable.goodIdeasAcceptedRatePct}%), ` +
-          `ideas falsas mostradas: ${reservadaTable.falseIdeasShown}/${reservadaTable.falseIdeasTotal} | ` +
-          `correcciones buenas aceptadas: ${reservadaTable.goodCorrectionsAccepted}/${reservadaTable.goodCorrectionsTotal} (${reservadaTable.goodCorrectionsAcceptedRatePct}%), ` +
-          `correcciones falsas mostradas: ${reservadaTable.falseCorrectionsShown}/${reservadaTable.falseCorrectionsTotal}\n`,
+        `Tabla reservada — ideas buenas: ${reservadaTable.goodIdeasAccepted}/${reservadaTable.goodIdeasTotal} (${reservadaTable.goodIdeasAcceptedRatePct}%), ` +
+          `gramática aceptada: ${reservadaTable.goodGrammarAccepted}/${reservadaTable.goodGrammarTotal} (${reservadaTable.goodGrammarAcceptedRatePct}%), ` +
+          `vocabulario sugerido: ${reservadaTable.vocabularySuggestionsAccepted}/${reservadaTable.vocabularySuggestionsTotal} (${reservadaTable.vocabularySuggestionsAcceptedRatePct}%) | ` +
+          `falsas mostradas — ideas: ${reservadaTable.falseIdeasShown}/${reservadaTable.falseIdeasTotal}, ` +
+          `gramática: ${reservadaTable.falseGrammarShown}/${reservadaTable.falseCorrectionsTotal}, ` +
+          `vocabulario: ${reservadaTable.falseVocabularyShown}/${reservadaTable.falseCorrectionsTotal}\n`,
       );
       process.stdout.write(
         `Formatos válidos: ${summary.validFormatCount}/${summary.sampleSize} | Reintentos: ${summary.retriesUsed}\n`,

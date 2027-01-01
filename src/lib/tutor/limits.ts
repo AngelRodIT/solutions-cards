@@ -27,6 +27,8 @@ export const TUTOR_LIMITS = Object.freeze({
   providerTimeoutMs: 15_000,
   maxRetriesOnInvalidOutput: 1,
   maxCorrections: 5,
+  maxVocabularyCorrections: 2,
+  maxVocabularyAddedContentWords: 2,
   maxEvidenceChars: 300,
   maxCorrectionSnippetChars: 300,
   maxReasonChars: 180,

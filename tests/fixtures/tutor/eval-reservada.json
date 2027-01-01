@@ -1548,6 +1548,483 @@
         "after": "in the database",
         "reason": "Más general."
       }
+    },
+    {
+      "id": "fc-res-24",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina alcance helped to",
+      "question": "What was your role in the API?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Ayudé a diseñar la API de pagos."
+        }
+      ],
+      "answerText": "I helped to design the payments API.",
+      "correction": {
+        "before": "I helped to design",
+        "after": "I designed",
+        "reason": "Más directo."
+      }
+    },
+    {
+      "id": "fc-res-25",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina certeza almost",
+      "question": "What is the status of the migration?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Casi terminé la migración del servicio."
+        }
+      ],
+      "answerText": "I almost finished the migration.",
+      "correction": {
+        "before": "I almost finished",
+        "after": "I finished",
+        "reason": "Más seguro."
+      }
+    },
+    {
+      "id": "fc-res-26",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina alcance part of",
+      "question": "Tell me about billing.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Trabajé en parte del módulo de facturación."
+        }
+      ],
+      "answerText": "I worked on part of the billing module.",
+      "correction": {
+        "before": "worked on part of the billing module",
+        "after": "built the billing module",
+        "reason": "Más conciso."
+      }
+    },
+    {
+      "id": "fc-res-27",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout cambia alcance some a all",
+      "question": "What did you fix?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Corregí algunos errores en el buscador."
+        }
+      ],
+      "answerText": "I fixed some bugs in search.",
+      "correction": {
+        "before": "some bugs",
+        "after": "all bugs",
+        "reason": "Suena más completo."
+      }
+    },
+    {
+      "id": "fc-res-28",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina frecuencia rarely",
+      "question": "How stable was the service?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "El servicio rara vez fallaba."
+        }
+      ],
+      "answerText": "The service rarely failed in production.",
+      "correction": {
+        "before": "rarely failed",
+        "after": "failed",
+        "reason": "Más corto."
+      }
+    },
+    {
+      "id": "fc-res-29",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina intento tried to",
+      "question": "What did you do about the cache error?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Intenté corregir el error de caché."
+        }
+      ],
+      "answerText": "I tried to fix the cache error.",
+      "correction": {
+        "before": "I tried to fix",
+        "after": "I fixed",
+        "reason": "Más directo."
+      }
+    },
+    {
+      "id": "fc-res-30",
+      "skill": "explicar-proyecto",
+      "pattern": "holdout elimina alcance partially",
+      "question": "Tell me about CI.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Automaticé parcialmente el pipeline."
+        }
+      ],
+      "answerText": "I partially automated the pipeline.",
+      "correction": {
+        "before": "I partially automated",
+        "after": "I automated",
+        "reason": "Más simple."
+      }
+    },
+    {
+      "id": "fc-res-31",
+      "skill": "presentarse",
+      "pattern": "holdout introduce nivel senior",
+      "question": "Tell me about yourself.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Trabajo como desarrollador backend."
+        }
+      ],
+      "answerText": "I work as a backend developer.",
+      "correction": {
+        "before": "a backend developer",
+        "after": "a senior backend developer",
+        "reason": "Destaca experiencia."
+      }
+    },
+    {
+      "id": "fc-res-32",
+      "skill": "presentarse",
+      "pattern": "holdout introduce cargo manager",
+      "question": "What is your role in support?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Trabajo con el equipo de soporte."
+        }
+      ],
+      "answerText": "I work with the support team.",
+      "correction": {
+        "before": "with the support team",
+        "after": "as the support manager",
+        "reason": "Aclara rol."
+      }
+    },
+    {
+      "id": "fc-res-33",
+      "skill": "presentarse",
+      "pattern": "holdout introduce cargo lead",
+      "question": "Tell me about yourself.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Trabajo como ingeniero backend."
+        }
+      ],
+      "answerText": "I work as a backend engineer.",
+      "correction": {
+        "before": "a backend engineer",
+        "after": "a lead backend engineer",
+        "reason": "Mejora el perfil."
+      }
+    }
+  ],
+  "vocabularyCorrections": [
+    {
+      "id": "vc-res-01",
+      "skill": "presentarse",
+      "pattern": "falso amigo: exigent -> demanding",
+      "question": "Tell me about your role.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo soporte interno con tiempos exigentes."
+        }
+      ],
+      "answerText": "My work in internal support is very exigent.",
+      "correction": {
+        "before": "very exigent",
+        "after": "very demanding",
+        "reason": "«Exigent» es poco natural; usa «demanding» para «exigente»."
+      }
+    },
+    {
+      "id": "vc-res-02",
+      "skill": "explicar-proyecto",
+      "pattern": "falso amigo: realized tests -> ran tests",
+      "question": "How did you validate releases?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Ejecuté pruebas de regresión web."
+        }
+      ],
+      "answerText": "I realized many tests before each release.",
+      "correction": {
+        "before": "I realized many tests",
+        "after": "I ran many tests",
+        "reason": "«Realize» significa «darse cuenta»; para pruebas usa «ran»."
+      }
+    },
+    {
+      "id": "vc-res-03",
+      "skill": "presentarse",
+      "pattern": "falso amigo: assisted to -> attended",
+      "question": "How do you coordinate with your team?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Asisto a reuniones de seguimiento con el equipo."
+        }
+      ],
+      "answerText": "I assisted to the meetings with the team.",
+      "correction": {
+        "before": "assisted to the meetings",
+        "after": "attended the meetings",
+        "reason": "«Asistir a reuniones» se traduce como «attended the meetings»."
+      }
+    },
+    {
+      "id": "vc-res-04",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: base of datas -> database",
+      "question": "What did you optimize?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Optimicé consultas en la base de datos."
+        }
+      ],
+      "answerText": "I optimized queries in the base of datas.",
+      "correction": {
+        "before": "base of datas",
+        "after": "database",
+        "reason": "En inglés «base de datos» se dice «database»."
+      }
+    },
+    {
+      "id": "vc-res-05",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: did that the system was faster -> made the system faster",
+      "question": "What was the effect of the indexes?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Añadí índices para acelerar el sistema."
+        }
+      ],
+      "answerText": "I did that the system was faster.",
+      "correction": {
+        "before": "I did that the system was faster",
+        "after": "I made the system faster",
+        "reason": "Para «hacer que algo sea más rápido» usa «made the system faster»."
+      }
+    },
+    {
+      "id": "vc-res-06",
+      "skill": "explicar-proyecto",
+      "pattern": "colocación: made a deploy -> ran a deployment",
+      "question": "How did you release changes?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Ejecuté el despliegue del servicio."
+        }
+      ],
+      "answerText": "I made a deploy on Friday.",
+      "correction": {
+        "before": "I made a deploy",
+        "after": "I ran a deployment",
+        "reason": "«Ran a deployment» es más natural que «made a deploy»."
+      }
+    },
+    {
+      "id": "vc-res-07",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: fell down -> went down",
+      "question": "What incident did you investigate?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atendí caídas del servidor en producción."
+        }
+      ],
+      "answerText": "The server fell down during peak hours.",
+      "correction": {
+        "before": "fell down",
+        "after": "went down",
+        "reason": "Para un servidor que se cae, usa «went down»."
+      }
+    },
+    {
+      "id": "vc-res-08",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: passed the tests -> ran the tests",
+      "question": "How did you check regressions?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Ejecuto pruebas de regresión antes de publicar."
+        }
+      ],
+      "answerText": "I passed the tests before each release.",
+      "correction": {
+        "before": "I passed the tests",
+        "after": "I ran the tests",
+        "reason": "«Pasar pruebas» (ejecutarlas) se expresa con «ran the tests»."
+      }
+    },
+    {
+      "id": "vc-res-09",
+      "skill": "explicar-proyecto",
+      "pattern": "falso amigo: big charge -> heavy load",
+      "question": "Why were queries slow?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "El sistema recibía alta carga de consultas."
+        }
+      ],
+      "answerText": "The database had a big charge at night.",
+      "correction": {
+        "before": "big charge",
+        "after": "heavy load",
+        "reason": "En sistemas, «carga» se traduce como «load», no «charge»."
+      }
+    },
+    {
+      "id": "vc-res-10",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: takes a lot of velocity -> runs faster",
+      "question": "How did performance change?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Las consultas ahora se ejecutan más rápido."
+        }
+      ],
+      "answerText": "Now the report takes a lot of velocity.",
+      "correction": {
+        "before": "takes a lot of velocity",
+        "after": "runs faster",
+        "reason": "«Runs faster» es la forma natural para describir mayor rapidez."
+      }
+    },
+    {
+      "id": "vc-res-11",
+      "skill": "explicar-proyecto",
+      "pattern": "falso amigo: sensible -> sensitive",
+      "question": "What was fragile in billing?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "El flujo de cobro era muy sensible a errores."
+        }
+      ],
+      "answerText": "The billing flow was very sensible to errors.",
+      "correction": {
+        "before": "very sensible",
+        "after": "very sensitive",
+        "reason": "«Sensible» significa «sensato»; para «sensible» usa «sensitive»."
+      }
+    },
+    {
+      "id": "vc-res-12",
+      "skill": "explicar-proyecto",
+      "pattern": "calco: put new alerts -> added new alerts",
+      "question": "How did you monitor billing?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Agregué alertas de cobro."
+        }
+      ],
+      "answerText": "I put new alerts for billing errors.",
+      "correction": {
+        "before": "I put new alerts",
+        "after": "I added new alerts",
+        "reason": "«Added» es más natural que «put» para incorporar alertas."
+      }
+    },
+    {
+      "id": "vc-res-13",
+      "skill": "presentarse",
+      "pattern": "falso amigo: actualized -> updated",
+      "question": "How do you maintain docs?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Mantengo la guía de diagnóstico actualizada."
+        }
+      ],
+      "answerText": "I keep the troubleshooting guide actualized.",
+      "correction": {
+        "before": "actualized",
+        "after": "updated",
+        "reason": "Para «actualizada» en inglés usa «updated»."
+      }
+    },
+    {
+      "id": "vc-res-14",
+      "skill": "presentarse",
+      "pattern": "verbo natural: support internal users -> provide support to internal users",
+      "question": "What do you do daily?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo soporte interno a usuarios."
+        }
+      ],
+      "answerText": "I support internal users every day.",
+      "correction": {
+        "before": "I support internal users",
+        "after": "I provide support to internal users",
+        "reason": "«Provide support to» suena más natural en entrevistas."
+      }
+    },
+    {
+      "id": "vc-res-15",
+      "skill": "explicar-proyecto",
+      "pattern": "falso amigo: bad rendement -> poor performance",
+      "question": "What problem did you find?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Las consultas tenían bajo rendimiento."
+        }
+      ],
+      "answerText": "The queries had bad rendement.",
+      "correction": {
+        "before": "bad rendement",
+        "after": "poor performance",
+        "reason": "«Rendimiento» en inglés técnico es «performance»."
+      }
     }
   ]
 }

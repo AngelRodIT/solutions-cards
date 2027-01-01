@@ -269,7 +269,9 @@ describe("criterio 7: ruta POST /api/tutor", () => {
       status: string;
       review: {
         communicatedIdeas: Array<{ factId: string; idea: string }>;
+        corrections: Array<{ before: string; after: string; reason: string; tipo: string }>;
         correctedAnswer: string | null;
+        hasVocabularySuggestions: boolean;
         nextTurnTipCode: string | null;
         nextTurnTip: string | null;
         tipOmitted: boolean;
@@ -279,10 +281,9 @@ describe("criterio 7: ruta POST /api/tutor", () => {
     assert.equal(secondJson.status, "revisada");
     assert.equal(secondJson.review.communicatedIdeas[0]?.factId, "f1");
     assert.equal(secondJson.review.communicatedIdeas[0]?.idea, "Agregué índices en PostgreSQL.");
-    assert.equal(
-      secondJson.review.correctedAnswer,
-      "I added indexes in PostgreSQL and the team reduced response time.",
-    );
+    assert.equal(secondJson.review.corrections[0]?.tipo, "vocabulario");
+    assert.equal(secondJson.review.hasVocabularySuggestions, true);
+    assert.equal(secondJson.review.correctedAnswer, null);
     assert.equal(secondJson.review.nextTurnTipCode, "mantener_estructura");
     assert.equal(secondJson.review.nextTurnTip, TUTOR_TIP_MESSAGES.mantener_estructura);
     assert.equal(secondJson.review.tipOmitted, false);

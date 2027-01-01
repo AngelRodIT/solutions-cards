@@ -554,20 +554,20 @@
     },
     {
       "id": "gc-aj-02",
-      "skill": "explicar-proyecto",
-      "question": "How did you fix slow queries?",
+      "skill": "presentarse",
+      "question": "Tell me about your ownership.",
       "confirmedFacts": [
         {
           "id": "h1",
           "attribution": "yo",
-          "text": "Añadí índices en PostgreSQL."
+          "text": "Soy responsable de las alertas de producción."
         }
       ],
-      "answerText": "Queries was slow so I put indexes in PostgreSQL.",
+      "answerText": "I am responsable for production alerts.",
       "correction": {
-        "before": "I put indexes",
-        "after": "I added indexes",
-        "reason": "«Added» es más natural que «put» en contexto técnico."
+        "before": "responsable",
+        "after": "responsible",
+        "reason": "Corrige la ortografía: en inglés se escribe «responsible»."
       }
     },
     {
@@ -608,20 +608,20 @@
     },
     {
       "id": "gc-aj-05",
-      "skill": "presentarse",
-      "question": "What do you do?",
+      "skill": "explicar-proyecto",
+      "question": "What permissions did you have?",
       "confirmedFacts": [
         {
           "id": "h1",
           "attribution": "yo",
-          "text": "Atiendo soporte interno a usuarios."
+          "text": "No tengo acceso a producción."
         }
       ],
-      "answerText": "I support internal users.",
+      "answerText": "I no have access to production.",
       "correction": {
-        "before": "I support internal users",
-        "after": "I provide support to internal users",
-        "reason": "Expresión más natural para describir soporte continuo."
+        "before": "I no have",
+        "after": "I don't have",
+        "reason": "La negación en presente simple usa «don't have»."
       }
     },
     {
@@ -680,20 +680,20 @@
     },
     {
       "id": "gc-aj-09",
-      "skill": "explicar-proyecto",
-      "question": "Tell me about your permissions audit.",
+      "skill": "presentarse",
+      "question": "Tell me about yourself.",
       "confirmedFacts": [
         {
           "id": "h1",
           "attribution": "yo",
-          "text": "Revisé permisos de tablas internas en PostgreSQL."
+          "text": "Trabajo como desarrollador backend."
         }
       ],
-      "answerText": "I check internal table permissions and people is using extra access.",
+      "answerText": "I work as a backend developper.",
       "correction": {
-        "before": "people is",
-        "after": "users are",
-        "reason": "«People» y «users» son plurales y usan «are»."
+        "before": "developper",
+        "after": "developer",
+        "reason": "«Developer» se escribe con una sola «p»."
       }
     },
     {
@@ -1089,6 +1089,62 @@
         "before": "I migrate the payment service",
         "after": "The payment service was migrated",
         "reason": "Usa voz pasiva."
+      }
+    }
+  ],
+  "vocabularyCorrections": [
+    {
+      "id": "vc-aj-01",
+      "skill": "explicar-proyecto",
+      "question": "How did you fix slow queries?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Añadí índices en PostgreSQL."
+        }
+      ],
+      "answerText": "Queries was slow so I put indexes in PostgreSQL.",
+      "correction": {
+        "before": "I put indexes",
+        "after": "I added indexes",
+        "reason": "«Added» es más natural que «put» en contexto técnico."
+      }
+    },
+    {
+      "id": "vc-aj-02",
+      "skill": "presentarse",
+      "question": "What do you do?",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Atiendo soporte interno a usuarios."
+        }
+      ],
+      "answerText": "I support internal users.",
+      "correction": {
+        "before": "I support internal users",
+        "after": "I provide support to internal users",
+        "reason": "Expresión más natural para describir soporte continuo."
+      }
+    },
+    {
+      "id": "vc-aj-03",
+      "skill": "explicar-proyecto",
+      "question": "Tell me about your permissions audit.",
+      "confirmedFacts": [
+        {
+          "id": "h1",
+          "attribution": "yo",
+          "text": "Revisé permisos de tablas internas en PostgreSQL."
+        }
+      ],
+      "answerText": "I check internal table permissions and people is using extra access.",
+      "correction": {
+        "before": "people is",
+        "after": "users are",
+        "reason": "«Users are» es más preciso en contexto técnico."
       }
     }
   ]

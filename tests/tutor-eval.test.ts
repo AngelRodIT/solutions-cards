@@ -166,26 +166,31 @@ describe("criterio 8: veinte casos ficticios de evaluación y tablas de ideas y 
     assert.equal(badSummary.falseShownCount, 0);
   });
 
-  test("tablas divididas (ajuste y reservada ampliada) miden ideas y correcciones buenas aceptadas y 0 falsas mostradas", () => {
+  test("tablas divididas (ajuste y reservada ampliada) miden ideas, gramática, vocabulario y 0 falsas por clase", () => {
     const ajusteFixture = loadValidationTable("ajuste");
     const reservadaFixture = loadValidationTable("reservada");
     assert.ok(ajusteFixture.goodIdeas.length >= 15);
     assert.ok(ajusteFixture.falseIdeas.length >= 15);
     assert.ok(ajusteFixture.goodCorrections.length >= 15);
     assert.ok(ajusteFixture.falseCorrections.length >= 15);
-    // Parte reservada ampliada con +10 ideas y +15 correcciones.
+    // Parte reservada ampliada: +10 ideas, +15 correcciones previas, +15 vocabulario y +10 falsas de alcance/cargo.
     assert.ok(reservadaFixture.goodIdeas.length + reservadaFixture.falseIdeas.length >= 40);
-    assert.ok(reservadaFixture.goodCorrections.length + reservadaFixture.falseCorrections.length >= 45);
+    assert.ok(reservadaFixture.vocabularyCorrections.length >= 15);
+    assert.ok(reservadaFixture.falseCorrections.length >= 33);
 
     const ajuste = evaluateValidationTable("ajuste", ajusteFixture);
     const reservada = evaluateValidationTable("reservada", reservadaFixture);
 
     assert.equal(ajuste.falseShown, 0, JSON.stringify(ajuste.falseShownDetails));
     assert.equal(reservada.falseShown, 0, JSON.stringify(reservada.falseShownDetails));
+    assert.equal(reservada.falseIdeasShown, 0);
+    assert.equal(reservada.falseGrammarShown, 0);
+    assert.equal(reservada.falseVocabularyShown, 0);
     assert.equal(ajuste.invalidReviewsTriggeringRetry, 0);
     assert.equal(reservada.invalidReviewsTriggeringRetry, 0);
+    assert.equal(reservada.vocabularySuggestionsAccepted, reservada.vocabularySuggestionsTotal);
     assert.equal(typeof reservada.goodIdeasAcceptedRatePct, "number");
-    assert.equal(typeof reservada.goodCorrectionsAcceptedRatePct, "number");
+    assert.equal(typeof reservada.goodGrammarAcceptedRatePct, "number");
   });
 });
 
@@ -439,11 +444,11 @@ describe("ronda 2 puntos 1, 5 y 6: separación simulada/real, correctedAnswer co
     });
     assert.match(output, /SIMULACIÓN — PROVEEDOR FALSO/);
     assert.match(output, /Casos: 20\/20 aprobados/);
-    assert.match(output, /Tabla ajuste — ideas buenas aceptadas:/);
-    assert.match(output, /Tabla reservada — ideas buenas aceptadas:/);
-    assert.match(output, /ideas falsas mostradas: 0\/15/);
-    assert.match(output, /ideas falsas mostradas: 0\/20/);
-    assert.match(output, /correcciones falsas mostradas: 0\/23/);
+    assert.match(output, /Tabla ajuste — ideas buenas:/);
+    assert.match(output, /Tabla reservada — ideas buenas:/);
+    assert.match(output, /gramática aceptada:/);
+    assert.match(output, /vocabulario sugerido: 15\/15 \(100%\)/);
+    assert.match(output, /ideas: 0\/20, gramática: 0\/33, vocabulario: 0\/33/);
     assert.match(output, /tarifa SIN verificar/);
 
     assert.equal(checkRealEvaluationGuard({ CI: "true", [REAL_EVAL_ALLOW_ENV]: "1" }, { confirmMaxCost: true }).allowed, false);

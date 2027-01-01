@@ -231,6 +231,7 @@ export function createTutorPostHandler(deps: TutorRouteDependencies) {
             communicatedIdeas: result.review.communicatedIdeas,
             corrections: result.review.corrections,
             correctedAnswer: result.review.correctedAnswer,
+            hasVocabularySuggestions: result.review.hasVocabularySuggestions,
             nextTurnTipCode: result.review.nextTurnTipCode,
             nextTurnTip: result.review.nextTurnTip,
             tipOmitted: result.review.tipOmitted,

@@ -48,20 +48,27 @@ export interface TutorCommunicatedIdea {
   readonly evidenceFragment: string;
 }
 
+export type TutorCorrectionType = "gramatica" | "vocabulario";
+
 export interface TutorCorrection {
   readonly before: string;
   readonly after: string;
   readonly reason: string;
+  /** Clasificación decidida en servidor (nunca por el modelo): solo `gramatica` se aplica a `correctedAnswer`. */
+  readonly tipo: TutorCorrectionType;
 }
 
 export interface TutorReview {
   readonly communicatedIdeas: readonly TutorCommunicatedIdea[];
   readonly corrections: readonly TutorCorrection[];
   /**
-   * Texto escrito por la persona (ya saneado) con las correcciones aceptadas no ambiguas aplicadas
-   * por el servidor. Null si no se pudo aplicar ninguna corrección con certeza.
+   * Texto escrito por la persona (ya saneado) con las correcciones de `tipo: "gramatica"`
+   * únicas y no solapadas aplicadas por el servidor. Las sugerencias de `tipo: "vocabulario"`
+   * nunca se aplican automáticamente. Null si no se aplicó ninguna corrección gramatical.
    */
   readonly correctedAnswer: string | null;
+  /** Indica a la interfaz si hay sugerencias de vocabulario sin aplicar que la persona debe verificar. */
+  readonly hasVocabularySuggestions: boolean;
   readonly nextTurnTipCode: TutorTipCode | null;
   /** Texto fijo en español traducido desde `nextTurnTipCode`, o null si el código se omitió. */
   readonly nextTurnTip: string | null;
@@ -86,6 +93,9 @@ export type ValidationIssueCode =
   | "correction_negation_flip"
   | "correction_subject_change"
   | "correction_team_attribution_violation"
+  | "correction_scope_or_role_change"
+  | "correction_vocabulary_too_long"
+  | "correction_vocabulary_limit"
   | "idea_unknown_fact"
   | "idea_duplicate_fact"
   | "idea_evidence_not_literal"

@@ -21,6 +21,7 @@ export type {
   TutorConfig,
   TutorConfirmedFact,
   TutorCorrection,
+  TutorCorrectionType,
   TutorLogEntry,
   TutorModelProvider,
   TutorReview,

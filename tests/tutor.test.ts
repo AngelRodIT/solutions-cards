@@ -139,9 +139,14 @@ describe("criterio 1: módulo solo de servidor y función de revisión", () => {
       [{ factId: "f1", idea: "Las consultas eran lentas y agregué índices en PostgreSQL." }],
     );
     assert.equal(result.review.corrections.length, 3);
+    assert.deepEqual(
+      result.review.corrections.map((c) => c.tipo),
+      ["gramatica", "vocabulario", "gramatica"],
+    );
+    assert.equal(result.review.hasVocabularySuggestions, true);
     assert.equal(
       result.review.correctedAnswer,
-      "Queries were slow so I added indexes in PostgreSQL and the team reduced response time.",
+      "Queries were slow so I put indexes in PostgreSQL and the team reduced response time.",
     );
     assert.equal(result.review.nextTurnTipCode, "separar_equipo");
     assert.equal(result.review.nextTurnTip, TUTOR_TIP_MESSAGES.separar_equipo);
@@ -225,19 +230,20 @@ describe("criterio 4 y rediseño: correctedAnswer, consejos cerrados, correccion
     // 0 correcciones -> null
     assert.equal(buildCorrectedAnswer("I added indexes.", []), null);
 
-    // 2 correcciones limpias no solapadas -> aplicadas
+    // 2 correcciones gramaticales limpias no solapadas -> aplicadas; vocabulario nunca se aplica
     assert.equal(
-      buildCorrectedAnswer("Queries was slow so I put indexes.", [
-        { before: "Queries was", after: "Queries were", reason: "Plural." },
-        { before: "I put", after: "I added", reason: "Verbo más natural." },
+      buildCorrectedAnswer("Queries was slow so I migrate indexes.", [
+        { before: "Queries was", after: "Queries were", reason: "Plural.", tipo: "gramatica" },
+        { before: "I migrate", after: "I migrated", reason: "Pasado.", tipo: "gramatica" },
+        { before: "slow", after: "sluggish", reason: "Vocabulario.", tipo: "vocabulario" },
       ]),
-      "Queries were slow so I added indexes.",
+      "Queries were slow so I migrated indexes.",
     );
 
     // Fragmento repetido dos veces -> ambiguo -> no se aplica -> null
     assert.equal(
       buildCorrectedAnswer("I put indexes and I put alerts.", [
-        { before: "I put", after: "I added", reason: "Ambiguo." },
+        { before: "I put", after: "I added", reason: "Ambiguo.", tipo: "gramatica" },
       ]),
       null,
     );
@@ -245,8 +251,8 @@ describe("criterio 4 y rediseño: correctedAnswer, consejos cerrados, correccion
     // Dos correcciones que se solapan -> ninguna de las dos se aplica -> null
     assert.equal(
       buildCorrectedAnswer("Queries was slow so I put indexes.", [
-        { before: "Queries was slow", after: "Queries were slow", reason: "Solapa 1." },
-        { before: "was slow so", after: "were slow, so", reason: "Solapa 2." },
+        { before: "Queries was slow", after: "Queries were slow", reason: "Solapa 1.", tipo: "gramatica" },
+        { before: "was slow so", after: "were slow, so", reason: "Solapa 2.", tipo: "gramatica" },
       ]),
       null,
     );
@@ -324,13 +330,12 @@ describe("criterio 4 y rediseño: correctedAnswer, consejos cerrados, correccion
     );
     assert.equal(batch1.ok, true);
     assert.deepEqual(
-      batch1.review.corrections.map((c) => c.after),
-      ["I provide support to internal users"],
+      batch1.review.corrections.map((c) => ({ after: c.after, tipo: c.tipo })),
+      [{ after: "I provide support to internal users", tipo: "vocabulario" }],
     );
-    assert.equal(
-      batch1.review.correctedAnswer,
-      "I migrate the payment service to Node.js. I did not break billing. I provide support to internal users.",
-    );
+    assert.equal(batch1.review.hasVocabularySuggestions, true);
+    // La sugerencia de vocabulario no se aplica automáticamente a correctedAnswer.
+    assert.equal(batch1.review.correctedAnswer, null);
 
     const batch2 = validateModelReviewOutput(
       JSON.stringify({
@@ -770,6 +775,170 @@ describe("ronda 2 puntos 4, 7, 8 y 9: teléfonos, fidelidad de correcciones, cif
     );
     assert.equal(lowerTechOut.ok, true);
     assert.deepEqual(lowerTechOut.review.corrections, []);
+  });
+
+  test("separación gramatica vs vocabulario, ortografía, negación «I no have», tope de 2 vocabulario, alcance y cargos", () => {
+    // 1. Gramática: ortografía pequeña («responsable» -> «responsible») y negación («I no have» -> «I don't have») se aplican.
+    const grammarInput: TutorReviewInput = {
+      skill: "presentarse",
+      question: "Tell me about your role.",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Soy responsable de soporte y no tengo acceso a producción." },
+      ],
+      answerText: "I am responsable for support and I no have access to production.",
+    };
+    const grammarOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "responsable", after: "responsible", reason: "Ortografía correcta en inglés." },
+          { before: "I no have", after: "I don't have", reason: "Usa «don't have» para negar." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      grammarInput,
+    );
+    assert.equal(grammarOut.ok, true);
+    assert.deepEqual(grammarOut.review.corrections.map((c) => c.tipo), ["gramatica", "gramatica"]);
+    assert.equal(grammarOut.review.hasVocabularySuggestions, false);
+    assert.equal(
+      grammarOut.review.correctedAnswer,
+      "I am responsible for support and I don't have access to production.",
+    );
+
+    // 2. Vocabulario: los 5 falsos amigos/calcos típicos se marcan `vocabulario`, no alteran `correctedAnswer`,
+    // y el modelo no puede fijar `tipo` por su cuenta.
+    const vocabCases: ReadonlyArray<readonly [string, string, string]> = [
+      ["The project was very exigent.", "very exigent", "very demanding"],
+      ["I realized many tests before launch.", "I realized many tests", "I ran many tests"],
+      ["I assisted to the meetings.", "assisted to the meetings", "attended the meetings"],
+      ["I cleaned the base of datas.", "base of datas", "database"],
+      ["I did that the system was faster.", "I did that the system was faster", "I made the system faster"],
+    ];
+    for (const [answer, before, after] of vocabCases) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [],
+          corrections: [{ before, after, reason: "Expresión más natural." }],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "Tell me about your work.",
+          confirmedFacts: [{ id: "h1", attribution: "yo", text: "Optimicé el sistema y asistí a reuniones." }],
+          answerText: answer,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.equal(out.review.corrections.length, 1, `${before} -> ${after}`);
+      assert.equal(out.review.corrections[0]?.tipo, "vocabulario");
+      assert.equal(out.review.hasVocabularySuggestions, true);
+      assert.equal(out.review.correctedAnswer, null);
+    }
+
+    // El modelo no puede enviar `tipo` en el JSON (clave extra descartada).
+    const modelSentTipo = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [{ before: "very exigent", after: "very demanding", reason: "Natural.", tipo: "gramatica" }],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "presentarse",
+        question: "Tell me about your work.",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Trabajo en soporte." }],
+        answerText: "The role is very exigent.",
+      },
+    );
+    assert.equal(modelSentTipo.ok, true);
+    assert.deepEqual(modelSentTipo.review.corrections, []);
+
+    // Máximo 2 sugerencias de vocabulario por revisión y descarte si añade > 2 palabras con contenido.
+    const capInput: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about your project.",
+      confirmedFacts: [{ id: "h1", attribution: "yo", text: "Trabajé en pruebas y reportes." }],
+      answerText: "The role was very exigent. I realized many tests. I assisted to the meetings. I kept daily backups.",
+    };
+    const capOut = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "very exigent", after: "very demanding", reason: "Natural 1." },
+          { before: "I realized many tests", after: "I ran many tests", reason: "Natural 2." },
+          { before: "assisted to the meetings", after: "attended the meetings", reason: "3ª vocabulario (excede tope de 2)." },
+          { before: "daily backups", after: "global automated cloud backup pipelines", reason: "Añade >2 palabras con contenido." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      capInput,
+    );
+    assert.equal(capOut.ok, true);
+    assert.equal(capOut.review.corrections.length, 2);
+    assert.ok(capOut.discardedIssues.some((i) => i.code === "correction_vocabulary_limit"));
+    assert.ok(capOut.discardedIssues.some((i) => i.code === "correction_vocabulary_too_long"));
+
+    // 4. Regla firme: cambios de alcance/certeza y cargos/niveles nuevos se descartan siempre;
+    // corregir solo el tiempo manteniendo el matiz («I help to design» -> «I helped to design») sí pasa como gramática.
+    const scopeInput: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "What was your role?",
+      confirmedFacts: [{ id: "h1", attribution: "yo", text: "Ayudé a diseñar la API como desarrollador backend." }],
+      answerText:
+        "I helped to design the API. I almost finished part of the module. I fixed some bugs that rarely failed. I tried to fix cache. I work as a backend developer.",
+    };
+    const scopeBad = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "I helped to design", after: "I designed", reason: "Elimina helped to." },
+          { before: "I almost finished", after: "I finished", reason: "Elimina almost." },
+          { before: "part of the module", after: "the module", reason: "Elimina part of." },
+          { before: "some bugs", after: "all bugs", reason: "Infla some -> all." },
+          { before: "rarely failed", after: "failed", reason: "Elimina rarely." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      scopeInput,
+    );
+    assert.equal(scopeBad.ok, true);
+    assert.deepEqual(scopeBad.review.corrections, []);
+
+    const roleBad = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "I tried to fix", after: "I fixed", reason: "Elimina tried to." },
+          { before: "a backend developer", after: "a senior backend developer", reason: "Añade senior." },
+          { before: "a backend developer", after: "a lead backend developer", reason: "Añade lead." },
+          { before: "a backend developer", after: "an engineering manager", reason: "Añade manager." },
+          { before: "a backend developer", after: "a junior backend developer", reason: "Añade junior." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      scopeInput,
+    );
+    assert.equal(roleBad.ok, true);
+    assert.deepEqual(roleBad.review.corrections, []);
+
+    const scopePreserved = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "I help to design", after: "I helped to design", reason: "Usa pasado manteniendo el alcance." },
+        ],
+        nextTurnTipCode: "usar_pasado",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "What did you do?",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Ayudé a diseñar la API." }],
+        answerText: "I help to design the API.",
+      },
+    );
+    assert.equal(scopePreserved.ok, true);
+    assert.equal(scopePreserved.review.corrections[0]?.tipo, "gramatica");
+    assert.equal(scopePreserved.review.correctedAnswer, "I helped to design the API.");
   });
 
   test("punto 8: cifras en la evidencia deben coincidir con el hecho vinculado", () => {

@@ -12,6 +12,7 @@ import {
   type TutorCommunicatedIdea,
   type TutorConfirmedFact,
   type TutorCorrection,
+  type TutorCorrectionType,
   type TutorReviewInput,
   type TutorTipCode,
   type ValidationIssue,
@@ -69,44 +70,64 @@ const GENERIC_CONTENT_STOPWORDS = new Set([
 
 const CORRECTION_FUNCTION_WORDS = new Set([
   "a", "an", "the", "to", "of", "on", "in", "at", "for", "with", "by", "from", "into", "onto",
-  "as", "about", "that", "this", "these", "those", "which", "who", "and", "or", "but", "so",
+  "as", "about", "that", "thats", "this", "these", "those", "which", "who", "and", "or", "but", "so",
   "because", "since", "while", "when", "before", "after", "during", "than", "then", "i", "im",
-  "ive", "id", "ill", "we", "were", "weve", "you", "youre", "he", "she", "it", "its", "they",
-  "me", "us", "my", "our", "your", "their", "am", "is", "are", "was", "be", "been", "being",
-  "have", "has", "had", "do", "does", "did", "dont", "didnt", "doesnt", "will", "would", "can",
-  "could", "should", "may", "might", "must", "not", "no", "there", "here", "very", "more", "most",
-  "currently", "recently", "previously", "usually", "often", "always", "already", "also", "too",
-  "just", "only", "still", "well", "now", "together", "team",
+  "ive", "id", "ill", "we", "were", "weve", "wed", "well", "you", "youre", "youve", "he", "hes",
+  "she", "shes", "it", "its", "they", "theyre", "theyve", "me", "us", "my", "our", "your", "their",
+  "am", "is", "are", "was", "be", "been", "being", "have", "has", "had", "do", "does", "did",
+  "dont", "didnt", "doesnt", "wont", "cant", "cannot", "isnt", "arent", "wasnt", "werent",
+  "havent", "hasnt", "hadnt", "couldnt", "wouldnt", "shouldnt", "will", "would", "can", "could",
+  "should", "may", "might", "must", "not", "no", "there", "theres", "here", "very", "more", "most",
+  "actually", "currently", "recently", "previously", "usually", "often", "always", "already", "also",
+  "too", "just", "only", "still", "now", "together", "team",
 ]);
 
-const LANGUAGE_ADJUSTMENT_SUBSTITUTIONS: Readonly<Record<string, readonly string[]>> = {
-  put: ["add", "added", "adding", "create", "created", "creating", "set", "place", "placed"],
-  make: ["build", "built", "create", "created", "do", "did", "done", "perform", "performed", "run", "ran"],
-  made: ["built", "created", "did", "performed", "ran"],
-  do: ["handle", "handled", "perform", "performed", "run", "ran", "build", "built"],
-  did: ["handled", "performed", "ran", "built", "created"],
-  get: ["obtain", "obtained", "achieve", "achieved", "reduce", "reduced"],
-  got: ["obtained", "achieved", "received"],
-  actually: ["currently", "now", "presently"],
-  support: ["provide", "handle", "assist"],
-  help: ["assist", "support", "provide"],
-  check: ["review", "reviewed", "verify", "verified", "validate", "validated", "checked"],
-  fix: ["resolve", "resolved", "solve", "solved", "fixed"],
-  fixed: ["resolved", "solved"],
-  people: ["users", "customers", "clients", "members"],
-  person: ["user", "customer", "client"],
-  work: ["worked", "working", "operate", "operated"],
-  build: ["built", "building", "create", "created", "develop", "developed"],
-  write: ["wrote", "written", "writing", "create", "created"],
-  find: ["found", "detect", "detected"],
-  see: ["notice", "noticed", "detect", "detected", "identify", "identified"],
-  thing: ["issue", "task", "item", "problem", "feature"],
-  things: ["issues", "tasks", "items", "problems", "features"],
-  problem: ["issue", "error", "defect", "bug"],
-  problems: ["issues", "errors", "defects", "bugs"],
-  big: ["major", "significant", "large"],
-  fast: ["quick", "quickly", "faster"],
-};
+/** Términos técnicos frecuentes en minúsculas que se tratan con la misma regla firme que entidades. */
+const LOWERCASE_TECH_TERMS = new Set([
+  "redis", "kafka", "linux", "docker", "kubernetes", "python", "java", "react", "angular",
+  "postgres", "postgresql", "mysql", "mongodb", "graphql", "typescript", "javascript", "aws",
+  "azure", "gcp", "nginx", "git", "github", "gitlab", "jenkins", "terraform", "ansible",
+  "tableau", "spark", "airflow", "snowflake", "fastapi", "django", "spring", "express",
+  "nodejs", "nextjs", "valkey", "dynamodb", "sql", "api", "apis", "ci", "cd", "qa",
+]);
+
+/** Punto 4: marcadores de alcance, certeza o participación parcial que no pueden desaparecer. */
+const SCOPE_QUALIFIER_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  ["help_verb", /\b(?:help|helps|helped|helping)\s+(?:to\s+)?[a-z]+\b/i],
+  ["assist_in_with", /\b(?:assist|assists|assisted|assisting)\s+(?:in|with)\b/i],
+  ["contribute_to", /\b(?:contribute|contributes|contributed|contributing)\s+to\b/i],
+  ["participate_in", /\b(?:participate|participates|participated|participating)\s+in\b/i],
+  [
+    "attempt_verb",
+    /\b(?:try|tries|tried|trying|attempt|attempts|attempted|attempting|start|starts|started|starting|begin|begins|began|beginning|plan|plans|planned|planning|hope|hopes|hoped|hoping|want|wants|wanted|wanting|aim|aims|aimed|aiming|learn|learns|learned|learning|study|studies|studied|studying|prepare|prepares|prepared|preparing)\s+to\b/i,
+  ],
+  ["almost", /\b(?:almost|nearly)\b/i],
+  ["approx", /\b(?:roughly|approximately|around)\b/i],
+  ["partially", /\b(?:partially|partly|partial)\b/i],
+  ["part_of", /\bpart\s+of\b/i],
+  ["some", /\b(?:some|certain|several)\b/i],
+  ["few", /\b(?:a\s+)?few\b/i],
+  ["minor", /\b(?:minor|small|limited|basic|slight|slightly|somewhat|initial|prototype|draft)\b/i],
+  ["frequency_low", /\b(?:rarely|seldom|barely|hardly|occasionally|sometimes)\b/i],
+  ["modal_hedge", /\b(?:probably|possibly|maybe|perhaps|might|may|could|would|should|seem(?:s|ed)?\s+to|tend(?:s|ed)?\s+to)\b/i],
+  ["co_prefix", /\bco-(?:led|lead|authored|designed|developed|built|created|managed|founded|owned)\b/i],
+];
+
+/** Cuantificadores o intensificadores máximos que inflan alcance si no estaban en `before`. */
+const SCOPE_INFLATION_WORDS = new Set([
+  "all", "every", "always", "completely", "entire", "whole", "fully", "totally",
+  "solely", "exclusively", "singlehandedly",
+]);
+
+/** Punto 4: cargos, niveles y títulos que nunca se pueden introducir de nuevo en `after`. */
+const ROLE_OR_LEVEL_WORDS = new Set([
+  "junior", "mid", "senior", "sr", "jr", "staff", "principal", "lead", "leader", "leading", "led",
+  "manager", "managing", "director", "head", "chief", "vp", "cto", "ceo", "cio", "architect",
+  "founder", "cofounder", "owner", "supervisor", "coordinator", "specialist", "expert",
+  "intern", "trainee", "apprentice", "associate", "executive", "president", "partner",
+  "consultant", "advisor", "engineer", "developer", "analyst", "administrator", "admin",
+  "scientist", "designer", "tester", "devops", "sre", "department",
+]);
 
 const IRREGULAR_VARIANT_GROUPS: readonly (readonly string[])[] = [
   ["be", "am", "is", "are", "was", "were", "been", "being"],
@@ -434,7 +455,63 @@ function buildAllowedNumericSet(texts: readonly string[]): Set<string> {
 }
 
 function extractWordTokens(text: string): string[] {
-  return (stripAccents(text.toLowerCase()).match(/[a-z0-9]+/g) ?? []).filter((t) => t.length > 0);
+  return (stripAccents(text.toLowerCase()).replace(/['’]/g, "'").match(/[a-z0-9]+(?:'[a-z]+)?/g) ?? [])
+    .map((token) => token.replaceAll("'", ""))
+    .filter((token) => token.length > 0);
+}
+
+/** Distancia de Damerau-Levenshtein <= 1 en tiempo lineal (sustitución, inserción, borrado o transposición adyacente). */
+function isDamerauDistanceOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > 1) return false;
+
+  if (lenA === lenB) {
+    let firstDiff = -1;
+    let diffs = 0;
+    for (let i = 0; i < lenA; i += 1) {
+      if (a[i] !== b[i]) {
+        diffs += 1;
+        if (firstDiff < 0) firstDiff = i;
+        if (diffs > 2) return false;
+      }
+    }
+    if (diffs === 1) return true;
+    return (
+      diffs === 2 &&
+      firstDiff >= 0 &&
+      firstDiff + 1 < lenA &&
+      a[firstDiff] === b[firstDiff + 1] &&
+      a[firstDiff + 1] === b[firstDiff]
+    );
+  }
+
+  const shorter = lenA < lenB ? a : b;
+  const longer = lenA < lenB ? b : a;
+  let i = 0;
+  let j = 0;
+  let skipped = false;
+  while (i < shorter.length && j < longer.length) {
+    if (shorter[i] === longer[j]) {
+      i += 1;
+      j += 1;
+    } else if (!skipped) {
+      skipped = true;
+      j += 1;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Corrección ortográfica de distancia pequeña (p. ej. `responsable` -> `responsible`, `developper` -> `developer`). */
+function isSmallSpellingCorrection(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 5 || b.length < 5) return false;
+  if (a[0] !== b[0]) return false;
+  return isDamerauDistanceOne(a, b);
 }
 
 function hasSubstantiveWords(text: string): boolean {
@@ -498,6 +575,9 @@ function extractCorrectionEntityTokens(snippet: string, peerSnippet: string): st
   for (const match of snippet.matchAll(/\b[A-Z]{2,}[A-Z0-9]*s?\b/g)) {
     entities.add(match[0]);
   }
+  for (const word of extractWordTokens(snippet)) {
+    if (LOWERCASE_TECH_TERMS.has(word)) entities.add(word);
+  }
   for (const match of snippet.matchAll(/\b[A-Z][a-z][A-Za-z0-9'-]*\b/g)) {
     const token = match[0];
     const lower = token.toLowerCase();
@@ -506,12 +586,7 @@ function extractCorrectionEntityTokens(snippet: string, peerSnippet: string): st
     if (
       atStart &&
       (CORRECTION_FUNCTION_WORDS.has(lower) ||
-        peerWords.some(
-          (pw) =>
-            pw === lower ||
-            LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[pw]?.includes(lower) ||
-            LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[lower]?.includes(pw),
-        ))
+        peerWords.some((pw) => pw === lower || areMorphologicalVariants(pw, lower) || isSmallSpellingCorrection(pw, lower)))
     ) {
       continue;
     }
@@ -532,26 +607,78 @@ function findMismatchedCorrectionEntities(before: string, after: string): string
   return [...mismatched];
 }
 
-function findUngroundedCorrectionWords(before: string, after: string): string[] {
+/**
+ * Punto 4 (regla firme): no permite eliminar o sustituir matices de alcance/certeza
+ * (`helped to`, `almost`, `part of`, `some`, `rarely`, `tried to`…), inflar alcance (`all`, `always`…)
+ * ni introducir un cargo o nivel nuevo (`senior`, `lead`, `manager`, `junior`…).
+ */
+function findScopeOrRoleViolation(before: string, after: string): string | null {
+  for (const [key, pattern] of SCOPE_QUALIFIER_PATTERNS) {
+    if (pattern.test(before) && !pattern.test(after)) {
+      return `elimina matiz de alcance o certeza (${key})`;
+    }
+  }
+
+  const beforeWords = extractWordTokens(before);
+  const afterWords = extractWordTokens(after);
+  for (const word of afterWords) {
+    if (
+      SCOPE_INFLATION_WORDS.has(word) &&
+      !beforeWords.some((bw) => bw === word || areMorphologicalVariants(word, bw))
+    ) {
+      return `infla alcance con «${word}»`;
+    }
+    if (
+      ROLE_OR_LEVEL_WORDS.has(word) &&
+      !beforeWords.some(
+        (bw) => bw === word || areMorphologicalVariants(word, bw) || isSmallSpellingCorrection(word, bw),
+      )
+    ) {
+      return `introduce cargo o nivel nuevo («${word}»)`;
+    }
+  }
+
+  return null;
+}
+
+function isGrammarCoveredWord(
+  word: string,
+  beforeWords: readonly string[],
+  beforeNums: ReadonlySet<string>,
+): boolean {
+  if (/^\d+$/.test(word) || CORRECTION_FUNCTION_WORDS.has(word)) return true;
+  const numValue = ENGLISH_NUMBER_WORD_VALUES[word];
+  if (numValue !== undefined && beforeNums.has(numValue)) return true;
+  return beforeWords.some(
+    (bw) => areMorphologicalVariants(word, bw) || isSmallSpellingCorrection(word, bw),
+  );
+}
+
+function countContentWords(words: readonly string[]): number {
+  return words.filter(
+    (w) => !/^\d+$/.test(w) && !CORRECTION_FUNCTION_WORDS.has(w) && ENGLISH_NUMBER_WORD_VALUES[w] === undefined,
+  ).length;
+}
+
+/**
+ * Devuelve las palabras con contenido únicas presentes en `after` que no están cubiertas por
+ * `before`, sus formas morfológicas ni corrección ortográfica pequeña.
+ * - 0 palabras -> `tipo: "gramatica"`
+ * - 1..2 palabras (con longitud similar) -> `tipo: "vocabulario"`
+ * - >2 palabras -> descartada.
+ */
+function findAddedVocabularyContentWords(before: string, after: string): string[] {
   const beforeWords = extractWordTokens(before);
   const afterWords = extractWordTokens(after);
   const beforeNums = new Set(extractCanonicalNumbers(before));
-  const ungrounded: string[] = [];
+  const added = new Set<string>();
 
   for (const word of afterWords) {
-    if (/^\d+$/.test(word) || CORRECTION_FUNCTION_WORDS.has(word)) continue;
-    const numValue = ENGLISH_NUMBER_WORD_VALUES[word];
-    if (numValue !== undefined && beforeNums.has(numValue)) continue;
-    if (beforeWords.some((bw) => areMorphologicalVariants(word, bw))) continue;
-
-    const isAllowedAdjustment = beforeWords.some((bw) =>
-      LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[bw]?.includes(word),
-    );
-    if (isAllowedAdjustment) continue;
-
-    ungrounded.push(word);
+    if (!isGrammarCoveredWord(word, beforeWords, beforeNums)) {
+      added.add(word);
+    }
   }
-  return ungrounded;
+  return [...added];
 }
 
 function scoreFactAgainstEnglish(fact: TutorConfirmedFact, englishText: string): number {
@@ -1011,6 +1138,7 @@ export function buildCorrectedAnswer(
 
   const uniqueSpans: ReplacementSpan[] = [];
   for (const corr of corrections) {
+    if (corr.tipo !== "gramatica") continue; // Las sugerencias de vocabulario no se aplican a correctedAnswer.
     const first = answerText.indexOf(corr.before);
     if (first < 0) continue;
     const second = answerText.indexOf(corr.before, first + 1);
@@ -1233,8 +1361,9 @@ export function validateModelReviewOutput(
     });
   }
 
-  // 2. corrections (único texto libre del modelo: `after` y `reason`, validado estrictamente)
+  // 2. corrections (único texto libre del modelo: `after` y `reason`, clasificado en servidor como `gramatica` o `vocabulario`)
   const validatedCorrections: TutorCorrection[] = [];
+  let vocabularyCount = 0;
   if (!Array.isArray(parsed.corrections)) {
     fatalIssues.push({ code: "invalid_schema", path: "$.corrections", detail: "corrections debe ser un arreglo." });
   } else if (parsed.corrections.length > TUTOR_LIMITS.maxCorrections) {
@@ -1297,7 +1426,7 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Punto 7: `before` y `after` deben conservar los mismos nombres propios y términos técnicos.
+      // Regla firme 1: `before` y `after` deben conservar los mismos nombres propios y términos técnicos.
       const mismatchedEntities = findMismatchedCorrectionEntities(before, after);
       if (mismatchedEntities.length > 0) {
         discardedIssues.push({
@@ -1307,13 +1436,20 @@ export function validateModelReviewOutput(
         });
         return;
       }
-      const ungroundedWords = findUngroundedCorrectionWords(before, after);
-      if (ungroundedWords.length > 0) {
-        discardedIssues.push({ code: "correction_adds_ungrounded_facts", path: `${basePath}.after`, detail: `Corrección descartada: añade contenido ausente (${ungroundedWords.join(", ")}).` });
+
+      // Regla firme 4: no cambiar alcance/certeza (`helped to`, `almost`, `part of`, `some`, `rarely`, `tried to`…)
+      // ni introducir cargos o niveles nuevos (`junior`, `senior`, `lead`, `manager`…).
+      const scopeOrRoleViolation = findScopeOrRoleViolation(before, after);
+      if (scopeOrRoleViolation !== null) {
+        discardedIssues.push({
+          code: "correction_scope_or_role_change",
+          path: `${basePath}.after`,
+          detail: `Corrección descartada: ${scopeOrRoleViolation}.`,
+        });
         return;
       }
 
-      // Punto 7: `before` y `after` deben conservar el mismo sujeto, salvo corrección explícita
+      // Regla firme 1: `before` y `after` deben conservar el mismo sujeto, salvo corrección explícita
       // de atribución `yo -> equipo` cuando la propia cláusula de `before` corresponde a un hecho de equipo.
       const beforeSubject = classifyCorrectionSnippetSubject(before);
       const afterSubject = classifyCorrectionSnippetSubject(after);
@@ -1339,7 +1475,38 @@ export function validateModelReviewOutput(
         return;
       }
 
-      validatedCorrections.push(Object.freeze({ before, after: after.trim(), reason: reason.trim() }));
+      // Clasificación en servidor (nunca por el modelo): `gramatica` vs `vocabulario`.
+      const addedContentWords = findAddedVocabularyContentWords(before, after);
+      let tipo: TutorCorrectionType = "gramatica";
+      if (addedContentWords.length > 0) {
+        const beforeContentCount = countContentWords(extractWordTokens(before));
+        const afterContentCount = countContentWords(extractWordTokens(after));
+        const maxSimilarLength = Math.max(before.trim().length * 2 + 12, before.trim().length + 25);
+        if (
+          addedContentWords.length > TUTOR_LIMITS.maxVocabularyAddedContentWords ||
+          afterContentCount - beforeContentCount > TUTOR_LIMITS.maxVocabularyAddedContentWords ||
+          after.trim().length > maxSimilarLength
+        ) {
+          discardedIssues.push({
+            code: "correction_vocabulary_too_long",
+            path: `${basePath}.after`,
+            detail: `Corrección descartada: añade demasiadas palabras nuevas o excede una longitud parecida (${addedContentWords.join(", ")}).`,
+          });
+          return;
+        }
+        if (vocabularyCount >= TUTOR_LIMITS.maxVocabularyCorrections) {
+          discardedIssues.push({
+            code: "correction_vocabulary_limit",
+            path: `${basePath}.after`,
+            detail: `Corrección descartada: supera el máximo de ${TUTOR_LIMITS.maxVocabularyCorrections} sugerencias de vocabulario por revisión.`,
+          });
+          return;
+        }
+        vocabularyCount += 1;
+        tipo = "vocabulario";
+      }
+
+      validatedCorrections.push(Object.freeze({ before, after: after.trim(), reason: reason.trim(), tipo }));
     });
   }
 
@@ -1369,6 +1536,7 @@ export function validateModelReviewOutput(
   }
 
   const correctedAnswer = buildCorrectedAnswer(input.answerText, validatedCorrections);
+  const hasVocabularySuggestions = validatedCorrections.some((corr) => corr.tipo === "vocabulario");
   const hasUsefulContent =
     validatedIdeas.length > 0 || validatedCorrections.length > 0 || !tipOmitted;
 
@@ -1379,6 +1547,7 @@ export function validateModelReviewOutput(
       communicatedIdeas: Object.freeze(validatedIdeas),
       corrections: Object.freeze(validatedCorrections),
       correctedAnswer,
+      hasVocabularySuggestions,
       nextTurnTipCode: tipCode,
       nextTurnTip: tipText,
       tipOmitted,

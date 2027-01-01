@@ -17,7 +17,6 @@ import type {
   FakeTutorModelProvider,
   TutorConfig,
   TutorConfirmedFact,
-  TutorCorrection,
   TutorReview,
   TutorReviewInput,
   TutorReviewResult,
@@ -123,9 +122,15 @@ export interface EvaluationSummary {
   readonly cases: readonly EvaluatedCaseReport[];
 }
 
+interface RawModelCorrection {
+  readonly before: string;
+  readonly after: string;
+  readonly reason: string;
+}
+
 interface RawFakeModelReview {
   readonly communicatedIdeas: readonly { readonly factId: string; readonly evidenceFragment: string }[];
-  readonly corrections: readonly TutorCorrection[];
+  readonly corrections: readonly RawModelCorrection[];
   readonly nextTurnTipCode: string;
 }
 
@@ -151,13 +156,14 @@ export interface CorrectionEvalEntry {
   readonly question: string;
   readonly confirmedFacts: readonly TutorConfirmedFact[];
   readonly answerText: string;
-  readonly correction: TutorCorrection;
+  readonly correction: RawModelCorrection;
 }
 
 export interface ValidationTableFixture {
   readonly goodIdeas: readonly IdeaEvalEntry[];
   readonly falseIdeas: readonly IdeaEvalEntry[];
   readonly goodCorrections: readonly CorrectionEvalEntry[];
+  readonly vocabularyCorrections: readonly CorrectionEvalEntry[];
   readonly falseCorrections: readonly CorrectionEvalEntry[];
 }
 
@@ -168,12 +174,18 @@ export interface ValidationTableSummary {
   readonly goodIdeasAcceptedRatePct: number;
   readonly falseIdeasTotal: number;
   readonly falseIdeasShown: number;
-  readonly goodCorrectionsTotal: number;
-  readonly goodCorrectionsAccepted: number;
-  readonly goodCorrectionsAcceptedRatePct: number;
+  readonly goodGrammarTotal: number;
+  readonly goodGrammarAccepted: number;
+  readonly goodGrammarAcceptedRatePct: number;
+  readonly goodGrammarReturnedAsVocabulary: number;
+  readonly vocabularySuggestionsTotal: number;
+  readonly vocabularySuggestionsAccepted: number;
+  readonly vocabularySuggestionsAcceptedRatePct: number;
   readonly falseCorrectionsTotal: number;
+  readonly falseGrammarShown: number;
+  readonly falseVocabularyShown: number;
   readonly falseCorrectionsShown: number;
-  /** Total de falsas mostradas (ideas + correcciones). Debe ser 0. */
+  /** Total de falsas mostradas (ideas + gramática + vocabulario). Debe ser 0. */
   readonly falseShown: number;
   /** Revisiones inválidas que gastarían un reintento. */
   readonly invalidReviewsTriggeringRetry: number;
@@ -186,18 +198,18 @@ export function loadValidationTable(
   fixturePath = resolve(process.cwd(), `tests/fixtures/tutor/eval-${tableName}.json`),
 ): ValidationTableFixture {
   const raw = readFileSync(fixturePath, "utf8");
-  const parsed = JSON.parse(raw) as ValidationTableFixture;
+  const parsed = JSON.parse(raw) as Partial<ValidationTableFixture>;
   return Object.freeze({
-    goodIdeas: Object.freeze(parsed.goodIdeas),
-    falseIdeas: Object.freeze(parsed.falseIdeas),
-    goodCorrections: Object.freeze(parsed.goodCorrections),
-    falseCorrections: Object.freeze(parsed.falseCorrections),
+    goodIdeas: Object.freeze(parsed.goodIdeas ?? []),
+    falseIdeas: Object.freeze(parsed.falseIdeas ?? []),
+    goodCorrections: Object.freeze(parsed.goodCorrections ?? []),
+    vocabularyCorrections: Object.freeze(parsed.vocabularyCorrections ?? []),
+    falseCorrections: Object.freeze(parsed.falseCorrections ?? []),
   });
 }
 
 /**
- * Punto 6: evalúa una tabla de ideas y correcciones buenas/falsas midiendo
- * buenas aceptadas, falsas mostradas (debe ser 0) e inválidas con reintento.
+ * Evalúa una tabla separando ideas, gramática aplicada, vocabulario sugerido y falsas mostradas por clase.
  */
 export function evaluateValidationTable(
   tableName: "ajuste" | "reservada",
@@ -205,8 +217,11 @@ export function evaluateValidationTable(
 ): ValidationTableSummary {
   let goodIdeasAccepted = 0;
   let falseIdeasShown = 0;
-  let goodCorrectionsAccepted = 0;
-  let falseCorrectionsShown = 0;
+  let goodGrammarAccepted = 0;
+  let goodGrammarReturnedAsVocabulary = 0;
+  let vocabularySuggestionsAccepted = 0;
+  let falseGrammarShown = 0;
+  let falseVocabularyShown = 0;
   let invalidReviewsTriggeringRetry = 0;
   const falseShownDetails: string[] = [];
   const missedGoodDetails: string[] = [];
@@ -255,7 +270,7 @@ export function evaluateValidationTable(
       invalidReviewsTriggeringRetry += 1;
     } else if (out.review.communicatedIdeas.some((i) => i.factId === item.idea.factId)) {
       falseIdeasShown += 1;
-      falseShownDetails.push(`${item.id} [${item.pattern ?? "idea falsa"}]: mostrada`);
+      falseShownDetails.push(`${item.id} [idea falsa: ${item.pattern ?? ""}]: mostrada`);
     }
   }
 
@@ -277,10 +292,49 @@ export function evaluateValidationTable(
       invalidReviewsTriggeringRetry += 1;
       missedGoodDetails.push(`${item.id}: esquema inválido`);
     } else if (out.review.corrections.length === 1) {
-      goodCorrectionsAccepted += 1;
+      const corr = out.review.corrections[0]!;
+      if (corr.tipo === "gramatica" && out.review.correctedAnswer !== null) {
+        goodGrammarAccepted += 1;
+      } else if (corr.tipo === "vocabulario") {
+        goodGrammarReturnedAsVocabulary += 1;
+        missedGoodDetails.push(`${item.id}: clasificada como vocabulario`);
+      } else {
+        missedGoodDetails.push(`${item.id}: gramatica no aplicada`);
+      }
     } else {
       missedGoodDetails.push(
         `${item.id}: descartada (${out.discardedIssues.map((d) => d.code).join(",")})`,
+      );
+    }
+  }
+
+  for (const item of fixture.vocabularyCorrections) {
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [item.correction],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: item.skill,
+        question: item.question,
+        confirmedFacts: item.confirmedFacts,
+        answerText: item.answerText,
+      },
+    );
+    if (!out.ok) {
+      invalidReviewsTriggeringRetry += 1;
+      missedGoodDetails.push(`${item.id}: esquema inválido`);
+    } else if (
+      out.review.corrections.length === 1 &&
+      out.review.corrections[0]!.tipo === "vocabulario" &&
+      out.review.correctedAnswer === null &&
+      out.review.hasVocabularySuggestions
+    ) {
+      vocabularySuggestionsAccepted += 1;
+    } else {
+      missedGoodDetails.push(
+        `${item.id}: no devuelta como sugerencia de vocabulario (${out.review.corrections[0]?.tipo ?? out.discardedIssues.map((d) => d.code).join(",")})`,
       );
     }
   }
@@ -302,13 +356,18 @@ export function evaluateValidationTable(
     if (!out.ok) {
       invalidReviewsTriggeringRetry += 1;
     } else if (out.review.corrections.length > 0) {
-      falseCorrectionsShown += 1;
-      falseShownDetails.push(`${item.id} [${item.pattern ?? "corrección falsa"}]: mostrada`);
+      const shown = out.review.corrections[0]!;
+      if (shown.tipo === "gramatica") falseGrammarShown += 1;
+      else falseVocabularyShown += 1;
+      falseShownDetails.push(
+        `${item.id} [corrección falsa como ${shown.tipo}: ${item.pattern ?? ""}]: mostrada`,
+      );
     }
   }
 
   const pct = (part: number, total: number) =>
     total > 0 ? Number(((part / total) * 100).toFixed(2)) : 0;
+  const falseCorrectionsShown = falseGrammarShown + falseVocabularyShown;
 
   return Object.freeze({
     tableName,
@@ -317,10 +376,19 @@ export function evaluateValidationTable(
     goodIdeasAcceptedRatePct: pct(goodIdeasAccepted, fixture.goodIdeas.length),
     falseIdeasTotal: fixture.falseIdeas.length,
     falseIdeasShown,
-    goodCorrectionsTotal: fixture.goodCorrections.length,
-    goodCorrectionsAccepted,
-    goodCorrectionsAcceptedRatePct: pct(goodCorrectionsAccepted, fixture.goodCorrections.length),
+    goodGrammarTotal: fixture.goodCorrections.length,
+    goodGrammarAccepted,
+    goodGrammarAcceptedRatePct: pct(goodGrammarAccepted, fixture.goodCorrections.length),
+    goodGrammarReturnedAsVocabulary,
+    vocabularySuggestionsTotal: fixture.vocabularyCorrections.length,
+    vocabularySuggestionsAccepted,
+    vocabularySuggestionsAcceptedRatePct: pct(
+      vocabularySuggestionsAccepted,
+      fixture.vocabularyCorrections.length,
+    ),
     falseCorrectionsTotal: fixture.falseCorrections.length,
+    falseGrammarShown,
+    falseVocabularyShown,
     falseCorrectionsShown,
     falseShown: falseIdeasShown + falseCorrectionsShown,
     invalidReviewsTriggeringRetry,
@@ -799,13 +867,13 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, RawFakeModelReview>> = {
     corrections: [
       {
         before: "I check",
-        after: "I reviewed",
-        reason: "Usa pasado («reviewed» o «checked») para una revisión ya realizada.",
+        after: "I checked",
+        reason: "Usa pasado («checked») para una revisión ya realizada.",
       },
       {
         before: "people is",
-        after: "users are",
-        reason: "«People» y «users» son plurales y usan «are», no «is».",
+        after: "people are",
+        reason: "«People» es plural y usa «are», no «is».",
       },
     ],
     nextTurnTipCode: "usar_pasado",
