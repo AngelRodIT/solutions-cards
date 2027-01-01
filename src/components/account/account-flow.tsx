@@ -48,6 +48,7 @@ const ERRORS: Readonly<Record<string, string>> = {
   demasiados_intentos: "Demasiados intentos. Espera un momento.",
   sin_sesion: "Tu sesión terminó. Entra de nuevo.",
   historial_invalido: "No pudimos guardar este historial. Lo de tu navegador no cambió.",
+  peticion_demasiado_grande: "Tu historial supera el tamaño que podemos guardar.",
   contrasena_incorrecta: "La contraseña no coincide.",
   enlace_invalido: "Ese enlace no sirve o ya venció. Cancela y pide otro correo.",
 };
