@@ -941,6 +941,172 @@ describe("ronda 2 puntos 4, 7, 8 y 9: teléfonos, fidelidad de correcciones, cif
     assert.equal(scopePreserved.review.correctedAnswer, "I helped to design the API.");
   });
 
+  test("ronda final punto 2: stopReason ausente o vacío no permite reintento (solo fin normal explícito)", async () => {
+    for (const badStop of [undefined, "", "   "] as const) {
+      let calls = 0;
+      const { usage } = makeUsageHarness();
+      const provider: TutorModelProvider = {
+        mode: "fake",
+        async invoke() {
+          calls += 1;
+          return {
+            rawText: "NO_JSON",
+            stopReason: badStop,
+            units: { input_token: 250, output_token: 30 },
+            latencyMs: 10,
+          };
+        },
+      };
+      const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+      const res = await service.reviewAttempt({
+        identity: accountIdentity("u-empty-stop")!,
+        idempotencyKey: `clave-empty-stop-${badStop === undefined ? "undef" : badStop.length}`,
+        input: BASE_INPUT,
+      });
+      assert.equal(res.ok, false);
+      assert.equal(res.attempts, 1, `No debió reintentar con stopReason=${String(badStop)}`);
+      assert.equal(calls, 1);
+    }
+  });
+
+  test("ronda final punto 4: normaliza espacios/guiones Unicode en teléfonos y conserva cantidades y versiones", async () => {
+    const { redactContactInfo } = await import("../src/lib/tutor/sanitize.ts");
+    for (const unicodePhone of [
+      "Call 202\u00A0555\u00A00147 now.",
+      "Line 202\u202F555\u202F0147 works.",
+      "Phone 202\u2009555\u20090147 works.",
+      "Reach 202\u2011555\u20110147 or 202\u2013555\u20130147.",
+      "Intl +52\u00A055\u20140101\u20140101 available.",
+    ]) {
+      const sanitized = redactContactInfo(unicodePhone);
+      assert.ok(sanitized.includes("[teléfono omitido]"), `Debió omitir teléfono Unicode: ${unicodePhone} -> ${sanitized}`);
+      assert.ok(!/0147|0101/.test(sanitized), `Quedaron dígitos: ${sanitized}`);
+    }
+    for (const safeSample of [
+      "We processed 12 345 678 tickets last quarter.",
+      "We handled 12\u00A0345\u00A0678 tickets and 45 678 901 invoices.",
+      "We are upgrading to 2024.123.456 next week.",
+      "We migrated from 2023.100.12 to 2024.123.456.",
+    ]) {
+      assert.equal(redactContactInfo(safeSample), safeSample, `No debió borrar: ${safeSample}`);
+    }
+  });
+
+  test("ronda final punto 7: signo en cifras, todos los pronombres en orden, negación junto al verbo y productos/tecnologías sin lista", () => {
+    const p7Input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about your deployment.",
+      confirmedFacts: [
+        { id: "h1", attribution: "yo", text: "Desplegué un proxy y revisé métricas." },
+      ],
+      answerText:
+        "Latency changed by -20 ms. I built the API and she tested it. I did not deploy and I tested the API. We route traffic using caddy.",
+    };
+    const p7Out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "-20 ms", after: "20 ms", reason: "Quita signo negativo." },
+          { before: "I built the API and she tested it", after: "I built the API and he tested it", reason: "Cambia pronombre en 2ª cláusula." },
+          { before: "I did not deploy and I tested", after: "I deployed and I did not test", reason: "Mueve negación a otro verbo." },
+          { before: "using caddy", after: "using haproxy", reason: "Sustituye tecnología en minúsculas." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      p7Input,
+    );
+    assert.equal(p7Out.ok, true);
+    assert.deepEqual(p7Out.review.corrections, [], `Debió descartar todas: ${JSON.stringify(p7Out.review.corrections)}`);
+
+    const p7Extra = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          { before: "caddy", after: "haproxy", reason: "Otro producto." },
+          { before: "I did not deploy and did not test", after: "I did not deploy and tested", reason: "Quita una negación." },
+          { before: "I deployed without testing", after: "I tested without deploying", reason: "Cambia verbo negado por without." },
+        ],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "Tell me about deployments.",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Uso caddy en producción." }],
+        answerText: "I use caddy. I did not deploy and did not test. I deployed without testing.",
+      },
+    );
+    assert.equal(p7Extra.ok, true);
+    assert.deepEqual(p7Extra.review.corrections, []);
+  });
+
+  test("ronda final punto 8: cifra del hecho debe cumplir el mismo papel (magnitud, valor inicial o final)", () => {
+    const p8Cases: ReadonlyArray<readonly [string, string, string]> = [
+      ["Reduje la latencia un 20%.", "I reduced latency by 30% from 20 ms.", "reduced latency"],
+      ["Reduje la latencia a 20 ms.", "I reduced latency from 20 ms to 10 ms.", "reduced latency"],
+      ["Reduje la latencia de 200 ms a 120 ms.", "I reduced latency from 120 ms to 200 ms.", "reduced latency"],
+      ["Reduje la latencia un 20%.", "I reduced latency to 20 ms.", "reduced latency"],
+    ];
+    for (const [factText, answer, frag] of p8Cases) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: frag }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "How did you improve latency?",
+          confirmedFacts: [{ id: "h1", attribution: "yo", text: factText }],
+          answerText: answer,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `No debió acreditar papel distinto: ${factText} vs ${answer}`);
+    }
+    const p8Ok = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [{ factId: "h1", evidenceFragment: "I reduced latency from 200 ms to 120 ms" }],
+        corrections: [],
+        nextTurnTipCode: "mantener_estructura",
+      }),
+      {
+        skill: "explicar-proyecto",
+        question: "How did you improve latency?",
+        confirmedFacts: [{ id: "h1", attribution: "yo", text: "Reduje la latencia de 200 ms a 120 ms." }],
+        answerText: "I reduced latency from 200 ms to 120 ms.",
+      },
+    );
+    assert.equal(p8Ok.ok, true);
+    assert.equal(p8Ok.review.communicatedIdeas.length, 1);
+  });
+
+  test("ronda final punto 9: descarta completivas sin that con sujeto propio", () => {
+    for (const zeroThat of [
+      "I know Luis configured alerts.",
+      "I think Ana configured alerts.",
+      "I heard they configured alerts.",
+      "I believe my colleague configured alerts.",
+      "I remember the team configured alerts.",
+      "I think I configured alerts.",
+    ]) {
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [{ factId: "h1", evidenceFragment: zeroThat.replace(/\.$/, "") }],
+          corrections: [],
+          nextTurnTipCode: "mantener_estructura",
+        }),
+        {
+          skill: "explicar-proyecto",
+          question: "Who configured alerts?",
+          confirmedFacts: [{ id: "h1", attribution: "yo", text: "Configuré alertas en producción." }],
+          answerText: zeroThat,
+        },
+      );
+      assert.equal(out.ok, true);
+      assert.deepEqual(out.review.communicatedIdeas, [], `Debió descartar completiva sin that: ${zeroThat}`);
+    }
+  });
+
   test("punto 8: cifras en la evidencia deben coincidir con el hecho vinculado", () => {
     const facts = [
       { id: "h1", attribution: "yo" as const, text: "Configuré 20 alertas en producción." },

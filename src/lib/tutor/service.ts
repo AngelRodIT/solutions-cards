@@ -269,14 +269,17 @@ export function createTutorService(options: TutorServiceOptions) {
       totalOutputTokens += invoked.units.output_token ?? 0;
       totalLatencyMs += invoked.latencyMs;
 
-      // Solo se reintenta ante JSON ilegible o esquema incorrecto con fin normal (`end_turn`/`tool_use`).
-      // Cualquier motivo anómalo (`content_filtered`, `guardrail_intervened`, `max_tokens`, etc.) termina sin segunda llamada.
-      if (invoked.stopReason && !VALID_STOP_REASONS.has(invoked.stopReason)) {
+      // Solo se reintenta ante JSON ilegible o esquema incorrecto con fin normal explícito (`end_turn`/`tool_use`).
+      // Un `stopReason` ausente, vacío o anómalo (`content_filtered`, `guardrail_intervened`, `max_tokens`, etc.)
+      // termina sin segunda llamada.
+      const hasExplicitNormalStop =
+        typeof invoked.stopReason === "string" && VALID_STOP_REASONS.has(invoked.stopReason);
+      if (!hasExplicitNormalStop) {
         lastValidationIssues = Object.freeze([
           {
             code: "invalid_schema",
             path: "$.stopReason",
-            detail: `La respuesta del modelo no terminó normalmente (${invoked.stopReason}).`,
+            detail: `La respuesta del modelo no terminó con un fin normal explícito (${invoked.stopReason || "ausente"}).`,
           },
         ]);
         break;
