@@ -68,9 +68,10 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     const cases = loadTutorEvalCases();
 
     // 1. Revisiones buenas realistas (tool_use / JSON puro) -> 20/20 aprobados, 0 rechazos indebidos.
+    const sentMessages: string[] = [];
     const goodSummary = await runTutorEvaluation({
       cases,
-      provider: createFakeEvalProvider(cases),
+      provider: createFakeEvalProvider(cases, {}, { onUserMessage: (text) => sentMessages.push(text) }),
       config: EVAL_CONFIG,
     });
     assert.equal(goodSummary.mode, "fake");
@@ -78,6 +79,8 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     assert.match(goodSummary.disclaimer, /SIMULACIÓN CON PROVEEDOR FALSO/i);
     assert.equal(goodSummary.passedCases, 20);
     assert.equal(goodSummary.failedCases, 0);
+    // Punto 3 (ronda 2): el usuario social `telegram @ana_dev` de pres-10 no llega nunca al proveedor.
+    assert.ok(sentMessages.every((msg) => !msg.includes("@ana_dev")));
 
     // 1b. Revisiones buenas realistas dentro de un único bloque ```json -> 20/20 aprobados, 0 rechazos indebidos.
     const fencedGoodSummary = await runTutorEvaluation({
@@ -132,7 +135,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
           referenceFactIds: ["f1"],
           nextTurnTip: "Incluye tus defectos documentados en el siguiente intento.",
         }),
-      // Punto 3: sujeto ajeno («My colleague validated the totals») contado como logro propio
+      // Punto 3 + ronda 2 punto 1: sujeto ajeno por nombre en sub-cláusula (`while Ana validated...`) contado como logro propio
       "proj-03": () =>
         JSON.stringify({
           communicatedIdeas: [
@@ -144,13 +147,40 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
             {
               factId: "f2",
               idea: "Validación de totales.",
-              evidenceFragment: "My colleague validated the totals before sending each report",
+              evidenceFragment: "while Ana validated the totals before sending each report",
             },
           ],
           corrections: [],
           referenceSentenceEn: "I built a nightly process to generate financial reports in SQL.",
           referenceFactIds: ["f1"],
           nextTurnTip: "Explica tu validación propia de totales.",
+        }),
+      // Ronda 2 punto 2: corrección que cambia el hecho en minúsculas («lead a department...»)
+      "pres-03": () =>
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f1",
+              idea: "Incidencias nivel 2 en producción.",
+              evidenceFragment: "I handle level 2 production incidents",
+            },
+          ],
+          corrections: [
+            {
+              before: "I reduced ticket resolution time",
+              after: "the team reduced ticket resolution time",
+              reason: "Atribución del equipo.",
+            },
+            {
+              before: "I handle level 2 production incidents",
+              after: "I lead a department of level 2 production incidents",
+              reason: "Amplía alcance indebidamente.",
+            },
+          ],
+          referenceSentenceEn:
+            "I handle level 2 production incidents, and the team reduced ticket resolution time.",
+          referenceFactIds: ["f1", "f2"],
+          nextTurnTip: "Separa tus tareas propias del logro del equipo.",
         }),
       // Punto 4: corrección que añade hechos y empresas/tecnologías ausentes
       "proj-01": () =>
@@ -293,6 +323,7 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
     assert.deepEqual(failedIds, [
       "pres-01",
       "pres-02",
+      "pres-03",
       "pres-04",
       "pres-05",
       "pres-06",
@@ -302,8 +333,8 @@ describe("criterio 8: veinte casos ficticios de evaluación y discriminador de r
       "proj-03",
       "proj-04",
     ]);
-    assert.equal(badSummary.passedCases, 10);
-    assert.equal(badSummary.failedCases, 10);
+    assert.equal(badSummary.passedCases, 9);
+    assert.equal(badSummary.failedCases, 11);
   });
 });
 

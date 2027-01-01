@@ -7,6 +7,7 @@ import type { UsageStore } from "../usage/store.ts";
 import { UNVERIFIED_CANDIDATE_REFERENCE } from "./config.ts";
 import { calculateConservativeMaxUnits, estimateMicroUsd, TUTOR_LIMITS } from "./limits.ts";
 import { buildConverseReviewRequest } from "./prompt.ts";
+import { redactContactInfo } from "./sanitize.ts";
 import { createTutorService } from "./service.ts";
 import type {
   TutorConfig,
@@ -672,11 +673,14 @@ const FAKE_GOOD_RESPONSES: Readonly<Record<string, TutorReview>> = {
 export function createFakeEvalProvider(
   cases: readonly TutorEvalCase[],
   overrides: Readonly<Record<string, () => string>> = {},
-  options: { readonly wrapInJsonFence?: boolean } = {},
+  options: { readonly wrapInJsonFence?: boolean; readonly onUserMessage?: (userText: string) => void } = {},
 ): TutorModelProvider {
   const byAnswerAndQuestion = new Map<string, TutorEvalCase>();
   for (const item of cases) {
-    byAnswerAndQuestion.set(`${item.question}\n${item.answerText}`, item);
+    byAnswerAndQuestion.set(
+      `${redactContactInfo(item.question)}\n${redactContactInfo(item.answerText)}`,
+      item,
+    );
   }
 
   return {
@@ -688,6 +692,7 @@ export function createFakeEvalProvider(
         typeof commandInput.messages[0].content[0].text === "string"
           ? commandInput.messages[0].content[0].text
           : "";
+      options.onUserMessage?.(userText);
 
       const match = /<datos_entrada>\n([\s\S]*?)\n<\/datos_entrada>/.exec(userText);
       const parsed = match ? (JSON.parse(match[1]!) as { question: string; answerText: string }) : null;

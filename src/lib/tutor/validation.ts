@@ -6,6 +6,7 @@ import {
 } from "../cv/contact-filter.ts";
 import { TUTOR_LIMITS } from "./limits.ts";
 import { INPUT_CLOSE_TAG, INPUT_OPEN_TAG } from "./prompt.ts";
+import { containsSocialHandle } from "./sanitize.ts";
 import type {
   ModelValidationResult,
   TutorCommunicatedIdea,
@@ -218,6 +219,186 @@ const GENERIC_CONTENT_STOPWORDS = new Set([
   "team",
 ]);
 
+/** Palabras puramente gramaticales/funcionales admitidas al ajustar el idioma en una corrección. */
+const CORRECTION_FUNCTION_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "to",
+  "of",
+  "on",
+  "in",
+  "at",
+  "for",
+  "with",
+  "by",
+  "from",
+  "into",
+  "onto",
+  "as",
+  "about",
+  "that",
+  "this",
+  "these",
+  "those",
+  "which",
+  "who",
+  "and",
+  "or",
+  "but",
+  "so",
+  "because",
+  "since",
+  "while",
+  "when",
+  "before",
+  "after",
+  "during",
+  "than",
+  "then",
+  "i",
+  "im",
+  "ive",
+  "id",
+  "ill",
+  "we",
+  "were",
+  "weve",
+  "you",
+  "youre",
+  "he",
+  "she",
+  "it",
+  "its",
+  "they",
+  "me",
+  "us",
+  "my",
+  "our",
+  "your",
+  "their",
+  "am",
+  "is",
+  "are",
+  "was",
+  "be",
+  "been",
+  "being",
+  "have",
+  "has",
+  "had",
+  "do",
+  "does",
+  "did",
+  "dont",
+  "didnt",
+  "doesnt",
+  "will",
+  "would",
+  "can",
+  "could",
+  "should",
+  "may",
+  "might",
+  "must",
+  "not",
+  "no",
+  "there",
+  "here",
+  "very",
+  "more",
+  "most",
+  "also",
+  "still",
+  "already",
+  "just",
+  "only",
+  "currently",
+  "now",
+  "recently",
+  "previously",
+  "together",
+  "well",
+  "up",
+  "out",
+  "off",
+]);
+
+/** Pares irregulares de verbos/palabras en inglés para reconocer variantes morfológicas en correcciones. */
+const IRREGULAR_VARIANT_GROUPS: readonly (readonly string[])[] = [
+  ["be", "am", "is", "are", "was", "were", "been", "being"],
+  ["have", "has", "had", "having"],
+  ["do", "does", "did", "done", "doing"],
+  ["write", "writes", "wrote", "written", "writing"],
+  ["build", "builds", "built", "building"],
+  ["make", "makes", "made", "making"],
+  ["run", "runs", "ran", "running"],
+  ["go", "goes", "went", "gone", "going"],
+  ["take", "takes", "took", "taken", "taking"],
+  ["give", "gives", "gave", "given", "giving"],
+  ["say", "says", "said", "saying"],
+  ["see", "sees", "saw", "seen", "seeing"],
+  ["find", "finds", "found", "finding"],
+  ["keep", "keeps", "kept", "keeping"],
+  ["send", "sends", "sent", "sending"],
+  ["spend", "spends", "spent", "spending"],
+  ["hold", "holds", "held", "holding"],
+  ["lead", "leads", "led", "leading"],
+  ["cut", "cuts", "cutting"],
+  ["put", "puts", "putting"],
+  ["set", "sets", "setting"],
+  ["begin", "begins", "began", "begun", "beginning"],
+  ["break", "breaks", "broke", "broken", "breaking"],
+  ["choose", "chooses", "chose", "chosen", "choosing"],
+  ["come", "comes", "came", "coming"],
+  ["drive", "drives", "drove", "driven", "driving"],
+  ["fall", "falls", "fell", "fallen", "falling"],
+  ["grow", "grows", "grew", "grown", "growing"],
+  ["know", "knows", "knew", "known", "knowing"],
+  ["leave", "leaves", "left", "leaving"],
+  ["lose", "loses", "lost", "losing"],
+  ["meet", "meets", "met", "meeting"],
+  ["pay", "pays", "paid", "paying"],
+  ["read", "reads", "reading"],
+  ["show", "shows", "showed", "shown", "showing"],
+  ["speak", "speaks", "spoke", "spoken", "speaking"],
+  ["tell", "tells", "told", "telling"],
+  ["think", "thinks", "thought", "thinking"],
+  ["understand", "understands", "understood", "understanding"],
+  ["win", "wins", "won", "winning"],
+  ["oversee", "oversees", "oversaw", "overseen", "overseeing"],
+  ["query", "queries"],
+  ["person", "people"],
+];
+
+/**
+ * Sustituciones legítimas de colocación idiomática en inglés (vinculadas a la palabra en `before`).
+ * No incluye verbos que cambien rol o alcance como `lead`, `manage`, `department`, `architect`.
+ */
+const LANGUAGE_ADJUSTMENT_SUBSTITUTIONS: Readonly<Record<string, readonly string[]>> = {
+  put: ["add", "added", "adding", "create", "created", "creating", "place", "placed", "use", "used"],
+  make: ["create", "created", "creating", "build", "built", "write", "wrote", "perform", "performed", "run", "ran"],
+  made: ["created", "built", "wrote", "performed", "ran"],
+  do: ["perform", "performed", "run", "ran", "handle", "handled", "make", "made"],
+  did: ["performed", "ran", "handled", "made"],
+  support: ["provide", "provided", "providing", "offer", "offered", "give", "gave", "handle", "handled", "assist", "assisted"],
+  help: ["provide", "provided", "assist", "assisted", "support", "supported"],
+  check: ["review", "reviewed", "reviewing", "verify", "verified", "inspect", "inspected", "monitor", "monitored"],
+  checked: ["reviewed", "verified", "inspected", "monitored"],
+  see: ["review", "reviewed", "check", "checked", "notice", "noticed"],
+  fix: ["resolve", "resolved", "correct", "corrected", "address", "addressed", "solve", "solved"],
+  fixed: ["resolved", "corrected", "addressed", "solved"],
+  people: ["users", "user", "clients", "customers"],
+  actually: ["currently", "presently"],
+  big: ["large", "major"],
+  fast: ["quick", "quickly", "faster"],
+  say: ["explain", "explained", "describe", "described", "mention", "mentioned"],
+  tell: ["explain", "explained", "describe", "described"],
+  reduce: ["lower", "lowered", "cut", "decrease", "decreased", "improve", "improved"],
+  reduced: ["lowered", "cut", "decreased", "improved"],
+  work: ["working", "worked", "develop", "developed", "maintain", "maintained"],
+};
+
 const COMMON_ENGLISH_SENTENCE_STARTERS = new Set([
   "i",
   "i'm",
@@ -360,21 +541,36 @@ const SOLO_INTENSIFIER =
 const SOLO_FIRST_PERSON_ACTION =
   /\bI\s+(?!am\s+(?:part\s+of|on\s+(?:a|the))\b|was\s+(?:part\s+of|on\s+(?:a|the))\b|worked\s+with\s+(?:the|my|our)\s+team\b|collaborated\b|contributed\b|helped\s+(?:the|my|our)\s+team\b)[a-z]+/i;
 
-// Punto 2: negación evaluada en la cláusula completa de la respuesta.
+// Punto 2 (ronda 1): negación evaluada en la cláusula completa de la respuesta.
 const CLAUSE_NEGATION_RE =
   /\b(?:did\s+not|didn['’]t|do\s+not|don['’]t|does\s+not|doesn['’]t|have\s+not|haven['’]t|has\s+not|hasn['’]t|had\s+not|hadn['’]t|was\s+not|wasn['’]t|were\s+not|weren['’]t|am\s+not|is\s+not|isn['’]t|are\s+not|aren['’]t|cannot|can['’]t|could\s+not|couldn['’]t|would\s+not|wouldn['’]t|will\s+not|won['’]t|never|failed\s+to|unable\s+to|refused\s+to|instead\s+of|rather\s+than)\b/i;
 
 const NEGATIVE_FACT_MARKER_RE = /\b(?:no\s+|nunca|jam[aá]s|sin\s+)\b/i;
 
-// Punto 3: sujeto ajeno en la cláusula completa.
-const LEADING_CLAUSE_ADVERBS_RE =
-  /^(?:(?:currently|actually|recently|previously|initially|then|so|also|later|however|although|meanwhile|finally|in\s+that\s+project|for\s+that\s+project|at\s+work|there),?\s+)*/i;
+// Punto 1 (ronda 2): determinación estricta del sujeto en la cláusula propia de la evidencia.
+const LEADING_CLAUSE_CONNECTORS_RE =
+  /^(?:(?:while|when|because|after|before|although|though|whereas|since|until|unless|and|but|so|then|also|currently|actually|recently|previously|initially|later|however|meanwhile|finally|in\s+that\s+project|for\s+that\s+project|at\s+work|there),?\s+)*/i;
 
 const THIRD_PARTY_SUBJECT_RE =
   /^(?:(?:my|a|an|the|another|one|our)\s+(?:colleague|coworker|co-worker|teammate|manager|boss|lead|tech\s+lead|supervisor|architect|friend|partner|contractor|vendor|client|intern|peer|other\s+(?:developer|engineer|person|member|team))|(?:he|she|they|someone(?:\s+else)?|somebody(?:\s+else)?|another\s+(?:person|developer|engineer|team)))\b/i;
 
-const NAMED_PERSON_SUBJECT_RE =
-  /^([A-Z][a-z]{2,20})\s+(?:migrated|migrate|built|build|created|create|added|add|wrote|write|fixed|fix|reduced|reduce|managed|manage|designed|design|developed|develop|handled|handle|reviewed|review|optimized|optimize|deployed|deploy|maintained|maintain|tested|test|automated|automate|cleaned|clean|released|release|documented|document|validated|validate|configured|configure|monitored|monitor|oversaw|oversee|redesigned|redesign|closed|close)\b/;
+const JOINT_SUBJECT_WITH_I_RE =
+  /^(?:(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|team|manager|lead|partner|friend)|he|she|they)\s+and\s+I\b|I\s+and\s+(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|team|manager|lead|partner|friend)|he|she|they)\b)/;
+
+const ASSISTING_OTHER_PERSON_RE =
+  /^I(?:'ve|'d)?\s+(?:helped|help|assisted|assist|supported|support|watched|watch|saw|see|observed|observe|let|had|asked|told)\s+(?:[A-Z][a-z]{1,20}|(?:my|a|the|our)\s+(?:colleague|coworker|co-worker|teammate|manager|lead|partner|friend|team)|him|her|them)\s+(?:to\s+|in\s+)?[a-z]+/;
+
+const PASSIVE_CLAUSE_RE =
+  /\b(?:was|were|got|has\s+been|had\s+been|is\s+being|was\s+being)\s+[a-z]{3,}(?:ed|en|built|made|written|done|run|cut|put|sent|fixed|led|kept)\b/i;
+
+const PASSIVE_BY_ME_RE = /\bby\s+me\b/i;
+const PASSIVE_BY_TEAM_RE = /\bby\s+(?:the\s+team|my\s+team|our\s+team|us)\b/i;
+
+const EXPLICIT_FIRST_PERSON_SUBJECT_RE = /^I(?:'ve|'m|'d|'ll|\s)/;
+const EXPLICIT_COLLECTIVE_SUBJECT_RE = /^(?:we(?:'ve|'re|'d|'ll|\s)|(?:the|my|our)\s+team\b)/i;
+const ANAPHORIC_OBJECT_SUBJECT_RE = /^(?:it|this|that)\s+[a-z]+/i;
+
+const PROPER_NOUN_SUBJECT_RE = /^([A-Z][a-z]{1,20})\s+[a-z]+/;
 
 const NUMBER_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(cero|zero)\b/gi, "0"],
@@ -405,10 +601,6 @@ interface GroundedEntityRule {
   readonly allowedInSource: RegExp;
 }
 
-/**
- * Respaldo en minúsculas para tecnologías, cargos o credenciales que podrían aparecer sin mayúscula.
- * Complementa al extractor genérico de nombres propios, siglas, CamelCase y términos técnicos.
- */
 const LOWERCASE_ENTITY_FALLBACKS: readonly GroundedEntityRule[] = [
   { label: "AWS", matchInOutput: /\b(aws|amazon\s+web\s+services)\b/i, allowedInSource: /\b(aws|amazon\s+web\s+services)\b/i },
   { label: "Azure", matchInOutput: /\bazure\b/i, allowedInSource: /\bazure\b/i },
@@ -473,7 +665,7 @@ const BILINGUAL_CONCEPT_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/\b(despliegues?|despleg\w*|deploy\w*|pipelines?|integraci[oó]n\s+continua|ci\/cd)\b/i, /\b(deploy\w*|releases?|pipelines?|continuous\s+integration|ci\/cd)\b/i],
   [/\b(incidentes?|incidencias?|ca[ií]das?|interrupci[oó]n|disponibilidad|uptime)\b/i, /\b(incidents?|outages?|downtime|uptime|availability|interruption)\b/i],
   [/\b(consultas?|lentas?)\b/i, /\b(quer(?:y|ies)|slow)\b/i],
-  [/\b([ií]ndices?|base\s+de\s+datos)\b/i, /\b(index(?:es|ing)?|databases?)\b/i],
+  [/\b([ií]ndices?|base\s+de\s+datos|agregu[eé]|a[nñ]ad[ií])\b/i, /\b(index(?:es|ing)?|databases?|add(?:ed|ing)?)\b/i],
   [/\b(pagos?|facturaci[oó]n|cobros?)\b/i, /\b(payments?|billing|checkout)\b/i],
   [/\b(pruebas?|qa|regresi[oó]n|tests?|carga)\b/i, /\b(tests?|testing|qa|regression|load\s+tests?)\b/i],
   [/\b(seguridad|vulnerabilidades?|auditor[ií]a)\b/i, /\b(security|vulnerabilit(?:y|ies)|audits?)\b/i],
@@ -481,7 +673,7 @@ const BILINGUAL_CONCEPT_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/\b(migraci[oó]n|migr[eé]|migramos|monolito)\b/i, /\b(migrat\w*|monolith)\b/i],
   [/\b(monitoreo|alertas?|observabilidad|m[eé]tricas?|superviso)\b/i, /\b(monitor\w*|alerts?|observability|metrics?|oversee\w*)\b/i],
   [/\b(respaldos?|copias\s+de\s+seguridad)\b/i, /\b(backups?)\b/i],
-  [/\b(tickets?|soporte|mesa\s+de\s+ayuda|atiendo)\b/i, /\b(tickets?|support|help\s*desk|handle\w*)\b/i],
+  [/\b(tickets?|soporte|mesa\s+de\s+ayuda|atiendo)\b/i, /\b(tickets?|support|help\s*desk|handle\w*|provide\w*)\b/i],
   [/\b(tableros?|dashboards?|seguimiento)\b/i, /\b(dashboards?|tracking)\b/i],
   [/\b(reportes?|informes?|financieros?|nocturno)\b/i, /\b(reports?|financial|nightly)\b/i],
   [/\b(totales|consistencia|valid[eéo])\b/i, /\b(totals?|consistency|validat\w*)\b/i],
@@ -505,6 +697,9 @@ const BILINGUAL_CONCEPT_PAIRS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/\b(producci[oó]n|nivel\s+2)\b/i, /\b(production|level\s+2)\b/i],
   [/\b(resoluci[oó]n)\b/i, /\b(resolution)\b/i],
   [/\b(a[nñ]os?|experiencia)\b/i, /\b(years?|experience)\b/i],
+  [/\b(cre[eé]|constru[ií])\b/i, /\b(creat\w*|built|build\w*)\b/i],
+  [/\b(revis[eéo])\b/i, /\b(review\w*|check\w*)\b/i],
+  [/\b(equipo)\b/i, /\b(team)\b/i],
 ];
 
 function stripAccents(text: string): string {
@@ -543,7 +738,7 @@ export function extractJsonCandidate(rawText: string): string | null {
   return inner;
 }
 
-/** Punto 7: detecta enlaces, contactos, puntuaciones o niveles de idioma en cualquier texto visible. */
+/** Punto 7: detecta enlaces, contactos, usuarios sociales, puntuaciones o niveles en texto visible. */
 export function findDisallowedVisibleContent(text: string): string | null {
   if (
     RAW_SCHEME_URL_RE.test(text) ||
@@ -552,7 +747,12 @@ export function findDisallowedVisibleContent(text: string): string | null {
   ) {
     return "enlace no permitido";
   }
-  if (containsEmail(text) || containsPhoneNumber(text) || containsObviousAddress(text)) {
+  if (
+    containsEmail(text) ||
+    containsPhoneNumber(text) ||
+    containsObviousAddress(text) ||
+    containsSocialHandle(text)
+  ) {
     return "dato de contacto no permitido";
   }
   if (CEFR_TAG_RE.test(text) || LANGUAGE_EXAM_RE.test(text) || LANGUAGE_LEVEL_PHRASE_RE.test(text)) {
@@ -610,6 +810,115 @@ function extractContentTokens(text: string): string[] {
     .filter((token) => token.length >= 2 && !GENERIC_CONTENT_STOPWORDS.has(token));
 }
 
+function extractWordTokens(text: string): string[] {
+  return stripAccents(text.toLowerCase())
+    .replaceAll("'", "")
+    .replaceAll("’", "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+}
+
+function stemEnglishWord(word: string): string {
+  if (word.length <= 3) return word;
+  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("ied") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("ing") && word.length > 5) {
+    const base = word.slice(0, -3);
+    return base.endsWith("e") ? base : base.replace(/(.)\1$/, "$1");
+  }
+  if (word.endsWith("ed") && word.length > 4) {
+    const base = word.slice(0, -2);
+    return base.replace(/(.)\1$/, "$1");
+  }
+  if (word.endsWith("es") && word.length > 4) return word.slice(0, -2);
+  if (word.endsWith("s") && word.length > 3 && !word.endsWith("ss")) return word.slice(0, -1);
+  if (word.endsWith("d") && word.length > 4 && word.endsWith("ed")) return word.slice(0, -1);
+  return word;
+}
+
+function areMorphologicalVariants(a: string, b: string): boolean {
+  if (a === b) return true;
+  const stemA = stemEnglishWord(a);
+  const stemB = stemEnglishWord(b);
+  if (stemA === stemB && stemA.length >= 3) return true;
+  if (
+    (stemA.endsWith("e") && stemA.slice(0, -1) === stemB && stemB.length >= 3) ||
+    (stemB.endsWith("e") && stemB.slice(0, -1) === stemA && stemA.length >= 3)
+  ) {
+    return true;
+  }
+  for (const group of IRREGULAR_VARIANT_GROUPS) {
+    if (group.includes(a) && group.includes(b)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Punto 2 (ronda 2): comprueba que toda palabra con significado añadida en `correction.after`
+ * exista en `before`, en `answerText`, en los hechos confirmados o sea una variante lingüística
+ * directa de lo que sustituye. Ante la duda, descarta solo esa corrección.
+ */
+function findUngroundedCorrectionWords(
+  before: string,
+  after: string,
+  answerText: string,
+  confirmedFacts: readonly TutorConfirmedFact[],
+): string[] {
+  const beforeWords = extractWordTokens(before);
+  const afterWords = extractWordTokens(after);
+  const answerWords = extractWordTokens(answerText);
+  const factTokens = confirmedFacts.flatMap((fact) => extractWordTokens(fact.text));
+  const combinedFactText = confirmedFacts.map((fact) => fact.text).join(" ");
+
+  const ungrounded: string[] = [];
+
+  for (const word of afterWords) {
+    if (/^\d+$/.test(word) || CORRECTION_FUNCTION_WORDS.has(word)) {
+      continue;
+    }
+
+    // 1. Presente o variante morfológica de una palabra en `before`.
+    if (beforeWords.some((bw) => areMorphologicalVariants(word, bw))) {
+      continue;
+    }
+
+    // 2. Presente o variante morfológica de una palabra en `answerText`.
+    if (answerWords.some((aw) => areMorphologicalVariants(word, aw))) {
+      continue;
+    }
+
+    // 3. Presente en los hechos confirmados (exacto, cognado >= 4 letras o concepto ES->EN).
+    const groundedInFacts =
+      factTokens.some(
+        (ft) =>
+          ft === word ||
+          (ft.length >= 4 && word.length >= 4 && ft.slice(0, 4) === word.slice(0, 4)),
+      ) ||
+      BILINGUAL_CONCEPT_PAIRS.some(
+        ([esRe, enRe]) => esRe.test(combinedFactText) && enRe.test(word),
+      );
+    if (groundedInFacts) {
+      continue;
+    }
+
+    // 4. Sustitución idiomática legítima ligada a una palabra presente en `before`.
+    const isAllowedAdjustment = beforeWords.some((bw) => {
+      const allowed = LANGUAGE_ADJUSTMENT_SUBSTITUTIONS[bw];
+      return allowed !== undefined && allowed.includes(word);
+    });
+    if (isAllowedAdjustment) {
+      continue;
+    }
+
+    ungrounded.push(word);
+  }
+
+  return ungrounded;
+}
+
 /**
  * Puntúa correspondencia semántica entre un hecho confirmado (ES o EN) y un texto en inglés,
  * combinando cifras, pares conceptuales ES-EN, identificadores técnicos y prefijos cognados.
@@ -663,53 +972,143 @@ function scoreFactAgainstEnglish(fact: TutorConfirmedFact, englishText: string):
   return score;
 }
 
+interface ClauseSpan {
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface SentenceClauseContext {
+  readonly sentence: string;
+  readonly subClauses: readonly ClauseSpan[];
+  readonly matchedIndex: number;
+}
+
 /**
- * Extrae las cláusulas completas de `answerText` donde aparece literalmente `evidenceFragment`.
+ * Divide una oración en sub-cláusulas respetando `while`, `when`, `because`, `after`, `before`,
+ * `although`, `whereas`, `and`, `but`, `so` sin partir sujetos compuestos como «Ana and I».
  */
-function findEnclosingClauses(answerText: string, evidenceFragment: string): string[] {
-  const clauses: string[] = [];
+function splitSentenceIntoSubClauses(sentence: string, baseOffset: number): ClauseSpan[] {
+  const splitPoints: number[] = [0];
+
+  // 1. Subordinantes que siempre abren cláusula (`while`, `when`, `because`, `although`, `whereas`, `though`, `until`, `unless`).
+  for (const match of sentence.matchAll(
+    /(?:,\s*|\s+)(?:while|when|because|although|though|whereas|until|unless)\s+/gi,
+  )) {
+    const idx = match.index ?? 0;
+    if (idx > 0) splitPoints.push(idx);
+  }
+
+  // 2. `after` / `before` cuando abren cláusula con sujeto explícito (no sintagma nominal corto como "before the audit").
+  for (const match of sentence.matchAll(
+    /(?:,\s*|\s+)(?:after|before)\s+(?=(?:I(?:'ve|'m|'d)?\b|we\b|he\b|she\b|they\b|[A-Z][a-z]{1,20}\s+[a-z]+|(?:my|the|our)\s+(?:team|colleague|coworker|manager)\s+[a-z]+))/g,
+  )) {
+    const idx = match.index ?? 0;
+    if (idx > 0) splitPoints.push(idx);
+  }
+
+  // 3. Coordinantes `and` / `but` / `so` con coma o abriendo nueva cláusula con sujeto + verbo,
+  // evitando partir únicamente un sujeto compuesto sin coma al inicio («Ana and I migrated...»).
+  const COMPOUND_SUBJECT_PREFIX_RE =
+    /^(?:[A-Z][a-z]{1,20}|I|we|he|she|they|(?:my|a|an|the|our|another)\s+(?:colleague|coworker|co-worker|teammate|team|manager|lead|partner|friend|developer|engineer|person))$/i;
+  for (const match of sentence.matchAll(
+    /(?:,\s*(?:and|but|so)\s+|\s+(?:and|but|so)\s+(?=(?:I(?:'ve|'m|'d)?\b|we(?:'ve|'re|'d)?\b|he\b|she\b|they\b|it\b|my\b|our\b|the\s+team\b|people\b|users\b|[A-Z][a-z]{1,20}\s+[a-z]+)))/g,
+  )) {
+    const idx = match.index ?? 0;
+    if (idx <= 0) continue;
+    const token = match[0];
+    if (!token.startsWith(",") && /\band\b/i.test(token)) {
+      const prefix = sentence.slice(0, idx).trim();
+      if (COMPOUND_SUBJECT_PREFIX_RE.test(prefix)) {
+        continue;
+      }
+    }
+    splitPoints.push(idx);
+  }
+
+  const uniqueSorted = [...new Set(splitPoints)].sort((a, b) => a - b);
+  const spans: ClauseSpan[] = [];
+  for (let i = 0; i < uniqueSorted.length; i += 1) {
+    const rawStart = uniqueSorted[i]!;
+    const rawEnd = uniqueSorted[i + 1] ?? sentence.length;
+    const slice = sentence.slice(rawStart, rawEnd);
+    const leadingTrim = slice.length - slice.trimStart().length;
+    const trimmed = slice.trim();
+    if (trimmed.length === 0) continue;
+    spans.push({
+      text: trimmed,
+      start: baseOffset + rawStart + leadingTrim,
+      end: baseOffset + rawStart + leadingTrim + trimmed.length,
+    });
+  }
+  return spans;
+}
+
+/**
+ * Localiza las oraciones y sub-cláusulas completas que contienen literalmente `evidenceFragment`
+ * y selecciona la sub-cláusula que corresponde al hecho `linkedFact`.
+ */
+function findEvidenceClauseContexts(
+  answerText: string,
+  evidenceFragment: string,
+  linkedFact: TutorConfirmedFact,
+): SentenceClauseContext[] {
+  const contexts: SentenceClauseContext[] = [];
   let searchFrom = 0;
 
   while (searchFrom <= answerText.length - evidenceFragment.length) {
     const idx = answerText.indexOf(evidenceFragment, searchFrom);
     if (idx < 0) break;
 
-    let start = idx;
-    while (start > 0) {
-      const ch = answerText[start - 1]!;
+    let sentStart = idx;
+    while (sentStart > 0) {
+      const ch = answerText[sentStart - 1]!;
+      if (ch === "." || ch === "!" || ch === "?" || ch === ";" || ch === "\n") break;
+      sentStart -= 1;
+    }
+    let sentEnd = idx + evidenceFragment.length;
+    while (sentEnd < answerText.length) {
+      const ch = answerText[sentEnd]!;
       if (ch === "." || ch === "!" || ch === "?" || ch === ";" || ch === "\n") {
+        sentEnd += 1;
         break;
       }
-      if (ch === ",") {
-        const afterComma = answerText.slice(start).trimStart();
-        if (/^(?:and|but|so|while|however|although|yet|whereas)\b/i.test(afterComma)) {
-          break;
-        }
-      }
-      start -= 1;
+      sentEnd += 1;
     }
 
-    let end = idx + evidenceFragment.length;
-    while (end < answerText.length) {
-      const ch = answerText[end]!;
-      if (ch === "." || ch === "!" || ch === "?" || ch === ";" || ch === "\n") {
-        end += 1;
-        break;
-      }
-      if (ch === ",") {
-        const afterComma = answerText.slice(end + 1).trimStart();
-        if (/^(?:and|but|so|while|however|although|yet|whereas)\b/i.test(afterComma)) {
-          break;
+    const rawSentence = answerText.slice(sentStart, sentEnd);
+    const leadTrim = rawSentence.length - rawSentence.trimStart().length;
+    const sentenceOffset = sentStart + leadTrim;
+    const sentence = rawSentence.trim();
+    const subClauses = splitSentenceIntoSubClauses(sentence, sentenceOffset);
+
+    const fragStart = idx;
+    const fragEnd = idx + evidenceFragment.length;
+    const overlapping = subClauses
+      .map((span, index) => ({ span, index }))
+      .filter(({ span }) => span.start < fragEnd && span.end > fragStart);
+
+    if (overlapping.length > 0) {
+      let best = overlapping[0]!;
+      let bestScore = scoreFactAgainstEnglish(linkedFact, best.span.text);
+      for (const candidate of overlapping.slice(1)) {
+        const candidateScore = scoreFactAgainstEnglish(linkedFact, candidate.span.text);
+        if (candidateScore >= bestScore) {
+          best = candidate;
+          bestScore = candidateScore;
         }
       }
-      end += 1;
+      contexts.push({
+        sentence,
+        subClauses,
+        matchedIndex: best.index,
+      });
     }
 
-    clauses.push(answerText.slice(start, end).trim());
     searchFrom = idx + 1;
   }
 
-  return clauses;
+  return contexts;
 }
 
 function isClauseNegatedForFact(clause: string, fact: TutorConfirmedFact): boolean {
@@ -719,19 +1118,82 @@ function isClauseNegatedForFact(clause: string, fact: TutorConfirmedFact): boole
   return CLAUSE_NEGATION_RE.test(clause);
 }
 
-function hasThirdPartySubject(clause: string): boolean {
-  const normalized = clause.replace(LEADING_CLAUSE_ADVERBS_RE, "").trim();
+function stripLeadingConnectors(clause: string): string {
+  return clause
+    .replace(/^,\s*/, "")
+    .replace(LEADING_CLAUSE_CONNECTORS_RE, "")
+    .trim();
+}
+
+function hasThirdPartyOrUndeterminedSubject(
+  context: SentenceClauseContext,
+  attribution: TutorConfirmedFact["attribution"],
+): boolean {
+  const clause = context.subClauses[context.matchedIndex]!.text;
+  const normalized = stripLeadingConnectors(clause);
+
+  // Sujeto compuesto con otra persona ("Ana and I", "My colleague and I"): no es logro individual `yo`.
+  if (JOINT_SUBJECT_WITH_I_RE.test(normalized)) {
+    return attribution === "yo";
+  }
+
+  // Sujeto explícito de tercera persona ("My colleague...", "he...", "they...").
   if (THIRD_PARTY_SUBJECT_RE.test(normalized)) {
     return true;
   }
-  const namedMatch = NAMED_PERSON_SUBJECT_RE.exec(normalized);
-  if (namedMatch) {
-    const firstWord = namedMatch[1]!.toLowerCase();
+
+  // Sujeto por nombre propio ("Ana migrated...", "Carlos built...").
+  const properMatch = PROPER_NOUN_SUBJECT_RE.exec(normalized);
+  if (properMatch) {
+    const firstWord = properMatch[1]!.toLowerCase();
     if (!COMMON_ENGLISH_SENTENCE_STARTERS.has(firstWord)) {
       return true;
     }
   }
-  return false;
+
+  // Verbo de ayuda/delegación/observación a otra persona ("I helped Ana migrate...").
+  if (ASSISTING_OTHER_PERSON_RE.test(normalized)) {
+    return true;
+  }
+
+  // Voz pasiva ("The service was migrated by Ana" o pasiva sin agente "was migrated to Node.js").
+  if (PASSIVE_CLAUSE_RE.test(normalized)) {
+    if (attribution === "yo") {
+      return !PASSIVE_BY_ME_RE.test(normalized);
+    }
+    return !PASSIVE_BY_TEAM_RE.test(normalized);
+  }
+
+  if (attribution === "yo") {
+    // Colectivo puro no cuenta como acción individual `yo`.
+    if (EXPLICIT_COLLECTIVE_SUBJECT_RE.test(normalized)) {
+      return true;
+    }
+    // Sujeto explícito en primera persona singular ("I ...").
+    if (EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(normalized)) {
+      return false;
+    }
+    // Cláusula anafórica ("and it help reduce manual checks") precedida en la misma oración
+    // por una cláusula propia ("I ...") sin sujeto ajeno.
+    if (ANAPHORIC_OBJECT_SUBJECT_RE.test(normalized) && context.matchedIndex > 0) {
+      const prev = stripLeadingConnectors(context.subClauses[context.matchedIndex - 1]!.text);
+      if (
+        EXPLICIT_FIRST_PERSON_SUBJECT_RE.test(prev) &&
+        !ASSISTING_OTHER_PERSON_RE.test(prev) &&
+        !JOINT_SUBJECT_WITH_I_RE.test(prev)
+      ) {
+        return false;
+      }
+    }
+    // Si no se puede determinar que el sujeto es `I`, se descarta.
+    return true;
+  }
+
+  // attribution === "equipo": requiere sujeto o marca colectiva, nunca `I` en singular solo.
+  if (EXPLICIT_COLLECTIVE_SUBJECT_RE.test(normalized) || COLLECTIVE_MARKER.test(normalized)) {
+    return false;
+  }
+  return true;
 }
 
 function isTermGroundedInSource(term: string, sourceText: string): boolean {
@@ -744,7 +1206,6 @@ function isTermGroundedInSource(term: string, sourceText: string): boolean {
   if (new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "i").test(sourceText)) {
     return true;
   }
-  // Plural sencillo en siglas o términos (APIs <-> API, PostgreSQL <-> Postgres).
   if (lower.endsWith("s") && lower.length >= 3) {
     const singular = lower.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (new RegExp(`(^|[^a-z0-9])${singular}(?=$|[^a-z0-9])`, "i").test(sourceText)) {
@@ -761,7 +1222,6 @@ function isTermGroundedInSource(term: string, sourceText: string): boolean {
 function findUngroundedProperOrTechTerms(text: string, allowedSource: string): string[] {
   const ungrounded = new Set<string>();
 
-  // 1. Términos técnicos con punto, barra o símbolo (Node.js, Next.js, C#, C++, CI/CD, .NET)
   for (const match of text.matchAll(/(?<![A-Za-z0-9])(?:\.NET|[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+|[#+]{1,2}|\/[A-Za-z0-9]+))(?![A-Za-z0-9])/g)) {
     const token = match[0].replace(/[.,;:!?]+$/, "");
     if (token.length >= 2 && !isTermGroundedInSource(token, allowedSource)) {
@@ -769,7 +1229,6 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
     }
   }
 
-  // 2. Identificadores CamelCase / mixtos (PostgreSQL, TypeScript, GraphQL, RabbitMQ, FastAPI)
   for (const match of text.matchAll(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b/g)) {
     const token = match[0];
     if (!isTermGroundedInSource(token, allowedSource)) {
@@ -777,7 +1236,6 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
     }
   }
 
-  // 3. Siglas en mayúsculas (>= 2 letras, p. ej. AWS, GCP, SQL, API, SRE, JVM)
   for (const match of text.matchAll(/\b[A-Z]{2,}[A-Z0-9]*s?\b/g)) {
     const token = match[0];
     if (!isTermGroundedInSource(token, allowedSource)) {
@@ -785,7 +1243,6 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
     }
   }
 
-  // 4. Palabras capitalizadas (nombres propios / tecnologías como Elixir, Valkey, Google, Kubernetes)
   const sentences = text.split(/(?<=[.!?])\s+/);
   for (const sentence of sentences) {
     const wordMatches = [...sentence.matchAll(/\b[A-Z][a-z][A-Za-z0-9'-]*\b/g)];
@@ -805,7 +1262,6 @@ function findUngroundedProperOrTechTerms(text: string, allowedSource: string): s
     }
   }
 
-  // 5. Respaldo en minúsculas para términos técnicos, cargos y credenciales
   for (const rule of LOWERCASE_ENTITY_FALLBACKS) {
     if (rule.matchInOutput.test(text) && !rule.allowedInSource.test(allowedSource)) {
       ungrounded.add(rule.label);
@@ -1005,8 +1461,8 @@ export function validateModelReviewOutput(
       }
 
       const linkedFact = factsById.get(factId)!;
-      const enclosingClauses = findEnclosingClauses(input.answerText, evidenceFragment);
-      if (enclosingClauses.length === 0) {
+      const contexts = findEvidenceClauseContexts(input.answerText, evidenceFragment, linkedFact);
+      if (contexts.length === 0) {
         discardedIssues.push({
           code: "idea_evidence_not_literal",
           path: `${basePath}.evidenceFragment`,
@@ -1015,10 +1471,12 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Punto 1: comprobar correspondencia entre la evidencia y el hecho vinculado.
+      // Correspondencia entre evidencia/sub-cláusula y el hecho vinculado.
       const bestLinkedScore = Math.max(
         scoreFactAgainstEnglish(linkedFact, evidenceFragment),
-        ...enclosingClauses.map((clause) => scoreFactAgainstEnglish(linkedFact, clause)),
+        ...contexts.map((ctx) =>
+          scoreFactAgainstEnglish(linkedFact, ctx.subClauses[ctx.matchedIndex]!.text),
+        ),
       );
       const fragmentLinkedScore = scoreFactAgainstEnglish(linkedFact, evidenceFragment);
       const maxOtherScoreOnFragment = Math.max(
@@ -1039,11 +1497,11 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Puntos 2 y 3: evaluar negación, sujeto ajeno y atribución en la cláusula completa.
-      const nonNegatedClauses = enclosingClauses.filter(
-        (clause) => !isClauseNegatedForFact(clause, linkedFact),
+      // Negación evaluada en la sub-cláusula completa correspondiente a la evidencia.
+      const nonNegatedContexts = contexts.filter(
+        (ctx) => !isClauseNegatedForFact(ctx.subClauses[ctx.matchedIndex]!.text, linkedFact),
       );
-      if (nonNegatedClauses.length === 0) {
+      if (nonNegatedContexts.length === 0) {
         discardedIssues.push({
           code: "idea_negated_in_clause",
           path: `${basePath}.evidenceFragment`,
@@ -1052,31 +1510,23 @@ export function validateModelReviewOutput(
         return;
       }
 
-      const nonThirdPartyClauses = nonNegatedClauses.filter(
-        (clause) => !hasThirdPartySubject(clause),
+      // Sujeto determinado en la propia cláusula del verbo de la evidencia.
+      const validSubjectContexts = nonNegatedContexts.filter(
+        (ctx) => !hasThirdPartyOrUndeterminedSubject(ctx, linkedFact.attribution),
       );
-      if (nonThirdPartyClauses.length === 0) {
+      if (validSubjectContexts.length === 0) {
         discardedIssues.push({
-          code: "idea_third_party_subject",
+          code:
+            linkedFact.attribution === "equipo"
+              ? "idea_attribution_mismatch"
+              : "idea_third_party_subject",
           path: `${basePath}.evidenceFragment`,
-          detail: "Idea descartada: la cláusula atribuye la acción a un tercero ajeno.",
+          detail:
+            linkedFact.attribution === "equipo"
+              ? "Idea descartada: un hecho de equipo requiere atribución colectiva en su cláusula."
+              : "Idea descartada: el sujeto de la cláusula es ajeno o indeterminado para un hecho propio.",
         });
         return;
-      }
-
-      if (linkedFact.attribution === "equipo") {
-        const teamValid = nonThirdPartyClauses.some(
-          (clause) =>
-            !(SOLO_FIRST_PERSON_ACTION.test(clause) && !COLLECTIVE_MARKER.test(clause)),
-        );
-        if (!teamValid) {
-          discardedIssues.push({
-            code: "idea_attribution_mismatch",
-            path: `${basePath}.evidenceFragment`,
-            detail: "Idea descartada: un hecho de equipo atribuido en singular no cuenta como comunicado.",
-          });
-          return;
-        }
       }
 
       seenIdeaFactIds.add(factId);
@@ -1180,7 +1630,6 @@ export function validateModelReviewOutput(
         }
       }
 
-      // Puntos 4 y 5: ningún nombre propio o término técnico en `after` fuera de hechos o respuesta.
       const ungroundedTerms = findUngroundedProperOrTechTerms(after, correctionAllowedSource);
       if (ungroundedTerms.length > 0) {
         discardedIssues.push({
@@ -1191,22 +1640,21 @@ export function validateModelReviewOutput(
         return;
       }
 
-      // Punto 4: tampoco añadir hechos nuevos en minúsculas expandiendo la frase con contenido ajeno.
-      const beforeWords = before.trim().split(/\s+/);
-      const afterWords = after.trim().split(/\s+/);
-      if (afterWords.length > beforeWords.length + 3) {
-        const sourceTokens = new Set(extractContentTokens(correctionAllowedSource));
-        const newUngroundedWords = extractContentTokens(after).filter(
-          (tok) => !sourceTokens.has(tok),
-        );
-        if (newUngroundedWords.length >= 2) {
-          discardedIssues.push({
-            code: "correction_adds_ungrounded_facts",
-            path: `${basePath}.after`,
-            detail: "Corrección descartada: agrega contenido no presente en los hechos ni en la respuesta.",
-          });
-          return;
-        }
+      // Punto 2 (ronda 2): las palabras con significado añadidas en `after` deben existir en
+      // la respuesta, en los hechos confirmados o ser variantes idiomáticas de `before`.
+      const ungroundedWords = findUngroundedCorrectionWords(
+        before,
+        after,
+        input.answerText,
+        input.confirmedFacts,
+      );
+      if (ungroundedWords.length > 0) {
+        discardedIssues.push({
+          code: "correction_adds_ungrounded_facts",
+          path: `${basePath}.after`,
+          detail: `Corrección descartada: introduce contenido no presente en hechos ni respuesta (${ungroundedWords.join(", ")}).`,
+        });
+        return;
       }
 
       if (
@@ -1317,7 +1765,6 @@ export function validateModelReviewOutput(
       });
     }
 
-    // Regla: sin métricas ni números inventados fuera de hechos confirmados.
     for (const num of extractNumericTokens(validatedReference)) {
       if (!allowedFactNumbers.has(num)) {
         fatalIssues.push({
@@ -1328,7 +1775,6 @@ export function validateModelReviewOutput(
       }
     }
 
-    // Punto 5: nombres propios y términos técnicos deben existir en los hechos enviados (o pregunta).
     const ungroundedRefTerms = findUngroundedProperOrTechTerms(
       validatedReference,
       referenceAllowedSource,
@@ -1341,14 +1787,12 @@ export function validateModelReviewOutput(
       });
     }
 
-    // Punto 6 y atribución: cada cláusula debe corresponder a un hecho de referenceFactIds y respetar el equipo.
     if (validatedReference.length > 0 && validatedRefFactIds.length > 0) {
       const referencedFacts = validatedRefFactIds.map((id) => factsById.get(id)!);
       const referencedSourceText = referencedFacts.map((fact) => fact.text).join(" ");
       const teamFacts = referencedFacts.filter((fact) => fact.attribution === "equipo");
       const selfFacts = referencedFacts.filter((fact) => fact.attribution === "yo");
 
-      // Logros/premios/liderazgos de alto riesgo no presentes en los hechos referenciados.
       for (const rule of UNGROUNDED_ACHIEVEMENT_RULES) {
         if (rule.matchInOutput.test(validatedReference) && !rule.allowedInSource.test(referencedSourceText)) {
           fatalIssues.push({

@@ -34,13 +34,43 @@ const INLINE_SPANISH_STREET_RE =
 const INLINE_ENGLISH_STREET_RE =
   /\b\d{1,5}\s+(?:[NSEW]\.?\s+)?[A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+){0,3}\s+(?:Street|St\.|Avenue|Ave\.|Road|Rd\.|Drive|Dr\.|Lane|Ln\.|Boulevard|Blvd\.|Court|Ct\.)/gu;
 
+// Punto 3: usuario de red social junto a red o palabra de contacto (con o sin signos alrededor).
+// El lookahead negativo (?![/A-Za-z0-9._-]) preserva paquetes con ámbito como `@angular/core`,
+// y exigir una red o palabra de contacto preserva decoradores técnicos como `@Injectable`.
+const SOCIAL_NETWORK_OR_CONTACT =
+  "(?:telegram|tg|whatsapp|wa|instagram|ig|insta|twitter|discord|slack|tiktok|threads|snapchat|signal|skype|linkedin|github|gitlab|mastodon|bluesky|cont[aá]ct(?:o|ame)?|escr[ií]beme|mensaj[ea]\\w*|message|usuario|handle|dm|reach\\s+me|find\\s+me|follow\\s+me|x(?=\\s*[:\\-/(\"'«\\[]*\\s*@))";
+
+const SOCIAL_NETWORK_ONLY =
+  "(?:telegram|tg|whatsapp|wa|instagram|ig|insta|twitter|discord|slack|tiktok|threads|snapchat|signal|skype|linkedin|github|gitlab|mastodon|bluesky)";
+
+const HANDLE_CORE = "@[A-Za-z0-9_][A-Za-z0-9._-]{1,38}(?![\\/A-Za-z0-9._-])";
+
+const SOCIAL_HANDLE_AFTER_CONTEXT_RE = new RegExp(
+  `\\b${SOCIAL_NETWORK_OR_CONTACT}(?:\\s+(?:me\\s+)?(?:at|on|en|a|is|es|via|por)\\b|\\s*[:;\\-–—/]+|\\s+){1,3}(?:\\(\\s*${HANDLE_CORE}\\s*\\)|\\[\\s*${HANDLE_CORE}\\s*\\]|"${HANDLE_CORE}"|'${HANDLE_CORE}'|«${HANDLE_CORE}»|${HANDLE_CORE})`,
+  "gi",
+);
+
+const SOCIAL_HANDLE_BEFORE_NETWORK_RE = new RegExp(
+  `(?:\\(\\s*${HANDLE_CORE}\\s*\\)|\\[\\s*${HANDLE_CORE}\\s*\\]|"${HANDLE_CORE}"|'${HANDLE_CORE}'|«${HANDLE_CORE}»|${HANDLE_CORE})(?:\\s+(?:on|en|via|por)\\s+${SOCIAL_NETWORK_ONLY}\\b|\\s*\\(\\s*${SOCIAL_NETWORK_ONLY}\\s*\\)|\\s*[:\\-/]\\s*${SOCIAL_NETWORK_ONLY}\\b)`,
+  "gi",
+);
+
+export function containsSocialHandle(text: string): boolean {
+  SOCIAL_HANDLE_AFTER_CONTEXT_RE.lastIndex = 0;
+  SOCIAL_HANDLE_BEFORE_NETWORK_RE.lastIndex = 0;
+  return SOCIAL_HANDLE_AFTER_CONTEXT_RE.test(text) || SOCIAL_HANDLE_BEFORE_NETWORK_RE.test(text);
+}
+
 /**
- * Sustituye correos, teléfonos, enlaces y direcciones detectados por el filtro de `src/lib/cv/`
+ * Sustituye correos, teléfonos, enlaces, direcciones y usuarios de redes sociales detectados
  * por marcas neutras antes de enviar cualquier texto al modelo.
- * El nombre personal en la respuesta se conserva porque forma parte de presentarse.
+ * Conserva paquetes con ámbito (`@angular/core`), decoradores (`@Injectable`) y el nombre personal
+ * en la respuesta (parte de presentarse).
  */
 export function redactContactInfo(text: string): string {
-  if (!isContactInfoLine(text)) {
+  const hasCvContact = isContactInfoLine(text);
+  const hasSocial = containsSocialHandle(text);
+  if (!hasCvContact && !hasSocial) {
     return text;
   }
 
@@ -50,6 +80,12 @@ export function redactContactInfo(text: string): string {
     result = result
       .replace(INLINE_EMAIL_RE, REDACTED_EMAIL_MARKER)
       .replace(INLINE_SPLIT_EMAIL_RE, REDACTED_EMAIL_MARKER);
+  }
+
+  if (containsSocialHandle(result)) {
+    result = result
+      .replace(SOCIAL_HANDLE_AFTER_CONTEXT_RE, REDACTED_CONTACT_MARKER)
+      .replace(SOCIAL_HANDLE_BEFORE_NETWORK_RE, REDACTED_CONTACT_MARKER);
   }
 
   if (containsUrlOrSocialLink(result)) {

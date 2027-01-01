@@ -1169,8 +1169,8 @@ describe("regresión coordinación: puntos 1 a 10", () => {
               },
               {
                 before: "Write to [correo omitido]",
-                after: "You can skip sharing personal contact",
-                reason: "Evita incluir contacto personal en la respuesta.",
+                after: "You can write to [correo omitido]",
+                reason: "Mejora la claridad de la frase en inglés.",
               },
               {
                 before: "daniela@ejemplo.test",
@@ -1219,5 +1219,196 @@ describe("regresión coordinación: puntos 1 a 10", () => {
     assert.ok(!serializedRequest.includes("555-234-5678"));
     // El nombre en la respuesta se conserva porque forma parte de presentarse.
     assert.ok(serializedRequest.includes("Daniela Rios"));
+  });
+});
+
+describe("regresión coordinación 2: sujeto en sub-cláusula, corrección de contenido y usuario social", () => {
+  const COORD_FACTS = [
+    {
+      id: "f-pagos",
+      attribution: "yo" as const,
+      text: "Migré el servicio de pagos de un monolito a una API en Node.js.",
+    },
+    {
+      id: "f-indices",
+      attribution: "yo" as const,
+      text: "Agregué índices en PostgreSQL para consultas lentas.",
+    },
+    {
+      id: "f-soporte",
+      attribution: "yo" as const,
+      text: "Atiendo soporte interno a usuarios.",
+    },
+  ];
+
+  test("punto 1: descarta sujeto ajeno por nombre, conjunto, pasiva o ayuda a otra persona en su propia cláusula", () => {
+    const cases: Array<{ answerText: string; evidenceFragment: string }> = [
+      {
+        answerText: "I was there while Ana migrated the payment service to Node.js.",
+        evidenceFragment: "I was there while Ana migrated the payment service to Node.js",
+      },
+      {
+        answerText: "I was there while Ana migrated the payment service to Node.js.",
+        evidenceFragment: "migrated the payment service to Node.js",
+      },
+      {
+        answerText: "Ana and I migrated the payment service to Node.js.",
+        evidenceFragment: "Ana and I migrated the payment service to Node.js",
+      },
+      {
+        answerText: "The payment service was migrated by Ana to Node.js.",
+        evidenceFragment: "The payment service was migrated by Ana to Node.js",
+      },
+      {
+        answerText: "The payment service was migrated to Node.js.",
+        evidenceFragment: "The payment service was migrated to Node.js",
+      },
+      {
+        answerText: "I helped Ana migrate the payment service to Node.js.",
+        evidenceFragment: "I helped Ana migrate the payment service to Node.js",
+      },
+    ];
+
+    for (const item of cases) {
+      const input: TutorReviewInput = {
+        skill: "explicar-proyecto",
+        question: "Tell me about a project you worked on.",
+        confirmedFacts: COORD_FACTS,
+        answerText: item.answerText,
+      };
+      const out = validateModelReviewOutput(
+        JSON.stringify({
+          communicatedIdeas: [
+            {
+              factId: "f-pagos",
+              idea: "Migración del servicio de pagos a Node.js.",
+              evidenceFragment: item.evidenceFragment,
+            },
+          ],
+          corrections: [],
+          referenceSentenceEn: "I migrated the payment service from a monolith to a Node.js API.",
+          referenceFactIds: ["f-pagos"],
+          nextTurnTip: "Aclara siempre quién realizó cada acción técnica.",
+        }),
+        input,
+      );
+      assert.equal(out.ok, true, item.answerText);
+      assert.deepEqual(
+        out.review.communicatedIdeas,
+        [],
+        `Debió descartar la idea para: ${item.answerText} (${item.evidenceFragment})`,
+      );
+    }
+  });
+
+  test("punto 2: descarta corrección que cambia el hecho en minúsculas y acepta ajustes de idioma válidos", () => {
+    const input: TutorReviewInput = {
+      skill: "explicar-proyecto",
+      question: "Tell me about a project you worked on.",
+      confirmedFacts: COORD_FACTS,
+      answerText:
+        "I migrate the payment service to Node.js. Queries were slow so I put indexes in PostgreSQL. I support internal users.",
+    };
+
+    const out = validateModelReviewOutput(
+      JSON.stringify({
+        communicatedIdeas: [],
+        corrections: [
+          {
+            before: "I support internal users",
+            after: "I lead a department of internal support",
+            reason: "Suena más fuerte.",
+          },
+          {
+            before: "I migrate",
+            after: "I migrated",
+            reason: "Usa pasado simple.",
+          },
+          {
+            before: "I put indexes",
+            after: "I added indexes",
+            reason: "Colocación técnica más natural.",
+          },
+          {
+            before: "slow so I",
+            after: "slow, so I",
+            reason: "Añade coma antes de «so».",
+          },
+          {
+            before: "I support internal users",
+            after: "I provide support to internal users",
+            reason: "Forma idiomática natural para expresar soporte.",
+          },
+        ],
+        referenceSentenceEn:
+          "I migrated the payment service from a monolith to a Node.js API, and I handle internal user support.",
+        referenceFactIds: ["f-pagos", "f-soporte"],
+        nextTurnTip: "Revisa los tiempos verbales en pasado y la puntuación.",
+      }),
+      input,
+    );
+
+    assert.equal(out.ok, true);
+    assert.deepEqual(
+      out.review.corrections.map((c) => c.after),
+      [
+        "I migrated",
+        "I added indexes",
+        "slow, so I",
+        "I provide support to internal users",
+      ],
+    );
+    assert.ok(
+      out.discardedIssues.some((issue) => issue.code === "correction_adds_ungrounded_facts"),
+    );
+  });
+
+  test("punto 3: sustituye usuarios de redes sociales junto a red o palabra de contacto y conserva @angular/core y @Injectable", async () => {
+    const { usage } = makeUsageHarness();
+    let capturedCommand: ConverseCommandInput | undefined;
+    const provider: TutorModelProvider = {
+      mode: "fake",
+      async invoke({ commandInput }) {
+        capturedCommand = commandInput;
+        return {
+          rawText: JSON.stringify({
+            communicatedIdeas: [],
+            corrections: [],
+            referenceSentenceEn: "I handle internal user support.",
+            referenceFactIds: ["f-soporte"],
+            nextTurnTip: "Evita incluir usuarios de mensajería en la presentación.",
+          }),
+          stopReason: "tool_use",
+          units: { input_token: 350, output_token: 100 },
+          latencyMs: 10,
+        };
+      },
+    };
+
+    const service = createTutorService({ usage, provider, getConfig: () => TEST_CONFIG, log: () => {} });
+    const result = await service.reviewAttempt({
+      identity: accountIdentity("usuario-social-1")!,
+      idempotencyKey: "clave-social-001",
+      input: {
+        skill: "presentarse",
+        question: "Tell me about yourself.",
+        confirmedFacts: [
+          {
+            id: "f-soporte",
+            attribution: "yo",
+            text: "Atiendo soporte interno a usuarios (contacto: @ana_dev en telegram).",
+          },
+        ],
+        answerText:
+          "I work with @angular/core and @Injectable, and you can message me on telegram @ana_dev or «IG: @ana.dev».",
+      },
+    });
+
+    assert.equal(result.ok, true);
+    const serialized = JSON.stringify(capturedCommand);
+    assert.ok(!serialized.includes("@ana_dev"), "No debe enviar @ana_dev");
+    assert.ok(!serialized.includes("@ana.dev"), "No debe enviar @ana.dev");
+    assert.ok(serialized.includes("@angular/core"), "Debe conservar @angular/core");
+    assert.ok(serialized.includes("@Injectable"), "Debe conservar @Injectable");
   });
 });
