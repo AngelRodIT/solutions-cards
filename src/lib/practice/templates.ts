@@ -80,7 +80,7 @@ export function buildPracticeTemplate(
   if (skill === "presentarse") {
     if (isTransfer) {
       const opening = [
-        t("One experience I want to highlight is "),
+        t("One experience worth highlighting is "),
         slot("highlight", "qué experiencia quieres destacar"),
         t(". In that work, "),
       ];
@@ -108,7 +108,7 @@ export function buildPracticeTemplate(
         attributionMode,
         [...opening, ...byMode[attributionMode], ...closing],
         [
-          "One experience I want to highlight is",
+          "One experience worth highlighting is",
           subject[attributionMode],
           "It matters for this role because",
         ],
@@ -134,15 +134,15 @@ export function buildPracticeTemplate(
         return makeTemplate(
           "team",
           [
-            t("I work with my team on "),
+            t("My team works on "),
             slot("team-area", "en qué área o sistema trabaja tu equipo"),
-            t(". Together, my team "),
+            t(". Recently, my team "),
             slot("team-work", "qué hizo el equipo"),
             t(" and achieved "),
             slot("team-result", "qué resultado logró el equipo"),
             t("."),
           ],
-          ["with my team", "Together, my team", "and achieved"],
+          ["My team works on", "Recently, my team", "and achieved"],
         );
       case "mixed":
         return makeTemplate(
