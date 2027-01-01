@@ -49,8 +49,8 @@ Los PR de interfaz se integran con las mismas compuertas. El autor recibe captur
 
 El cambio se activa cuando Antigravity informa un límite de uso, no antes ni por otros fallos.
 
-1. El trabajo del coder interrumpido se conserva en su rama y su worktree. Coordinación anota en el issue el SHA, lo pendiente y la hora de reinicio si se conoce.
-2. Un delegado de Sonnet 5.6 continúa desde esa rama, con el mismo encargo y el estado recibido. Nunca trabajan dos coders en el mismo issue.
+1. **Detener.** Coordinación cancela el delegado interrumpido y cualquier otro de Antigravity que comparta la cuota. Nunca hay dos coders activos en un issue.
+2. **Preservar y traspasar.** Un delegado nuevo recibe un worktree propio y no ve los cambios sin commit del anterior. Por eso, antes de lanzarlo, Coordinación guarda en el worktree interrumpido todo lo pendiente en un commit `wip`, sin corregir código, y publica la rama. Comprueba que no quedan cambios sin guardar ni secretos, detiene los servicios locales de ese worktree y anota en el issue el SHA, lo hecho, lo pendiente, el estado de las pruebas y la hora de reinicio si se conoce. Después lanza a Sonnet 5.6 desde la rama publicada, con el mismo encargo. Sonnet trabaja en una rama local propia y publica en la misma rama remota, sin force-push. Si no había cambios, empieza en `origin/main`.
 3. Astra 6.3 revisa los PR cuya corrección o entrega haga Sonnet, con las mismas reglas de SHA, rondas y deuda. Las rondas ya consumidas cuentan.
 4. Los PR que ya tenían una revisión de Sol en curso la terminan con Sol.
 5. Al reiniciarse la cuota, los issues nuevos vuelven a Neon y Sol. Lo que empezó Sonnet lo termina Sonnet.

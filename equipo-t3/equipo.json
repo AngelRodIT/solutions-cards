@@ -9,7 +9,7 @@
   "maxConcurrentSpecialists": 4,
   "singleEditorPerFile": true,
   "oneCoderPerIssue": true,
-  "maxReviewRounds": 2,
+  "maxOrdinaryReviewRounds": 2,
   "automaticFallback": false,
   "automaticCreditPurchase": false,
   "paidApiSetup": false,
@@ -71,8 +71,16 @@
         "verdictFormat": "ASTRA APROBADO <sha> | ASTRA CAMBIOS <sha>"
       },
       "trigger": "antigravity_usage_limit",
-      "resumeFrom": "same_branch_and_worktree",
-      "onReset": "new_issues_return_to_neon_and_sol"
+      "resumeFrom": "published_remote_branch",
+      "onReset": "new_issues_return_to_neon_and_sol",
+      "handover": [
+        "cancel_interrupted_delegate",
+        "commit_wip_in_old_worktree",
+        "push_branch",
+        "stop_old_local_services",
+        "record_sha_and_pending_work_in_issue",
+        "launch_new_delegate_with_own_worktree"
+      ]
     }
   },
   "localStateIgnoredByGit": [
@@ -175,7 +183,6 @@
         "coordinacion"
       ],
       "verdictFormat": "SOL APROBADO <sha> | SOL CAMBIOS <sha>",
-      "maxRounds": 2,
       "status": "declarative",
       "adaptation": "Sustituye a Claude Sonnet 5.5, usado hasta el PR #28, por el handoff del autor del 31 de diciembre de 2026.",
       "highEffortWhen": [
@@ -193,7 +200,8 @@
         "onlyWhen": "codex_usage_limit",
         "verdictFormat": "CLAUDE APROBADO <sha> | CLAUDE CAMBIOS <sha>"
       },
-      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen."
+      "maxRoundsNote": "Revisiones ordinarias. La extraordinaria se rige por loop.extraordinaryRoundWhen.",
+      "maxOrdinaryRounds": 2
     },
     {
       "id": "investigacion",
