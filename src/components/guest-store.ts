@@ -2,13 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import {
-  GUEST_STORAGE_KEY,
   applyTypedAction,
   checkStorageAvailability,
   createEmptyGuestState,
   executeAtomicGuestTransition,
+  isStoreKey,
   isTypedAction,
-  isTypedTextKey,
   readGuestStoreMemory,
   replaceStoredGuestState,
   type AtomicTransitionOutcome,
@@ -27,6 +26,8 @@ export interface GuestStoreSnapshot {
   readonly recoveryNotice: RecoveryNotice;
   readonly deletedNotice: boolean;
   readonly storageUnavailable: boolean;
+  /** Algo recién tecleado no se aplicó porque otra pestaña lo reemplazó. */
+  readonly replacedNotice: boolean;
 }
 
 const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
@@ -35,6 +36,7 @@ const SERVER_SNAPSHOT: GuestStoreSnapshot = Object.freeze({
   recoveryNotice: null,
   deletedNotice: false,
   storageUnavailable: false,
+  replacedNotice: false,
 });
 
 const listeners = new Set<() => void>();
@@ -42,6 +44,7 @@ let memory: GuestStoreMemory | null = null;
 let clientSnapshot: GuestStoreSnapshot | null = null;
 let deletedNotice = false;
 let storageUnavailable = false;
+let replacedNotice = false;
 let writeQueue: Promise<unknown> = Promise.resolve();
 let storageListenerAttached = false;
 
@@ -63,6 +66,7 @@ function buildSnapshot(current: GuestStoreMemory): GuestStoreSnapshot {
     recoveryNotice: current.recoveryNotice,
     deletedNotice,
     storageUnavailable: storageUnavailable || current.unsaved,
+    replacedNotice,
   };
 }
 
@@ -90,6 +94,7 @@ function adopt(outcome: AtomicTransitionOutcome, cleared = false): void {
     recoveryNotice: outcome.recoveryNotice,
     unsaved: outcome.unsaved,
     typedKeys: outcome.typedKeys,
+    generation: outcome.generation,
   };
   storageUnavailable = outcome.storageUnavailable;
   if (outcome.result.valid) {
@@ -130,11 +135,7 @@ export function getLatestGuestState(): GuestPracticeState {
 }
 
 function handleStorageEvent(event: StorageEvent): void {
-  if (
-    event.key === null ||
-    event.key === GUEST_STORAGE_KEY ||
-    isTypedTextKey(event.key)
-  ) {
+  if (event.key === null || isStoreKey(event.key)) {
     syncWithStorage();
   }
 }
@@ -200,6 +201,8 @@ export function dispatchGuestAction(
       action,
     );
     adopt(outcome);
+    // Rechazar algo tecleado solo pasa si otra pestaña cambió lo que había.
+    replacedNotice ||= !outcome.result.valid;
     emitChange();
     return Promise.resolve(outcome.result);
   }
@@ -221,6 +224,11 @@ export function replaceGuestState(
   return enqueue(() =>
     replaceStoredGuestState(getBrowserStorage(), next, options),
   );
+}
+
+export function dismissReplacedNotice(): void {
+  replacedNotice = false;
+  emitChange();
 }
 
 export function clearAllGuestData(): Promise<TransitionResult> {

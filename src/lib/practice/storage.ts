@@ -570,6 +570,42 @@ function isSameData(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * Las versiones anteriores podían guardar un repaso cuyo intento no existe. Se
+ * descarta ese repaso y se conserva todo lo demás.
+ */
+function dropOrphanReviews(state: GuestPracticeState): GuestPracticeState {
+  const isOrphan = (review: NextReviewItem) =>
+    review.legacyWithoutAttempt !== true &&
+    !state.attempts.some((attempt) => attempt.id === review.lastAttemptId);
+  const entries = Object.entries(state.nextReviews);
+  const { step } = state;
+  const stepOrphan =
+    step.kind === "proximo-repaso" && isOrphan(step.nextReview);
+  if (
+    !stepOrphan &&
+    !entries.some(([, review]) => review !== undefined && isOrphan(review))
+  ) {
+    return state;
+  }
+
+  const nextReviews: Partial<Record<SkillSlug, NextReviewItem>> =
+    Object.fromEntries(
+      entries.filter(([, review]) => review && !isOrphan(review)),
+    );
+  if (stepOrphan) {
+    return { ...state, nextReviews, step: { kind: "hechos" } };
+  }
+  // Si la pantalla de resultado conserva el repaso bueno, se repone desde ella.
+  if (
+    step.kind === "proximo-repaso" &&
+    state.nextReviews[step.completedSkill] !== undefined
+  ) {
+    nextReviews[step.completedSkill] = step.nextReview;
+  }
+  return { ...state, nextReviews };
+}
+
+/**
  * La forma puede ser válida y aun así contradecirse: paso, pregunta y habilidad
  * que no cuadran, o referencias a hechos e intentos que no existen.
  */
@@ -618,9 +654,7 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
     const last = attempts.get(review.lastAttemptId);
     if (
       review.skill !== skill ||
-      (last === undefined
-        ? review.legacyWithoutAttempt !== true
-        : last.skill !== review.skill)
+      (last !== undefined && last.skill !== review.skill)
     ) {
       return "incoherent_next_review";
     }
@@ -749,7 +783,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
         state: createEmptyGuestState(),
       };
     }
-    const migrated = migrateV1ToV2(parsed.state);
+    const migrated = dropOrphanReviews(migrateV1ToV2(parsed.state));
     const incoherence = findStateIncoherence(migrated);
     if (incoherence !== null) {
       return {
@@ -777,7 +811,8 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
     };
   }
 
-  const incoherence = findStateIncoherence(parsed.state);
+  const repaired = dropOrphanReviews(parsed.state);
+  const incoherence = findStateIncoherence(repaired);
   if (incoherence !== null) {
     return {
       status: "corrupt",
@@ -795,7 +830,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
   return {
     status: "ok",
     state: {
-      ...parsed.state,
+      ...repaired,
       vacancyEditedByUser: inferredVacancyEdited,
       cvTextChangedSinceProposal:
         parsed.state.cvTextChangedSinceProposal ?? false,

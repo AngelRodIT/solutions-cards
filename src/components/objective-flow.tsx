@@ -21,6 +21,7 @@ import type {
   CvExtractionProgress,
 } from "@/lib/cv/types";
 import {
+  contentIdentity,
   evaluateCvReplacementAuthorization,
   getGuestStateReplaceToken,
   getObjectiveVacancyInputValue,
@@ -677,6 +678,7 @@ export function ObjectiveFlow() {
                           type: "UPDATE_CV_PAGE_TEXT",
                           pageNumber: page.pageNumber,
                           text: event.target.value,
+                          over: contentIdentity(state, "cv"),
                         });
                       }}
                     />
@@ -729,6 +731,7 @@ export function ObjectiveFlow() {
                   void dispatch({
                     type: "UPDATE_VACANCY",
                     vacancyText: event.target.value,
+                    over: contentIdentity(state, "vacancy"),
                   })
                 }
               />

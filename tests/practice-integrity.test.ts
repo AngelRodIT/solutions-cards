@@ -788,8 +788,6 @@ test("5: toda referencia del estado a otro dato tiene que existir y cuadrar", ()
 
   type Draft = ReturnType<typeof JSON.parse>;
   const cases: Array<[GuestPracticeState, (d: Draft) => void]> = [
-    [later, (d) => (d.nextReviews.presentarse.lastAttemptId = "no-existe")],
-    [done, (d) => (d.nextReviews.presentarse.lastAttemptId = "no-existe")],
     [later, (d) => (d.nextReviews.presentarse.factsVersion = 999)],
     [later, (d) => (d.attempts[0].factsVersion = 999)],
     [later, (d) => (d.step.question.factsVersion = 999)],
@@ -806,6 +804,29 @@ test("5: toda referencia del estado a otro dato tiene que existir y cuadrar", ()
     mutate(draft);
     assert.equal(statusOf(draft), "corrupt", String(mutate));
   }
+});
+
+test("5: un repaso que apunta a un intento inexistente no se carga como válido", () => {
+  const done = completed();
+  const later = apply(done, { type: "SELECT_SKILL", skill: "presentarse" });
+  const orphaned = (state: GuestPracticeState) => {
+    const draft = JSON.parse(JSON.stringify(state));
+    draft.nextReviews.presentarse.lastAttemptId = "no-existe";
+    return deserializeGuestState(
+      JSON.stringify({ schemaVersion: GUEST_SCHEMA_VERSION, state: draft }),
+    );
+  };
+
+  // Se descarta solo ese repaso
+  const dropped = orphaned(later);
+  assert.equal(dropped.status, "ok");
+  assert.deepEqual(dropped.state.nextReviews, {});
+  assert.equal(dropped.state.attempts.length, later.attempts.length);
+
+  // En la pantalla de resultado hay una copia buena y se repone
+  const restored = orphaned(done);
+  assert.equal(restored.status, "ok");
+  assert.deepEqual(restored.state.nextReviews, done.nextReviews);
 });
 
 test("5: un repaso sin intento heredado de la versión 1 sigue cargando tras guardarse", () => {

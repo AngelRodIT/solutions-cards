@@ -98,7 +98,7 @@ const SOMEONE_ELSE: readonly RegExp[] = [
 ];
 
 const REDUCED = "reduced|reducing|cut|lowered|improved|decreased";
-const RESPONSE_TIME = /\b(response\s+times?|latency)\b/i;
+const RESPONSE_TIME = /(?:response\s+times?|latency)(?![\w'’-])/;
 
 const SAMPLE_FACT_ID_SET = new Set<string>(Object.values(FACT_IDS));
 
@@ -146,7 +146,9 @@ function buildCuratedFactSegment(
       evidenceRule: {
         agent: "self",
         predicate: selfDid("migrat(?:ed|e|ing)|moved|transitioned|rebuilt"),
-        object: [/\bpayments?\b/i],
+        object: [
+          /payments?(?:\s+processing)?(?:\s+(?:service|api|system|monolith|backend|platform|module|app|application|microservice|gateway))?(?![\w'’-])/,
+        ],
         context: [/\b(node(?:\.js)?|api|monolith)\b/i],
         forbiddenPatterns: [
           negated("migrat\\w*|mov\\w+|transition\\w*|rebuil\\w+"),
@@ -164,7 +166,7 @@ function buildCuratedFactSegment(
       evidenceRule: {
         agent: "self",
         predicate: selfDid("added|created|built|implemented|introduced"),
-        object: [/\bindex(?:es)?\b/i],
+        object: [/index(?:es)?(?![\w'’-])/],
         context: [
           /\b(?:slow\s+quer(?:y|ies)|quer(?:y|ies)\s+(?:were|was|became)\s+slow)\b/i,
           /\bpostgres(?:ql)?\b/i,
@@ -388,6 +390,11 @@ const NOT_A_CLAIM: readonly RegExp[] = [
 const OBJECT_LEAD_IN =
   "^\\s*(?:(?:the|a|an|our|my|its|some|several|new|few|two|three|four|five|all|missing|composite|average|overall|main|entire|whole|legacy|old|api|server|service|database|sql|postgres(?:ql)?|query|page|load|p9\\d)\\s+){0,4}";
 
+// Tras el objeto solo puede venir el final o un complemento: si sigue otro
+// sustantivo («response time targets»), el objeto es otro.
+const OBJECT_END_RE =
+  /^(?:[.!]*$|\s+(?:by|in|on|at|for|of|from|to|with|without|across|since|during|using|under|over|after|before|until|into|per|around|about|within|significantly|considerably|substantially|successfully|greatly|drastically|too|also|myself|last|this|next|yesterday|recently|as\s+well|a\s+lot)\b(?!-)|\s+\d)/i;
+
 /** Sin verbo, sin gerundio y sin nombres propios no hay a quién atribuirlo. */
 function isPlainPhrase(text: string): boolean {
   return (
@@ -406,13 +413,20 @@ function isSubjectClause(clause: string, rule: EvidenceRule): boolean {
   }
   const before = clause.slice(0, match.index).trim();
   const after = clause.slice(match.index + match[0].length);
-  return (
-    isPlainPhrase(before) &&
-    !VERB_RE.test(after) &&
-    rule.object.every((pattern) =>
-      new RegExp(`${OBJECT_LEAD_IN}(?:${pattern.source})`, "i").test(after),
-    )
-  );
+  if (!isPlainPhrase(before) || VERB_RE.test(after)) {
+    return false;
+  }
+  // Sin objeto aparte, el predicado ya lo incluye y lo que sigue es su cola.
+  if (rule.object.length === 0) {
+    return OBJECT_END_RE.test(after);
+  }
+  return rule.object.every((pattern) => {
+    const found = new RegExp(
+      `${OBJECT_LEAD_IN}(?:${pattern.source})`,
+      "i",
+    ).exec(after);
+    return found !== null && OBJECT_END_RE.test(after.slice(found[0].length));
+  });
 }
 
 /** Otra cláusula solo vale si no puede estar hablando de otra persona. */

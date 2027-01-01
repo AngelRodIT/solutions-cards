@@ -1,4 +1,8 @@
-import { freshId, transitionGuestState } from "./machine.ts";
+import {
+  contentIdentity,
+  freshId,
+  transitionGuestState,
+} from "./machine.ts";
 import { GUEST_STORAGE_KEY, type StorageLike } from "./storage.ts";
 import { isSupportLevelId } from "./support.ts";
 import type { GuestAction, GuestPracticeState } from "./types.ts";
@@ -21,11 +25,19 @@ export type TypedAction = Extract<
 >;
 
 const TYPED_KEY_PREFIX = `${GUEST_STORAGE_KEY}.typed.`;
+const GENERATION_KEY = `${GUEST_STORAGE_KEY}.generation`;
 // campo#momento-azar
 const TYPED_KEY_RE = /^([a-z]+(?:\.\d+)?)#(\d+)-/;
 
 export function isTypedTextKey(key: string): boolean {
   return key.startsWith(TYPED_KEY_PREFIX);
+}
+
+/** Claves cuyo cambio en otra pestaña obliga a releer lo guardado. */
+export function isStoreKey(key: string): boolean {
+  return (
+    key === GUEST_STORAGE_KEY || key === GENERATION_KEY || isTypedTextKey(key)
+  );
 }
 
 export function isTypedAction(action: GuestAction): action is TypedAction {
@@ -54,24 +66,57 @@ function fieldOf(action: TypedAction): string {
 }
 
 /**
- * Qué versión del campo se estaba editando: si una preparación nueva lo
- * reemplaza, lo tecleado sobre la anterior ya no se aplica. El borrador y el
- * apoyo se atan a su turno, que no se repite.
+ * Ata lo tecleado a lo que la persona tenía delante: la identidad del CV, la
+ * vacante o las respuestas, y el turno del borrador. Si ya no es lo que hay, la
+ * máquina lo rechaza.
  */
-function scopeOf(
+export function bindToContent(
   action: TypedAction,
-  state: GuestPracticeState,
-): string | undefined {
+  seen: GuestPracticeState,
+): TypedAction {
+  const turnId = "turnId" in seen.step ? seen.step.turnId : undefined;
   switch (action.type) {
     case "UPDATE_DRAFT":
     case "CHANGE_SUPPORT":
-      return undefined;
+      return { ...action, turnId: action.turnId ?? turnId };
     case "UPDATE_VACANCY":
-      return state.scopes?.vacancy;
+      return {
+        ...action,
+        over: action.over ?? contentIdentity(seen, "vacancy"),
+      };
     case "UPDATE_GUIDED_ANSWER":
-      return state.scopes?.guided;
+      return {
+        ...action,
+        over: action.over ?? contentIdentity(seen, "guided"),
+      };
     case "UPDATE_CV_PAGE_TEXT":
-      return state.scopes?.cv;
+      return { ...action, over: action.over ?? contentIdentity(seen, "cv") };
+  }
+}
+
+/**
+ * Marca lo guardado desde el último borrado. «Borrar» la elimina con todo, así
+ * que una pestaña que la recuerda sabe que lo suyo ya no existe.
+ */
+export function readGeneration(storage: StorageLike): string | null {
+  try {
+    return storage.getItem(GENERATION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function ensureGeneration(storage: StorageLike): string | null {
+  const existing = readGeneration(storage);
+  if (existing !== null) {
+    return existing;
+  }
+  const created = freshId();
+  try {
+    storage.setItem(GENERATION_KEY, created);
+    return created;
+  } catch {
+    return null;
   }
 }
 
@@ -110,6 +155,7 @@ function toActions(
   entry: Record<string, unknown>,
 ): readonly TypedAction[] {
   const turnId = typeof entry.turnId === "string" ? entry.turnId : undefined;
+  const over = typeof entry.over === "string" ? entry.over : undefined;
   switch (entry.type) {
     case "UPDATE_DRAFT":
       return typeof entry.draft === "string"
@@ -125,12 +171,12 @@ function toActions(
         : [];
     case "UPDATE_VACANCY":
       return typeof entry.vacancyText === "string"
-        ? [{ type: entry.type, vacancyText: entry.vacancyText }]
+        ? [{ type: entry.type, vacancyText: entry.vacancyText, over }]
         : [];
     case "UPDATE_GUIDED_ANSWER":
       return (entry.index === 0 || entry.index === 1 || entry.index === 2) &&
         typeof entry.text === "string"
-        ? [{ type: entry.type, index: entry.index, text: entry.text }]
+        ? [{ type: entry.type, index: entry.index, text: entry.text, over }]
         : [];
     case "UPDATE_CV_PAGE_TEXT":
       return typeof entry.pageNumber === "number" &&
@@ -140,6 +186,7 @@ function toActions(
               type: entry.type,
               pageNumber: entry.pageNumber,
               text: entry.text,
+              over,
             },
           ]
         : [];
@@ -164,14 +211,15 @@ function applyEntry(
       string,
       unknown
     > | null;
-    if (entry === null) {
+    // Escrita antes de un borrado que no llegó a verla
+    if (
+      entry === null ||
+      (entry.generation ?? null) !== readGeneration(storage)
+    ) {
       return null;
     }
     let next: GuestPracticeState | null = null;
     for (const action of toActions(entry)) {
-      if (entry.scope !== scopeOf(action, state)) {
-        return null;
-      }
       const result = transitionGuestState(next ?? state, action);
       if (result.valid) {
         next = result.state;
@@ -222,6 +270,7 @@ export function writeTypedText(
   action: TypedAction,
   next: GuestPracticeState,
   incorporated: readonly string[],
+  generation: string | null,
 ): { readonly written: boolean; readonly keys: readonly string[] } {
   const field = fieldOf(action);
   const previous = incorporated.filter((key) => parseKey(key)?.field === field);
@@ -236,7 +285,7 @@ export function writeTypedText(
   const key = `${TYPED_KEY_PREFIX}${field}#${at}-${freshId()}`;
   const entry = JSON.stringify({
     ...action,
-    scope: scopeOf(action, next),
+    generation: generation ?? undefined,
     seen:
       action.type === "CHANGE_SUPPORT" && "maxSupportSeen" in next.step
         ? next.step.maxSupportSeen

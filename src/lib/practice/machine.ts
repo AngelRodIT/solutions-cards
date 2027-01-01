@@ -64,6 +64,22 @@ export function freshScopes(
   };
 }
 
+/** Qué CV, vacante o respuestas hay ahora; cambia cuando se reemplazan. */
+export function contentIdentity(
+  state: GuestPracticeState,
+  group: ScopeGroup,
+): string {
+  return state.scopes?.[group] ?? "initial";
+}
+
+function writesOverReplaced(
+  state: GuestPracticeState,
+  group: ScopeGroup,
+  over: string | undefined,
+): boolean {
+  return over !== undefined && over !== contentIdentity(state, group);
+}
+
 function isImportablePage(page: number | undefined): page is number {
   return (
     page !== undefined &&
@@ -665,6 +681,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_VACANCY": {
+      if (writesOverReplaced(state, "vacancy", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       const normalized = normalizeVacancyText(action.vacancyText);
       const targetRole = deriveTargetRoleLabel(normalized);
       if (
@@ -753,6 +772,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_CV_PAGE_TEXT": {
+      if (writesOverReplaced(state, "cv", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       if (state.caseId !== "custom" || state.cvPages.length === 0) {
         return invalid(state, "no_cv_text");
       }
@@ -831,6 +853,9 @@ export function transitionGuestState(
     }
 
     case "UPDATE_GUIDED_ANSWER": {
+      if (writesOverReplaced(state, "guided", action.over)) {
+        return invalid(state, "content_replaced");
+      }
       const nextAnswers: [string, string, string] = [
         state.guidedAnswers[0],
         state.guidedAnswers[1],

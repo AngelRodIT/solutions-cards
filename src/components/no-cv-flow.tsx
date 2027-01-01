@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { GUIDED_QUESTIONS } from "@/lib/cv/facts";
 import { MAX_GUIDED_ANSWER_LENGTH } from "@/lib/cv/limits";
+import { contentIdentity } from "@/lib/practice";
 import { useGuestPractice } from "./guest-store";
 import { ArrowIcon, IllustrationArt } from "./icons";
 import { RouteHeading } from "./route-heading";
@@ -161,6 +162,7 @@ export function NoCvFlow() {
                   type: "UPDATE_GUIDED_ANSWER",
                   index: questionIndex,
                   text: event.target.value,
+                  over: contentIdentity(state, "guided"),
                 });
               }}
             />

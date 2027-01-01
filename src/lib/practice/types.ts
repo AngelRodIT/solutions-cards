@@ -262,6 +262,7 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_VACANCY";
+      readonly over?: string;
       readonly vacancyText: string;
     }
   | {
@@ -273,6 +274,8 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_CV_PAGE_TEXT";
+      /** Identidad del contenido sobre el que se escribió. */
+      readonly over?: string;
       readonly pageNumber: number;
       readonly text: string;
     }
@@ -282,6 +285,7 @@ export type GuestAction =
     }
   | {
       readonly type: "UPDATE_GUIDED_ANSWER";
+      readonly over?: string;
       readonly index: 0 | 1 | 2;
       readonly text: string;
     }
@@ -386,6 +390,7 @@ export type InvalidTransitionReason =
   | "stale_question"
   | "storage_busy"
   | "fact_changed_elsewhere"
+  | "content_replaced"
   | "clear_failed"
   | "save_failed"
   | "invalid_state";

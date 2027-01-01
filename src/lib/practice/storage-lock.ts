@@ -15,7 +15,10 @@ import {
 } from "./machine.ts";
 import {
   applyTypedText,
+  bindToContent,
+  ensureGeneration,
   isTypedAction,
+  readGeneration,
   removeTypedText,
   writeTypedText,
   type TypedAction,
@@ -64,6 +67,8 @@ export interface GuestStoreMemory {
   readonly unsaved: boolean;
   /** Claves tecleadas que ya están en `state`: las únicas que puede retirar. */
   readonly typedKeys: readonly string[];
+  /** Marca del almacén al leer; si cambia, lo leído se borró. */
+  readonly generation: string | null;
 }
 
 export interface AtomicTransitionOutcome extends GuestStoreMemory {
@@ -101,6 +106,13 @@ export function readGuestStoreMemory(
   return {
     state: typed.state,
     typedKeys: typed.keys,
+    // Quien ve datos guardados antes de que existiera la marca, la estrena.
+    generation:
+      storage === null
+        ? null
+        : typeof raw === "string"
+          ? ensureGeneration(storage)
+          : readGeneration(storage),
     raw,
     // Si no se puede ni leer, no hay datos que dar por corruptos.
     recoveryNotice:
@@ -125,6 +137,7 @@ function applyInMemory(
     recoveryNotice: memory.recoveryNotice,
     unsaved: memory.unsaved,
     typedKeys: memory.typedKeys,
+    generation: memory.generation,
     storageUnavailable: true,
   };
 }
@@ -143,15 +156,26 @@ export function applyTypedAction(
     raw === undefined || raw === memory.raw
       ? memory
       : readGuestStoreMemory(storage);
-  const result = transitionGuestState(current.state, action);
+  // Otra pestaña borró lo que esta tenía delante: no se vuelve a escribir.
+  const erased =
+    (memory.generation !== null &&
+      readGeneration(storage) !== memory.generation) ||
+    (typeof memory.raw === "string" && raw === null);
+  if (erased) {
+    return refused(readGuestStoreMemory(storage), "content_replaced");
+  }
+  const bound = bindToContent(action, memory.state);
+  const result = transitionGuestState(current.state, bound);
   if (!result.valid || result.state === current.state) {
     return { ...current, result, storageUnavailable: current.unsaved };
   }
+  const generation = ensureGeneration(storage);
   const { written, keys } = writeTypedText(
     storage,
-    action,
+    bound,
     result.state,
     current.typedKeys,
+    generation,
   );
   const unsaved = current.unsaved || !written;
   return {
@@ -159,6 +183,7 @@ export function applyTypedAction(
     result,
     state: result.state,
     typedKeys: keys,
+    generation,
     unsaved,
     storageUnavailable: unsaved,
   };
@@ -219,6 +244,7 @@ function removeGuestData(
     recoveryNotice: null,
     unsaved: false,
     typedKeys: [],
+    generation: null,
     storageUnavailable: false,
   };
 }
@@ -345,6 +371,7 @@ function readApplyWrite(
   }
   return {
     typedKeys: written ? [] : current.typedKeys,
+    generation: written ? ensureGeneration(storage) : current.generation,
     result,
     state: result.state,
     raw: written ? readRaw(storage) : raw,

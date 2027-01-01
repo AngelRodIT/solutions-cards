@@ -8,6 +8,7 @@ import {
   AMBIGUOUS_FACT_SOURCE_TEXT,
   MAX_FACT_LENGTH,
   canProceedFromFacts,
+  contentIdentity,
   getConfirmedFacts,
   getFactsScreenPolicy,
   getRouteForStep,
@@ -496,6 +497,7 @@ export function FactsFlow() {
                             type: "UPDATE_CV_PAGE_TEXT",
                             pageNumber: page.pageNumber,
                             text: event.target.value,
+                            over: contentIdentity(state, "cv"),
                           });
                         }}
                       />

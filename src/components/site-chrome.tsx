@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DeleteDataControl } from "./delete-data-control";
-import { useGuestPractice } from "./guest-store";
+import { dismissReplacedNotice, useGuestPractice } from "./guest-store";
 import { BrandLogo, UserIcon } from "./icons";
 
 function isObjectivePath(pathname: string): boolean {
@@ -93,6 +93,24 @@ export function StorageUnavailableBanner() {
     <div className="note alert storage-banner" role="status">
       <strong>Almacenamiento no disponible:</strong> puedes seguir practicando,
       pero tu avance no se guardará si recargas o cierras esta pestaña.
+    </div>
+  );
+}
+
+export function ContentReplacedNotice() {
+  const { replacedNotice } = useGuestPractice();
+
+  if (!replacedNotice) {
+    return null;
+  }
+
+  return (
+    <div className="note alert storage-banner" role="alert">
+      <strong>Otra pestaña cambió tu preparación:</strong> lo último que
+      escribiste aquí no se aplicó. Revisa lo que ves antes de seguir.{" "}
+      <button type="button" className="link" onClick={dismissReplacedNotice}>
+        Entendido
+      </button>
     </div>
   );
 }
