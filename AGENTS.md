@@ -8,6 +8,8 @@ La coordinación multiagente en T3 se rige por [la metodología del proyecto](do
 
 Para módulos, datos y adaptadores, usa [la arquitectura](docs/desarrollo/arquitectura.md). Los contratos son diseño pendiente de implementar, no funciones existentes.
 
+Para la interfaz, parte de [la base de diseño elegida](docs/diseno/README.md). Las alternativas guardadas allí son referencia, no decisiones.
+
 Azure permanece en standby hasta resolver cuenta y reglas del concurso. El [plan de reactivación](docs/desarrollo/plan.md#reactivación-de-la-voz) define la evidencia necesaria. Avanza con el recorrido por texto sin fabricar evaluación oral.
 
 Para inicializar backend, autenticación, datos o despliegue, lee la skill `aws-amplify` instalada. Este proyecto usa Gen 3. Conserva la evidencia de instalación y uso de la skill indicada en el plan.
