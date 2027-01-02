@@ -14,6 +14,7 @@ import {
   signIn,
   signOut,
 } from "../../../src/lib/account/server.ts";
+import { createInitialGuestState } from "../../../src/lib/practice/index.ts";
 import { apply, practicedSampleState, practicedState } from "./fixtures.ts";
 
 function localStack(): { endpoint: string; mail_port: number } {
@@ -505,6 +506,70 @@ test("el uso normal no pide confirmación", async () => {
     { type: "ADD_CUSTOM_FACT", text: "Documenté el servicio.", confirmImmediately: true },
   ]);
   assert.equal((await save(kika, historyFromGuestState(extended))).status, 200);
+});
+
+test("descartar un hecho del ejemplo, practicar, restaurarlo y confirmarlo guarda sin pedir confirmación", async () => {
+  const mara = await createPerson("mara");
+  created.push(mara);
+  const practiced = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo" },
+    { type: "DISCARD_FACT", factId: "payments-migration" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "presentarse" },
+    { type: "UPDATE_DRAFT", draft: "I have worked as a backend developer since 2021." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "db-restore-1" },
+  ]);
+  assert.equal((await save(mara, historyFromGuestState(practiced))).status, 200);
+
+  const restored = apply(practiced, [
+    { type: "RESTORE_FACT", factId: "payments-migration" },
+    { type: "CONFIRM_FACT", factId: "payments-migration" },
+  ]);
+  const restoredHistory = historyFromGuestState(restored)!;
+  assert.equal((await save(mara, restoredHistory)).status, 200);
+  assert.deepEqual((await saved(mara)).map(comparable), [comparable(restoredHistory)]);
+});
+
+test("restaurar el hecho ambiguo descartado como logro del equipo guarda sin pedir confirmación", async () => {
+  const omar = await createPerson("omar");
+  created.push(omar);
+  const discarded = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "descartar" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { type: "UPDATE_DRAFT", draft: "I migrated the payments service." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "db-ambiguous-1" },
+  ]);
+  assert.equal((await save(omar, historyFromGuestState(discarded))).status, 200);
+
+  const restoredAsTeam = apply(discarded, [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo", abandonUnfinishedCycle: true },
+  ]);
+  const restoredHistory = historyFromGuestState(restoredAsTeam)!;
+  assert.equal((await save(omar, restoredHistory)).status, 200);
+  assert.deepEqual((await saved(omar)).map(comparable), [comparable(restoredHistory)]);
+});
+
+test("sin versión, reasignar un repaso guardado a otro intento exige confirmación", async () => {
+  const nora = await createPerson("nora");
+  created.push(nora);
+  assert.equal((await save(nora, history)).status, 200);
+
+  const [review] = history.repasos;
+  assert.ok(review);
+  const otherAttempt = history.intentos.find(
+    (attempt) => attempt.habilidad === review.habilidad && attempt.id !== review.intentoId,
+  );
+  assert.ok(otherAttempt);
+
+  const reassigned: SavedHistory = {
+    ...history,
+    repasos: [{ ...review, intentoId: otherAttempt.id }],
+  };
+  const version = await conflict(await save(nora, reassigned));
+  assert.deepEqual((await saved(nora)).map(comparable), [comparable(history)]);
+  assert.equal((await save(nora, reassigned, { version })).status, 200);
+  assert.deepEqual((await saved(nora)).map(comparable), [comparable(reassigned)]);
 });
 
 test("si la sesión cambió de cuenta, no lee, guarda ni borra", async () => {

@@ -32,3 +32,23 @@
   display: block;
   margin-top: 14px;
 }
+
+.headerLink {
+  max-width: 100%;
+}
+
+.headerLink[aria-current="page"] {
+  box-shadow: inset 0 -3px var(--red);
+  color: var(--ink);
+}
+
+.headerSignedIn {
+  color: var(--ink);
+}
+
+.headerLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 24ch;
+}
