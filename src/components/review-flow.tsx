@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  getRouteForStep,
   getSupportLabel,
   nextReducedSupport,
   resolveAccessibleRoute,
@@ -16,6 +17,8 @@ import { TemplateLine } from "./template-line";
 export function ReviewFlow() {
   const router = useRouter();
   const { hydrated, state, dispatch } = useGuestPractice();
+  const [busy, setBusy] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
 
   const accessibleRoute = resolveAccessibleRoute("/revision", state);
 
@@ -52,25 +55,43 @@ export function ReviewFlow() {
   const hasReference = review.referenceSentenceEn.length > 0;
 
   async function handleNextStep() {
-    if (revisionStep.fromTurn === "intento") {
-      const result = await dispatch({ type: "START_RETRY" });
-      if (result.valid) {
-        router.push("/practica");
-      }
+    if (busy) {
       return;
     }
+    setBusy(true);
+    setStepError(null);
 
-    if (revisionStep.fromTurn === "reintento") {
-      const result = await dispatch({ type: "START_TRANSFER" });
+    try {
+      const action =
+        revisionStep.fromTurn === "intento"
+          ? ({ type: "START_RETRY" } as const)
+          : revisionStep.fromTurn === "reintento"
+            ? ({ type: "START_TRANSFER" } as const)
+            : ({ type: "COMPLETE_PRACTICE" } as const);
+      const targetRoute =
+        action.type === "COMPLETE_PRACTICE" ? "/resultado" : "/practica";
+
+      const result = await dispatch(action);
       if (result.valid) {
-        router.push("/practica");
+        router.push(targetRoute);
+        return;
       }
-      return;
-    }
 
-    const result = await dispatch({ type: "COMPLETE_PRACTICE" });
-    if (result.valid) {
-      router.push("/resultado");
+      if (result.reason === "tutor_failed") {
+        setStepError(
+          "No pudimos preparar el siguiente paso por un fallo del servicio. Tu intento se conserva y tu próximo repaso no cambió; inténtalo de nuevo.",
+        );
+      } else if (result.reason === "storage_busy") {
+        setStepError("Otra pestaña está guardando. Inténtalo de nuevo.");
+      } else {
+        router.replace(getRouteForStep(result.lastValidStep));
+      }
+    } catch {
+      setStepError(
+        "No pudimos avanzar en este momento. Tu intento sigue guardado y tu próximo repaso no cambió.",
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -216,13 +237,20 @@ export function ReviewFlow() {
             <p>{review.nextTurnTip}</p>
           </div>
 
+          {stepError !== null && (
+            <p className="small" role="alert">
+              {stepError}
+            </p>
+          )}
+
           <div className="actions actions-flush">
             <button
               type="button"
               className="primary"
+              disabled={busy}
               onClick={handleNextStep}
             >
-              {nextActionLabel} <ArrowIcon />
+              {busy ? "Continuando…" : nextActionLabel} <ArrowIcon />
             </button>
           </div>
         </div>

@@ -144,6 +144,10 @@ export function PracticeFlow() {
       router.replace("/hechos");
     } else if (result.reason === "empty_attempt") {
       setSubmitError("Escribe tu respuesta en inglés antes de enviarla.");
+    } else if (result.reason === "tutor_failed") {
+      setSubmitError(
+        "No pudimos revisar tu respuesta por un fallo del servicio. Tu borrador sigue aquí y tu próximo repaso no cambió; inténtalo de nuevo.",
+      );
     } else if (result.reason === "storage_busy") {
       setSubmitError("Otra pestaña está guardando. Vuelve a enviar.");
     }
