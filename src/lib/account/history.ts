@@ -2,6 +2,7 @@ import { stripContactFragments } from "../cv/contact-filter.ts";
 import { MAX_TARGET_ROLE_DISPLAY_LENGTH } from "../cv/limits.ts";
 import { deriveTargetRoleLabel } from "../cv/validation.ts";
 import {
+  FACT_IDS,
   MAX_DRAFT_LENGTH,
   MAX_FACT_LENGTH,
   canProceedFromFacts,
@@ -374,6 +375,57 @@ function clean(value: string, max: number): string {
   return value.replaceAll("\u0000", "").slice(0, max).toWellFormed();
 }
 
+const SAMPLE_FACT_IDS = new Set<string>(Object.values(FACT_IDS));
+
+function attributionSubsets(
+  facts: readonly PracticeFact[],
+): readonly (readonly PracticeFact[])[] {
+  const team = facts.filter((fact) => fact.attribution === "equipo");
+  const individual = facts.filter((fact) => fact.attribution !== "equipo");
+  return [team, individual].filter(
+    (subset) => subset.length > 0 && subset.length < facts.length,
+  );
+}
+
+/**
+ * Subconjuntos de los hechos confirmados actuales que pueden haber originado una
+ * revisión del tutor simulado: nunca incluye hechos descartados ni textos antiguos.
+ */
+function candidateFactSubsets(
+  state: GuestPracticeState,
+  confirmedFacts: readonly PracticeFact[],
+): readonly (readonly PracticeFact[])[] {
+  if (confirmedFacts.length === 0) return [[]];
+  const subsets: (readonly PracticeFact[])[] = [confirmedFacts];
+  if (state.caseId !== "daniela-rios") {
+    subsets.push(...attributionSubsets(confirmedFacts));
+    return subsets;
+  }
+
+  const sample = confirmedFacts.filter((fact) => SAMPLE_FACT_IDS.has(fact.id));
+  const other = confirmedFacts.filter((fact) => !SAMPLE_FACT_IDS.has(fact.id));
+  const total = 1 << sample.length;
+  for (let mask = 1; mask < total; mask += 1) {
+    if (mask === total - 1 && other.length === 0) continue;
+    const subset: PracticeFact[] = [];
+    for (let index = 0; index < sample.length; index += 1) {
+      if ((mask & (1 << index)) !== 0) subset.push(sample[index]!);
+    }
+    subsets.push(subset);
+  }
+  if (other.length > 0) {
+    subsets.push(other, ...attributionSubsets(other));
+  }
+  return subsets;
+}
+
+function sameCorrection(
+  a: AttemptReview["corrections"][number],
+  b: AttemptReview["corrections"][number],
+): boolean {
+  return a.before === b.before && a.after === b.after && a.reason === b.reason;
+}
+
 /** La revisión que el tutor simulado daría hoy, solo con los hechos confirmados. */
 function reviewWithCurrentFacts(
   attempt: PracticeAttempt,
@@ -401,41 +453,56 @@ function reviewWithCurrentFacts(
 /**
  * Quita de la revisión lo que venga de un hecho que ya no está confirmado. Las ideas y los
  * hechos sin traducir son texto de hechos. La referencia, el consejo y las correcciones se
- * conservan si los hechos no cambiaron o si salen igual de los confirmados de ahora.
+ * conservan si los hechos no cambiaron o si salen igual de algún subconjunto de los
+ * confirmados actuales (por ejemplo, si después solo se añadió o restauró otro hecho).
  */
 function reviewToSave(
   attempt: PracticeAttempt,
   state: GuestPracticeState,
   confirmedFacts: readonly PracticeFact[],
+  factSubsets: readonly (readonly PracticeFact[])[],
 ): AttemptReview {
   const { review } = attempt;
   const confirmed = new Set(confirmedFacts.map((fact) => fact.text.trim()));
   const unchanged = attempt.factsVersion === state.factsVersion;
-  const now =
-    !unchanged && review.tutorMode === "simulated"
-      ? reviewWithCurrentFacts(attempt, state, confirmedFacts)
-      : null;
-  const corrections = review.corrections.filter(
-    (item) =>
-      unchanged ||
-      now?.corrections.some(
-        (other) =>
-          other.before === item.before &&
-          other.after === item.after &&
-          other.reason === item.reason,
-      ),
-  );
+  let keepReference = unchanged || review.referenceSentenceEn === "";
+  let keepTip = unchanged || review.nextTurnTip === "";
+  const matchedCorrections = new Set<number>();
+
+  if (!unchanged && review.tutorMode === "simulated") {
+    for (const subset of factSubsets) {
+      if (keepReference && keepTip && matchedCorrections.size === review.corrections.length) {
+        break;
+      }
+      const candidate = reviewWithCurrentFacts(attempt, state, subset);
+      if (!keepReference && candidate.referenceSentenceEn === review.referenceSentenceEn) {
+        keepReference = true;
+      }
+      if (!keepTip && candidate.nextTurnTip === review.nextTurnTip) {
+        keepTip = true;
+      }
+      review.corrections.forEach((item, index) => {
+        if (
+          !matchedCorrections.has(index) &&
+          candidate.corrections.some((other) => sameCorrection(other, item))
+        ) {
+          matchedCorrections.add(index);
+        }
+      });
+    }
+  }
+
+  const corrections = unchanged
+    ? review.corrections
+    : review.corrections.filter((_, index) => matchedCorrections.has(index));
   return {
     ...review,
     outcomeKind: corrections.length > 0 ? review.outcomeKind : "reference_comparison",
     communicatedIdeas: review.communicatedIdeas.filter((item) => confirmed.has(item.idea.trim())),
     corrections,
-    referenceSentenceEn:
-      unchanged || now?.referenceSentenceEn === review.referenceSentenceEn
-        ? review.referenceSentenceEn
-        : "",
+    referenceSentenceEn: keepReference ? review.referenceSentenceEn : "",
     untranslatedFacts: review.untranslatedFacts.filter((fact) => confirmed.has(fact.trim())),
-    nextTurnTip: unchanged || now?.nextTurnTip === review.nextTurnTip ? review.nextTurnTip : "",
+    nextTurnTip: keepTip ? review.nextTurnTip : "",
   };
 }
 
@@ -512,6 +579,7 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
     pagina: fact.sourcePage ?? null,
   }));
   const confirmedFacts = getConfirmedFacts(state.facts);
+  const factSubsets = candidateFactSubsets(state, confirmedFacts);
   const appliedReviewIds = new Set(
     Object.values(state.nextReviews).flatMap((item) =>
       item === undefined ? [] : getAppliedReviewAttemptIds(item),
@@ -520,7 +588,7 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
   const intentos = state.attempts.map((attempt) =>
     toSavedAttempt(
       attempt,
-      reviewToSave(attempt, state, confirmedFacts),
+      reviewToSave(attempt, state, confirmedFacts, factSubsets),
       appliedReviewIds.has(attempt.id),
     ),
   );

@@ -12,6 +12,7 @@ import {
   GUEST_STORAGE_KEY,
   applyReviewAttempt,
   createInitialGuestState,
+  describeReviewProgressionReason,
   deserializeGuestState,
   evaluateScheduledReview,
   executeAtomicGuestTransition,
@@ -1168,4 +1169,51 @@ test("historial real generado por origin/main conserva todos los intentos y repa
     assert.equal(checked.accountRetention, "sin-comprobar", tz);
     assert.deepEqual(checked.accountIntervals, [1, 1], tz);
   }
+});
+
+test("el resultado no dice «Repasaste el mismo día» cuando falta el día de práctica de la transferencia", () => {
+  const day0 = localClock(2026, 1, 18, 10, 0);
+  const first = completeCycle(readyBase(day0), "presentarse", day0);
+
+  // Caso 1: mismo día conocido -> sí dice «Repasaste el mismo día».
+  const sameDayClock = localClock(2026, 1, 18, 18, 0);
+  const sameDayClosed = completeCycle(first, "presentarse", sameDayClock);
+  const sameDayReview = sameDayClosed.nextReviews.presentarse!;
+  const sameDayAttempt = sameDayClosed.attempts.find(
+    (item) => item.id === sameDayReview.lastAttemptId,
+  );
+  const sameDayText = describeReviewProgressionReason(
+    sameDayReview,
+    evaluateScheduledReview(sameDayReview, sameDayClock()),
+    sameDayAttempt,
+  );
+  assert.match(sameDayText, /Repasaste el mismo día/);
+
+  // Caso 2: transferencia antigua sin practiceDay -> no afirma que fue el mismo día.
+  const pending = completeCycle(first, "presentarse", localClock(2026, 1, 19, 10, 0), {
+    stopBeforeComplete: true,
+  });
+  const legacyPending = structuredClone(pending);
+  for (const attempt of legacyPending.attempts) {
+    delete (attempt as { practiceDay?: string }).practiceDay;
+  }
+  assert.equal(legacyPending.step.kind, "revision");
+  delete (legacyPending.step.attempt as { practiceDay?: string }).practiceDay;
+
+  const closeClock = localClock(2026, 1, 20, 10, 0);
+  const legacyClosed = apply(legacyPending, [{ type: "COMPLETE_PRACTICE" }], closeClock);
+  const legacyReview = legacyClosed.nextReviews.presentarse!;
+  const legacyAttempt = legacyClosed.attempts.find(
+    (item) => item.id === legacyReview.lastAttemptId,
+  );
+  assert.equal(legacyReview.progression, "maintained_same_day");
+  assert.equal(legacyAttempt?.practiceDay, undefined);
+
+  const legacyText = describeReviewProgressionReason(
+    legacyReview,
+    evaluateScheduledReview(legacyReview, closeClock()),
+    legacyAttempt,
+  );
+  assert.equal(legacyText.includes("Repasaste el mismo día"), false);
+  assert.match(legacyText, /día de práctica/i);
 });

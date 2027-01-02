@@ -15,6 +15,10 @@ import {
   signOut,
 } from "../src/lib/account/server.ts";
 import {
+  createAccountSessionStore,
+  isAmplifyBackendAvailable,
+} from "../src/lib/account/session.ts";
+import {
   createEmptyGuestState,
   createInitialGuestState,
   deserializeGuestState,
@@ -240,6 +244,44 @@ test("añadir un hecho no recorta la revisión ya guardada del ejemplo", () => {
   assert.deepEqual(after.intentos, before.intentos);
 });
 
+test("descartar un hecho del ejemplo, practicar, restaurarlo y confirmarlo no vacía la revisión anterior", () => {
+  const practiced = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo" },
+    { type: "DISCARD_FACT", factId: "payments-migration" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "presentarse" },
+    { type: "UPDATE_DRAFT", draft: "I have worked as a backend developer since 2021." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "restore-1" },
+  ]);
+  const before = historyFromGuestState(practiced)!;
+  assert.ok(before.intentos[0]!.revision.referenceSentenceEn.length > 0);
+
+  const restored = apply(practiced, [
+    { type: "RESTORE_FACT", factId: "payments-migration" },
+    { type: "CONFIRM_FACT", factId: "payments-migration" },
+  ]);
+  const after = historyFromGuestState(restored)!;
+  assert.deepEqual(after.intentos, before.intentos);
+
+  // También si se descartó el hecho ambiguo, se practicó explicar-proyecto y luego se decidió.
+  const withoutAmbiguous = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "descartar" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { type: "UPDATE_DRAFT", draft: "I migrated the payments service." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "restore-2" },
+  ]);
+  const beforeAmbiguous = historyFromGuestState(withoutAmbiguous)!;
+  assert.ok(beforeAmbiguous.intentos[0]!.revision.referenceSentenceEn.length > 0);
+  assert.ok(beforeAmbiguous.intentos[0]!.revision.nextTurnTip.length > 0);
+
+  const withAmbiguous = apply(withoutAmbiguous, [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo", abandonUnfinishedCycle: true },
+  ]);
+  const afterAmbiguous = historyFromGuestState(withAmbiguous)!;
+  assert.deepEqual(afterAmbiguous.intentos, beforeAmbiguous.intentos);
+});
+
 test("un borrador recién tecleado o unos datos ilegibles cuentan antes de reemplazar", () => {
   const empty = createEmptyGuestState();
   const raw = serializeGuestState(createInitialGuestState());
@@ -299,4 +341,100 @@ test("un historial con intentos de versiones anteriores de los hechos se recuper
     );
     apply(recovered, [{ type: "SELECT_SKILL", skill: "presentarse" }]);
   }
+});
+
+test("el estado de sesión de la cabecera funciona sin backend y evita llamadas 503", async () => {
+  assert.equal(
+    isAmplifyBackendAvailable({ providers: { amplifyBackend: { kind: "unconfigured" } } }),
+    false,
+  );
+  assert.equal(
+    isAmplifyBackendAvailable({
+      providers: { amplifyBackend: { kind: "local_loopback", hasPublishableKey: false } },
+    }),
+    false,
+  );
+  assert.equal(
+    isAmplifyBackendAvailable({
+      providers: { amplifyBackend: { kind: "local_loopback", hasPublishableKey: true } },
+    }),
+    true,
+  );
+  assert.equal(
+    isAmplifyBackendAvailable({
+      providers: { amplifyBackend: { kind: "remote_https", hasPublishableKey: true } },
+    }),
+    true,
+  );
+
+  const calls: string[] = [];
+  const store = createAccountSessionStore(async (input) => {
+    const url = String(input);
+    calls.push(url);
+    return new Response(
+      JSON.stringify({ providers: { amplifyBackend: { kind: "unconfigured" } } }),
+      { status: 200 },
+    );
+  });
+
+  assert.equal(store.getSnapshot(), null);
+  assert.equal(await store.refresh(), null);
+  assert.equal(await store.refresh(), null);
+  assert.deepEqual(calls, ["/api/status"]);
+  assert.equal(store.getSnapshot(), null);
+});
+
+test("el estado de sesión de la cabecera lee la sesión con backend y descarta respuestas atrasadas", async () => {
+  const pending: { url: string; resolve: (response: Response) => void }[] = [];
+  const store = createAccountSessionStore(
+    (input) =>
+      new Promise<Response>((resolve) => {
+        pending.push({ url: String(input), resolve });
+      }),
+  );
+
+  let notifications = 0;
+  const unsubscribe = store.subscribe(() => {
+    notifications += 1;
+  });
+
+  const first = store.refresh();
+  assert.equal(pending[0]!.url, "/api/status");
+  pending[0]!.resolve(
+    new Response(
+      JSON.stringify({
+        providers: { amplifyBackend: { kind: "local_loopback", hasPublishableKey: true } },
+      }),
+      { status: 200 },
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(pending[1]!.url, "/api/cuenta/sesion");
+
+  // Mientras la lectura inicial sigue pendiente, /cuenta publica una sesión nueva.
+  const ana = { correo: "ana@example.com", cuenta: "u-ana" };
+  store.publish(ana);
+  assert.deepEqual(store.getSnapshot(), ana);
+  assert.equal(notifications, 1);
+
+  // La respuesta atrasada con sesión vacía no sobrescribe a Ana.
+  pending[1]!.resolve(new Response(JSON.stringify({ correo: null, cuenta: null }), { status: 200 }));
+  assert.deepEqual(await first, ana);
+  assert.deepEqual(store.getSnapshot(), ana);
+
+  // Al salir, la cabecera vuelve a Sin cuenta.
+  store.publish(null);
+  assert.equal(store.getSnapshot(), null);
+  assert.equal(notifications, 2);
+
+  // Un nuevo refresh lee la sesión activa del servidor.
+  const second = store.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(pending[2]!.url, "/api/cuenta/sesion");
+  pending[2]!.resolve(
+    new Response(JSON.stringify({ correo: "beto@example.com", cuenta: "u-beto" }), { status: 200 }),
+  );
+  assert.deepEqual(await second, { correo: "beto@example.com", cuenta: "u-beto" });
+  assert.deepEqual(store.getSnapshot(), { correo: "beto@example.com", cuenta: "u-beto" });
+  unsubscribe();
 });

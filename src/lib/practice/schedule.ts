@@ -637,4 +637,39 @@ export function summarizeWrittenProgress(
   };
 }
 
+export function describeReviewProgressionReason(
+  review: NextReviewItem,
+  evaluated: EvaluatedReview,
+  attempt?: Pick<PracticeAttempt, "practiceDay">,
+): string {
+  const intervalText = formatIntervalDaysEs(evaluated.intervalDays);
+
+  switch (review.progression) {
+    case "advanced":
+      return evaluated.intervalDays === 3
+        ? "Respondiste la pregunta nueva sin pistas en un día distinto: el intervalo avanzó a 3 días. Si repites sin pistas en otro día, pasará a 7 días."
+        : "Respondiste la pregunta nueva sin pistas en un día distinto: el intervalo avanzó al máximo de 7 días.";
+    case "maintained_max":
+      return "Mantienes el intervalo de 7 días al responder la pregunta nueva sin pistas en otro día.";
+    case "maintained_same_day":
+      if (!isValidIsoCalendarDate(attempt?.practiceDay)) {
+        return `El intervalo se mantiene en ${intervalText}: esta respuesta anterior no guardó el día de práctica, así que no se puede comprobar retención en otro día. Vuelve en otro día sin pistas para avanzar.`;
+      }
+      return `Repasaste el mismo día: el intervalo se mantiene en ${intervalText}. Repetir el mismo día no acredita retención en días reales; vuelve en otro día para avanzar.`;
+    case "maintained_keywords":
+      return `Usaste palabras clave en la pregunta nueva: el intervalo se mantiene en ${intervalText} sin penalizar. Responder sin pistas en otro día lo hará avanzar.`;
+    case "reset_full_sentence":
+      return "Necesitaste la frase completa en la pregunta nueva: el intervalo vuelve a 1 día para reforzar antes de espaciar más.";
+    case "initial":
+    case undefined:
+      return evaluated.intervalDays === 1
+        ? "Primer ciclo completado de esta habilidad: tu próximo repaso queda a 1 día. Si en otro día respondes la pregunta nueva sin pistas, pasará a 3 días."
+        : `Intervalo actual de ${intervalText}.`;
+    default: {
+      const _exhaustive: never = review.progression;
+      return _exhaustive;
+    }
+  }
+}
+
 export { REVIEW_INTERVAL_DAYS };

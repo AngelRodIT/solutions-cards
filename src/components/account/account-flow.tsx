@@ -14,6 +14,7 @@ import {
   type Account,
   type SavedItem,
 } from "@/lib/account/client.ts";
+import { accountSessionStore } from "@/lib/account/session.ts";
 import {
   guestStateFromHistory,
   hasLocalWorkToReplace,
@@ -107,6 +108,7 @@ export function AccountFlow({ configured }: { readonly configured: boolean }) {
     (next: Account | null | undefined) => {
       client.newSession();
       setAccount(next);
+      if (next !== undefined) accountSessionStore.publish(next);
       setSaved(null);
       setConfirmation(null);
       setSecret("");

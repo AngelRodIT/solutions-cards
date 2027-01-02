@@ -3,9 +3,10 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { HeaderAccountLink } from "./account/header-account-link";
 import { DeleteDataControl } from "./delete-data-control";
 import { dismissReplacedNotice, useGuestPractice } from "./guest-store";
-import { BrandLogo, UserIcon } from "./icons";
+import { BrandLogo } from "./icons";
 
 function isObjectivePath(pathname: string): boolean {
   return pathname === "/objetivo" || pathname === "/sin-cv";
@@ -74,10 +75,7 @@ export function SiteHeader() {
         </Link>
       </nav>
 
-      <span className="guest">
-        <UserIcon />
-        <span>Sin cuenta</span>
-      </span>
+      <HeaderAccountLink />
     </header>
   );
 }
