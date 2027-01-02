@@ -345,15 +345,16 @@ function isPhoneLike(candidate: string, before: string, after: string): boolean 
   if (digits.length < 8 || digits.length > 15) {
     return false;
   }
-  if (candidate.startsWith("+") || hasExplicitPhoneCue(before, after)) {
+  if (candidate.startsWith("+")) {
     return true;
   }
-  return !(
+  if (isIpv4(candidate) || isQuantity(candidate)) {
+    return false;
+  }
+  const isDateLike =
     /^(?:19|20)\d{2}(?:\s*-\s*|\s)(?:19|20)\d{2}$/.test(candidate) ||
-    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate) ||
-    isIpv4(candidate) ||
-    isQuantity(candidate)
-  );
+    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate);
+  return isDateLike ? hasExplicitPhoneCue(before, after) : true;
 }
 
 // Ante la duda con un contacto, se quita: la persona revisa el mensaje y puede editarlo.

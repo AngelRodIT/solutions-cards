@@ -212,10 +212,17 @@ test("paridad con main en frases técnicas del contexto del agente", () => {
     "10.0.0.1",
     "192.168.100.200",
     "192.168.100.200 (2021-2023)",
+    "192.168.100.200 (móvil)",
+    "192.168.100.200 (tel.)",
+    "192.168.100.200 (whatsapp)",
     "10.20.30.40",
     "(10.20.30.40)",
     "versión 10.02.03.04",
+    "versión 10.02.03.04 (móvil)",
+    "versión 10.02.03.04 (tel.)",
+    "versión 10.02.03.04 (whatsapp)",
     "v10.0.19041.1234 (2021-2023)",
+    "v10.0.19041.1234 (móvil)",
     "v2.14.300 con 99.9% de disponibilidad",
   ];
   // Frases donde main ya ocultaba la secuencia numérica: no pueden reaparecer.
@@ -224,6 +231,8 @@ test("paridad con main en frases técnicas del contexto del agente", () => {
     ["build 10.0.19041.1234", `build ${C}`],
     ["12-05-2024 (personal)", `${C} (personal)`],
     ["15.03.2021", C],
+    [", Tel. 55-1234-5678", `, Tel. ${C}`],
+    [", Cel. 55 1234 5678", `, Cel. ${C}`],
   ];
   const prefixes = [
     "Mantuve el servicio de facturación",
@@ -241,8 +250,10 @@ test("paridad con main en frases técnicas del contexto del agente", () => {
       }
     }
     for (const [fragment, expectedFragment] of mainRedactedPairs) {
-      const line = `${prefix} ${fragment}.`;
-      const expected = `${prefix} ${expectedFragment}.`;
+      const join = (part: string) =>
+        part.startsWith(",") ? `${prefix}${part}` : `${prefix} ${part}.`;
+      const line = join(fragment);
+      const expected = join(expectedFragment);
       const actual = buildAgentContext(withText(line)).facts[0]?.text ?? "";
       if (actual !== expected) {
         wrong.push(`${line} → ${actual}`);

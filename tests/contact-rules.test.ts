@@ -134,10 +134,17 @@ test("paridad con main en frases técnicas con fechas, periodos, IP, versiones, 
     "10.0.0.1",
     "192.168.100.200",
     "192.168.100.200 (2021-2023)",
+    "192.168.100.200 (móvil)",
+    "192.168.100.200 (tel.)",
+    "192.168.100.200 (whatsapp)",
     "10.20.30.40",
     "(10.20.30.40)",
     "versión 10.02.03.04",
+    "versión 10.02.03.04 (móvil)",
+    "versión 10.02.03.04 (tel.)",
+    "versión 10.02.03.04 (whatsapp)",
     "v10.0.19041.1234 (2021-2023)",
+    "v10.0.19041.1234 (móvil)",
     "versión 2024.11.20345",
     "build 10.0.19041.1234",
     "v2.14.300 con 99.9% de disponibilidad",
@@ -165,6 +172,25 @@ test("paridad con main en frases técnicas con fechas, periodos, IP, versiones, 
     assert.deepEqual(
       propose(line).facts.map((fact) => fact.text),
       [line],
+      line,
+    );
+  }
+
+  // Frases que main recorta conservando el texto útil: no pueden perder el hecho.
+  for (const [line, expected] of [
+    [
+      "Automaticé las pruebas de regresión, Tel. 55-1234-5678",
+      "Automaticé las pruebas de regresión",
+    ],
+    [
+      "Automaticé las pruebas de regresión, Cel. 55 1234 5678",
+      "Automaticé las pruebas de regresión",
+    ],
+  ] as const) {
+    assert.equal(stripContactFragments(line).keptText, expected, line);
+    assert.deepEqual(
+      propose(line).facts.map((fact) => fact.text),
+      [expected],
       line,
     );
   }

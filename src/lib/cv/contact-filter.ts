@@ -145,8 +145,6 @@ const EXPLICIT_PHONE_LEAD_RE =
 const EXPLICIT_PHONE_TRAIL_RE =
   /^\s*\(\s*(?:(?:solo|mi|my)\s+)?(?:tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|m[oó]vil|phone|mobile|whats?app|whats\s+app)(?:(?:\s+|[/,-]\s*)(?:personal|directo|laboral|profesional|principal|oficina|trabajo|privado|m[oó]vil|celular|whats?app|tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|work|direct|home)){0,2}\s*\)/iu;
 
-const PHONE_ABBREV_END_RE = /\b(?:tel|cel)\.$/i;
-
 export function hasExplicitPhoneCue(before: string, after: string): boolean {
   return (
     EXPLICIT_PHONE_LEAD_RE.test(before) || EXPLICIT_PHONE_TRAIL_RE.test(after)
@@ -209,7 +207,7 @@ function findPhoneRuns(
     .map((match) => [match.index, match.index + match[0].length] as const);
 }
 
-/** Un número partido por «. » o precedido por «Tel.» / «Cel.» sigue siendo una sola frase. */
+/** Un número partido por «. » sigue siendo una sola frase. */
 function splitSentences(text: string): string[] {
   const phones = findPhoneRuns(text);
   const sentences: string[] = [];
@@ -218,15 +216,8 @@ function splitSentences(text: string): string[] {
     if (phones.some(([from, to]) => match.index > from && match.index < to)) {
       continue;
     }
-    const afterSpace = match.index + match[0].length;
-    if (
-      PHONE_ABBREV_END_RE.test(text.slice(start, match.index)) &&
-      phones.some(([from]) => from >= afterSpace && from <= afterSpace + 4)
-    ) {
-      continue;
-    }
     sentences.push(text.slice(start, match.index));
-    start = afterSpace;
+    start = match.index + match[0].length;
   }
   sentences.push(text.slice(start));
   return sentences.map((part) => part.trim()).filter((part) => part.length > 0);
@@ -418,9 +409,17 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
   const sentences = splitSentences(body);
+  let afterPhoneLabel = false;
 
   for (const sentence of sentences) {
-    if (!mustBeRemoved(sentence)) {
+    const followsPhoneLabel = afterPhoneLabel;
+    afterPhoneLabel =
+      DANGLING_PHONE_LABEL_RE.test(sentence) ||
+      /^(?:tel|cel)\.$/i.test(sentence);
+    if (
+      !mustBeRemoved(sentence) &&
+      !(followsPhoneLabel && mustBeRemoved(`Tel. ${sentence}`))
+    ) {
       keep(sentence);
       continue;
     }
