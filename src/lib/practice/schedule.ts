@@ -168,86 +168,28 @@ export function describeReviewDayLabel(
 }
 
 /**
- * Resuelve el intervalo vigente (1, 3 o 7 días) para un repaso.
- * Si proviene de datos previos a P5 o recuperados desde la cuenta (sin columna
- * de intervalo), lo deduce de `fecha` y `programadoEn`.
+ * Devuelve el intervalo fijado (1, 3 o 7 días) para un repaso.
+ * Para datos antiguos sin intervalo guardado usa el valor conservador (1 día),
+ * sin recalcularlo a partir de la zona horaria actual.
  */
 export function resolveReviewIntervalDays(
-  review: Pick<
-    NextReviewItem,
-    | "skill"
-    | "dueDate"
-    | "scheduledAt"
-    | "recommendedSupport"
-    | "lastAttemptId"
-    | "intervalDays"
-  >,
-  attempts?: readonly PracticeAttempt[],
+  review: Pick<NextReviewItem, "intervalDays">,
 ): ReviewIntervalDays {
-  if (isReviewIntervalDays(review.intervalDays)) {
-    return review.intervalDays;
-  }
-  if (!isValidIsoCalendarDate(review.dueDate)) {
-    return 1;
-  }
-  const scheduled = new Date(review.scheduledAt);
-  if (Number.isNaN(scheduled.getTime())) {
-    return 1;
-  }
-  const localDiff = diffCalendarDays(toLocalIsoDate(scheduled), review.dueDate);
-  if (isReviewIntervalDays(localDiff)) {
-    return localDiff;
-  }
-  if (localDiff <= 1) {
-    return 1;
-  }
-  if (localDiff >= 6) {
-    return 7;
-  }
-  if (localDiff >= 4) {
-    return 3;
-  }
-  // localDiff === 2 puede ocurrir por un cambio de huso horario entre 1 y 3 días.
-  if (review.recommendedSupport === "sin-pistas") {
-    return 3;
-  }
-  if (attempts !== undefined) {
-    const lastAttempt = attempts.find((item) => item.id === review.lastAttemptId);
-    const cutoff = lastAttempt?.createdAt ?? review.scheduledAt;
-    const transferDays = new Set(
-      attempts
-        .filter(
-          (item) =>
-            item.skill === review.skill &&
-            item.turnKind === "transferencia" &&
-            item.createdAt <= cutoff,
-        )
-        .map((item) => toLocalIsoDate(new Date(item.createdAt))),
-    );
-    if (transferDays.size >= 2) {
-      return 3;
-    }
-  }
-  return 1;
+  return isReviewIntervalDays(review.intervalDays) ? review.intervalDays : 1;
 }
 
 /**
- * Día natural (YYYY-MM-DD) en que se programó el repaso, independiente de la
- * zona horaria actual al derivarse de `dueDate - intervalDays`.
+ * Día natural (YYYY-MM-DD) en que se fijó el repaso, independiente de la
+ * zona horaria actual. Para datos antiguos sin `scheduledDay`, se deriva por
+ * aritmética de calendario desde `dueDate - intervalDays`.
  */
 export function getReviewScheduledDay(
-  review: Pick<
-    NextReviewItem,
-    | "skill"
-    | "dueDate"
-    | "scheduledAt"
-    | "recommendedSupport"
-    | "lastAttemptId"
-    | "intervalDays"
-  >,
-  attempts?: readonly PracticeAttempt[],
+  review: Pick<NextReviewItem, "dueDate" | "intervalDays" | "scheduledDay">,
 ): string {
-  const intervalDays = resolveReviewIntervalDays(review, attempts);
+  if (isValidIsoCalendarDate(review.scheduledDay)) {
+    return review.scheduledDay;
+  }
+  const intervalDays = resolveReviewIntervalDays(review);
   return addCalendarDays(review.dueDate, -intervalDays);
 }
 
@@ -321,7 +263,11 @@ export function applyReviewAttempt(
     return { review: previousReview, applied: false };
   }
 
-  const today = toLocalIsoDate(now);
+  // Usa el día natural fijado al enviar la transferencia para que cerrar tras
+  // medianoche (23:59 -> 00:01) siga contando como el mismo día de práctica.
+  const effectiveDay = isValidIsoCalendarDate(attempt.practiceDay)
+    ? attempt.practiceDay
+    : toLocalIsoDate(now);
   let intervalDays: ReviewIntervalDays;
   let progression: ReviewProgressionOutcome;
 
@@ -329,21 +275,15 @@ export function applyReviewAttempt(
     intervalDays = 1;
     progression = "initial";
   } else {
-    const previousInterval = resolveReviewIntervalDays(
-      previousReview,
-      priorAttempts,
-    );
-    const previousScheduledDay = getReviewScheduledDay(
-      previousReview,
-      priorAttempts,
-    );
+    const previousInterval = resolveReviewIntervalDays(previousReview);
+    const previousScheduledDay = getReviewScheduledDay(previousReview);
 
     if (attempt.maxSupportSeen === "frase-completa") {
       intervalDays = 1;
       progression = "reset_full_sentence";
     } else if (
       attempt.maxSupportSeen === "sin-pistas" &&
-      today > previousScheduledDay
+      effectiveDay > previousScheduledDay
     ) {
       intervalDays = nextReviewIntervalDays(previousInterval);
       progression =
@@ -369,8 +309,9 @@ export function applyReviewAttempt(
 
   const review: NextReviewItem = {
     skill: attempt.skill,
-    dueDate: computeNextReviewDate(now, intervalDays),
+    dueDate: addCalendarDays(effectiveDay, intervalDays),
     scheduledAt: now.toISOString(),
+    scheduledDay: effectiveDay,
     modality: attempt.modality,
     recommendedSupport,
     lastAttemptId: attempt.id,
@@ -408,11 +349,10 @@ export interface EvaluatedReview {
 export function evaluateScheduledReview(
   review: NextReviewItem,
   now: Date,
-  attempts?: readonly PracticeAttempt[],
 ): EvaluatedReview {
   const today = toLocalIsoDate(now);
-  const intervalDays = resolveReviewIntervalDays(review, attempts);
-  const scheduledDay = getReviewScheduledDay(review, attempts);
+  const intervalDays = resolveReviewIntervalDays(review);
+  const scheduledDay = getReviewScheduledDay(review);
   const daysUntilDue = diffCalendarDays(today, review.dueDate);
 
   let dueState: ReviewDueState;
@@ -449,11 +389,10 @@ export function evaluateScheduledReview(
 export function listEvaluatedReviews(
   nextReviews: GuestPracticeState["nextReviews"],
   now: Date,
-  attempts?: readonly PracticeAttempt[],
 ): readonly EvaluatedReview[] {
   return Object.values(nextReviews)
     .filter((item): item is NextReviewItem => item !== undefined)
-    .map((review) => evaluateScheduledReview(review, now, attempts))
+    .map((review) => evaluateScheduledReview(review, now))
     .sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate));
 }
 
@@ -489,9 +428,14 @@ export interface WrittenProgressSummary {
   readonly bySkill: Readonly<Record<SkillSlug, SkillWrittenEvidence>>;
 }
 
-function attemptLocalDay(attempt: PracticeAttempt): string {
-  const date = new Date(attempt.createdAt);
-  return Number.isNaN(date.getTime()) ? "" : toLocalIsoDate(date);
+/**
+ * Día natural fijado al crear el intento. Si falta (datos antiguos), devuelve
+ * `null` para no deducir días con la zona horaria actual ni fabricar retención.
+ */
+function fixedAttemptDay(attempt: PracticeAttempt): string | null {
+  return isValidIsoCalendarDate(attempt.practiceDay)
+    ? attempt.practiceDay
+    : null;
 }
 
 function computeSkillRetention(
@@ -505,8 +449,8 @@ function computeSkillRetention(
   let sameDayRepeatCount = 0;
 
   for (const attempt of sorted) {
-    const day = attemptLocalDay(attempt);
-    if (!isValidIsoCalendarDate(day)) {
+    const day = fixedAttemptDay(attempt);
+    if (day === null) {
       continue;
     }
     const existing = byDay.get(day);
@@ -612,8 +556,8 @@ export function summarizeWrittenProgress(
   const distinctPracticeDays = [
     ...new Set(
       attempts
-        .map(attemptLocalDay)
-        .filter((day) => isValidIsoCalendarDate(day)),
+        .map(fixedAttemptDay)
+        .filter((day): day is string => day !== null),
     ),
   ].sort();
 
@@ -640,7 +584,7 @@ export function summarizeWrittenProgress(
       const lastDay = days.at(-1)!;
       const latestForSkill = [...skillEvidence.transferAttempts]
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .filter((item) => attemptLocalDay(item) === lastDay)
+        .filter((item) => fixedAttemptDay(item) === lastDay)
         .at(-1);
       if (
         latestForSkill !== undefined &&

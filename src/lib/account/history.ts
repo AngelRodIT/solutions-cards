@@ -8,12 +8,14 @@ import {
   createEmptyGuestState,
   createInitialGuestState,
   deserializeGuestState,
+  getAppliedReviewAttemptIds,
   getConfirmedFacts,
   hasUserWorkToLose,
   hasWorkToLoseOnReplaceCv,
+  isReviewIntervalDays,
+  isReviewProgressionOutcome,
   isSupportLevelId,
   isValidIsoCalendarDate,
-  resolveReviewIntervalDays,
   serializeGuestState,
   simulatedTextTutor,
   type AmbiguousDecision,
@@ -24,6 +26,8 @@ import {
   type PracticeAttempt,
   type PracticeFact,
   type PreparationSourceKind,
+  type ReviewIntervalDays,
+  type ReviewProgressionOutcome,
   type TurnKind,
 } from "../practice/index.ts";
 import { isSkillSlug, type SkillSlug, type SupportLevelId } from "../skills.ts";
@@ -73,6 +77,8 @@ export interface SavedAttempt {
   readonly apoyoMaximo: SupportLevelId;
   readonly versionHechos: number;
   readonly creadoEn: string;
+  readonly diaLocal?: string | null;
+  readonly aplicadoARepaso?: boolean | null;
   readonly revision: SavedAttemptReview;
 }
 
@@ -84,6 +90,9 @@ export interface SavedReview {
   readonly apoyoRecomendado: SupportLevelId;
   readonly intentoId: string;
   readonly versionHechos: number;
+  readonly intervaloDias?: ReviewIntervalDays | null;
+  readonly diaProgramado?: string | null;
+  readonly progresion?: ReviewProgressionOutcome | null;
 }
 
 export interface SavedHistory {
@@ -99,12 +108,19 @@ export interface SavedHistory {
 
 type Fields = Record<string, unknown>;
 
-function exactRecord(value: unknown, keys: readonly string[]): Fields | null {
+function exactRecord(
+  value: unknown,
+  keys: readonly string[],
+  optional: readonly string[] = [],
+): Fields | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
   const own = Object.keys(value);
-  if (own.length !== keys.length || !keys.every((key) => own.includes(key))) {
+  if (
+    !keys.every((key) => own.includes(key)) ||
+    !own.every((key) => keys.includes(key) || optional.includes(key))
+  ) {
     return null;
   }
   return value as Fields;
@@ -203,19 +219,23 @@ function isTurn(value: unknown): value is TurnKind {
 }
 
 function isSavedAttempt(value: unknown): value is SavedAttempt {
-  const attempt = exactRecord(value, [
-    "id",
-    "habilidad",
-    "turno",
-    "preguntaId",
-    "preguntaEn",
-    "modalidad",
-    "texto",
-    "apoyoMaximo",
-    "versionHechos",
-    "creadoEn",
-    "revision",
-  ]);
+  const attempt = exactRecord(
+    value,
+    [
+      "id",
+      "habilidad",
+      "turno",
+      "preguntaId",
+      "preguntaEn",
+      "modalidad",
+      "texto",
+      "apoyoMaximo",
+      "versionHechos",
+      "creadoEn",
+      "revision",
+    ],
+    ["diaLocal", "aplicadoARepaso"],
+  );
   return (
     attempt !== null &&
     isText(attempt.id, 200, 1) &&
@@ -228,20 +248,30 @@ function isSavedAttempt(value: unknown): value is SavedAttempt {
     isSupportLevelId(attempt.apoyoMaximo) &&
     isCount(attempt.versionHechos) &&
     isTimestamp(attempt.creadoEn) &&
+    (attempt.diaLocal === undefined ||
+      attempt.diaLocal === null ||
+      isValidIsoCalendarDate(attempt.diaLocal)) &&
+    (attempt.aplicadoARepaso === undefined ||
+      attempt.aplicadoARepaso === null ||
+      typeof attempt.aplicadoARepaso === "boolean") &&
     isSavedAttemptReview(attempt.revision)
   );
 }
 
 function isSavedReview(value: unknown): value is SavedReview {
-  const review = exactRecord(value, [
-    "habilidad",
-    "fecha",
-    "programadoEn",
-    "modalidad",
-    "apoyoRecomendado",
-    "intentoId",
-    "versionHechos",
-  ]);
+  const review = exactRecord(
+    value,
+    [
+      "habilidad",
+      "fecha",
+      "programadoEn",
+      "modalidad",
+      "apoyoRecomendado",
+      "intentoId",
+      "versionHechos",
+    ],
+    ["intervaloDias", "diaProgramado", "progresion"],
+  );
   return (
     review !== null &&
     isSkillSlug(review.habilidad) &&
@@ -250,7 +280,16 @@ function isSavedReview(value: unknown): value is SavedReview {
     review.modalidad === "escrito" &&
     isSupportLevelId(review.apoyoRecomendado) &&
     isText(review.intentoId, 200, 1) &&
-    isCount(review.versionHechos)
+    isCount(review.versionHechos) &&
+    (review.intervaloDias === undefined ||
+      review.intervaloDias === null ||
+      isReviewIntervalDays(review.intervaloDias)) &&
+    (review.diaProgramado === undefined ||
+      review.diaProgramado === null ||
+      isValidIsoCalendarDate(review.diaProgramado)) &&
+    (review.progresion === undefined ||
+      review.progresion === null ||
+      isReviewProgressionOutcome(review.progresion))
   );
 }
 
@@ -316,8 +355,17 @@ export function parseHistory(value: unknown): SavedHistory | null {
         decisionAmbigua,
         versionHechos,
         hechos,
-        intentos,
-        repasos,
+        intentos: intentos.map((attempt) => ({
+          ...attempt,
+          diaLocal: attempt.diaLocal ?? null,
+          aplicadoARepaso: attempt.aplicadoARepaso ?? null,
+        })),
+        repasos: repasos.map((review) => ({
+          ...review,
+          intervaloDias: review.intervaloDias ?? null,
+          diaProgramado: review.diaProgramado ?? null,
+          progresion: review.progresion ?? null,
+        })),
       }
     : null;
 }
@@ -391,7 +439,11 @@ function reviewToSave(
   };
 }
 
-function toSavedAttempt(attempt: PracticeAttempt, review: AttemptReview): SavedAttempt {
+function toSavedAttempt(
+  attempt: PracticeAttempt,
+  review: AttemptReview,
+  appliedToReview: boolean,
+): SavedAttempt {
   const text = (value: string) => clean(value, MAX_REVIEW_TEXT);
   return {
     id: attempt.id,
@@ -404,6 +456,8 @@ function toSavedAttempt(attempt: PracticeAttempt, review: AttemptReview): SavedA
     apoyoMaximo: attempt.maxSupportSeen,
     versionHechos: attempt.factsVersion,
     creadoEn: attempt.createdAt,
+    diaLocal: attempt.practiceDay ?? null,
+    aplicadoARepaso: appliedToReview,
     revision: {
       tutorMode: review.tutorMode,
       disclaimer: text(review.disclaimer),
@@ -458,8 +512,17 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
     pagina: fact.sourcePage ?? null,
   }));
   const confirmedFacts = getConfirmedFacts(state.facts);
+  const appliedReviewIds = new Set(
+    Object.values(state.nextReviews).flatMap((item) =>
+      item === undefined ? [] : getAppliedReviewAttemptIds(item),
+    ),
+  );
   const intentos = state.attempts.map((attempt) =>
-    toSavedAttempt(attempt, reviewToSave(attempt, state, confirmedFacts)),
+    toSavedAttempt(
+      attempt,
+      reviewToSave(attempt, state, confirmedFacts),
+      appliedReviewIds.has(attempt.id),
+    ),
   );
   if (hechos.length + intentos.length === 0) return null;
 
@@ -474,6 +537,9 @@ export function historyFromGuestState(state: GuestPracticeState): SavedHistory |
       apoyoRecomendado: item.recommendedSupport,
       intentoId: item.lastAttemptId,
       versionHechos: item.factsVersion,
+      intervaloDias: item.intervalDays ?? null,
+      diaProgramado: item.scheduledDay ?? null,
+      progresion: item.progression ?? null,
     }));
 
   return {
@@ -547,35 +613,30 @@ export function guestStateFromHistory(history: SavedHistory): GuestPracticeState
     maxSupportSeen: attempt.apoyoMaximo,
     factsVersion: attempt.versionHechos,
     createdAt: attempt.creadoEn,
+    ...(attempt.diaLocal ? { practiceDay: attempt.diaLocal } : {}),
     review: { ...attempt.revision, originalText: attempt.texto },
   }));
 
+  const savedAppliedLocalIds = new Set(
+    ordered
+      .filter((attempt) => attempt.aplicadoARepaso === true)
+      .map((attempt) => localIds.get(attempt.id))
+      .filter((id): id is string => id !== undefined),
+  );
+
   const nextReviews: Partial<Record<SkillSlug, NextReviewItem>> = {};
-  const attemptById = new Map(attempts.map((attempt) => [attempt.id, attempt]));
   for (const review of history.repasos) {
     const lastAttemptId = localIds.get(review.intentoId);
     if (lastAttemptId === undefined) return null;
-    const lastAttempt = attemptById.get(lastAttemptId);
+    // Solo se marcan como aplicados el intento del repaso y los marcados
+    // explícitamente al guardar; nunca una transferencia de un ciclo abandonado.
     const appliedAttemptIds = attempts
       .filter(
         (attempt) =>
           attempt.skill === review.habilidad &&
-          (attempt.id === lastAttemptId ||
-            (attempt.turnKind === "transferencia" &&
-              lastAttempt !== undefined &&
-              attempt.createdAt <= lastAttempt.createdAt)),
+          (attempt.id === lastAttemptId || savedAppliedLocalIds.has(attempt.id)),
       )
       .map((attempt) => attempt.id);
-    const intervalDays = resolveReviewIntervalDays(
-      {
-        skill: review.habilidad,
-        dueDate: review.fecha,
-        scheduledAt: review.programadoEn,
-        recommendedSupport: review.apoyoRecomendado,
-        lastAttemptId,
-      },
-      attempts,
-    );
     nextReviews[review.habilidad] = {
       skill: review.habilidad,
       dueDate: review.fecha,
@@ -584,7 +645,9 @@ export function guestStateFromHistory(history: SavedHistory): GuestPracticeState
       recommendedSupport: review.apoyoRecomendado,
       lastAttemptId,
       factsVersion: review.versionHechos,
-      intervalDays,
+      ...(review.intervaloDias != null ? { intervalDays: review.intervaloDias } : {}),
+      ...(review.diaProgramado ? { scheduledDay: review.diaProgramado } : {}),
+      ...(review.progresion ? { progression: review.progresion } : {}),
       appliedAttemptIds,
     };
   }

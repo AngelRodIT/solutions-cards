@@ -322,6 +322,8 @@ interface AttemptRow {
   version_hechos: number;
   revision: Record<string, unknown>;
   creado_en: string;
+  dia_local?: string | null;
+  aplicado_a_repaso?: boolean | null;
 }
 
 interface ReviewRow {
@@ -332,6 +334,9 @@ interface ReviewRow {
   modalidad: string;
   apoyo_recomendado: string;
   version_hechos: number;
+  intervalo_dias?: number | null;
+  dia_programado?: string | null;
+  progresion?: string | null;
 }
 
 interface PreparationRow {
@@ -376,6 +381,8 @@ function historyFromRow(row: PreparationRow): SavedHistory | null {
         apoyoMaximo: attempt.apoyo_maximo,
         versionHechos: attempt.version_hechos,
         creadoEn: iso(attempt.creado_en),
+        diaLocal: attempt.dia_local ?? null,
+        aplicadoARepaso: attempt.aplicado_a_repaso ?? null,
         revision: attempt.revision,
       }))
       .sort((a, b) => a.creadoEn.localeCompare(b.creadoEn)),
@@ -387,6 +394,9 @@ function historyFromRow(row: PreparationRow): SavedHistory | null {
       apoyoRecomendado: review.apoyo_recomendado,
       intentoId: review.intento_id,
       versionHechos: review.version_hechos,
+      intervaloDias: review.intervalo_dias ?? null,
+      diaProgramado: review.dia_programado ?? null,
+      progresion: review.progresion ?? null,
     })),
   });
 }

@@ -133,6 +133,8 @@ export interface PracticeAttempt {
   readonly maxSupportSeen: SupportLevelId;
   readonly factsVersion: number;
   readonly createdAt: string;
+  /** Día natural local (YYYY-MM-DD) fijado al enviar el intento. Opcional en datos previos. */
+  readonly practiceDay?: string;
   readonly review: AttemptReview;
 }
 
@@ -158,6 +160,8 @@ export interface NextReviewItem {
   readonly factsVersion: number;
   /** Intervalo vigente en días (1, 3 o 7). Opcional en datos guardados antes de P5. */
   readonly intervalDays?: ReviewIntervalDays;
+  /** Día natural local (YYYY-MM-DD) en que se fijó el repaso. Opcional en datos previos. */
+  readonly scheduledDay?: string;
   /** Regla aplicada en el último cálculo del intervalo. Opcional en datos previos. */
   readonly progression?: ReviewProgressionOutcome;
   /** Intentos ya aplicados a los repasos de esta habilidad para evitar doble aplicación. */

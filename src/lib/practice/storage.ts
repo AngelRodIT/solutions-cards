@@ -303,6 +303,8 @@ function isPracticeAttempt(value: unknown): value is PracticeAttempt {
     typeof value.factsVersion === "number" &&
     Number.isInteger(value.factsVersion) &&
     isNonEmptyString(value.createdAt) &&
+    (value.practiceDay === undefined ||
+      isValidIsoCalendarDate(value.practiceDay)) &&
     isAttemptReview(value.review)
   );
 }
@@ -322,6 +324,8 @@ function isNextReviewItem(value: unknown): value is NextReviewItem {
     Number.isInteger(value.factsVersion) &&
     (value.intervalDays === undefined ||
       isReviewIntervalDays(value.intervalDays)) &&
+    (value.scheduledDay === undefined ||
+      isValidIsoCalendarDate(value.scheduledDay)) &&
     (value.progression === undefined ||
       isReviewProgressionOutcome(value.progression)) &&
     (value.appliedAttemptIds === undefined ||

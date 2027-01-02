@@ -126,11 +126,7 @@ export function OutcomeFlow() {
   const lastAttempt = cycleAttempts.at(-1);
   const finishedWithoutHints = lastAttempt?.maxSupportSeen === "sin-pistas";
   const now = new Date();
-  const evaluated = evaluateScheduledReview(
-    outcomeStep.nextReview,
-    now,
-    state.attempts,
-  );
+  const evaluated = evaluateScheduledReview(outcomeStep.nextReview, now);
   const formattedDate = formatReviewDateEs(outcomeStep.nextReview.dueDate);
   const skillEvidence = summarizeWrittenProgress(
     state.attempts,

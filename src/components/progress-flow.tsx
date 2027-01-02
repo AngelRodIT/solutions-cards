@@ -9,10 +9,10 @@ import {
   formatReviewDateEs,
   formatReviewDateShortEs,
   getSupportLabel,
+  isValidIsoCalendarDate,
   listEvaluatedReviews,
   summarizeAttemptFactVersions,
   summarizeWrittenProgress,
-  toLocalIsoDate,
   type EvaluatedReview,
   type PracticeAttempt,
   type TurnKind,
@@ -45,12 +45,12 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function formatAttemptDate(createdAt: string): string {
-  const parsed = new Date(createdAt);
-  if (Number.isNaN(parsed.getTime())) {
-    return "";
+function formatAttemptDate(attempt: PracticeAttempt): string {
+  if (isValidIsoCalendarDate(attempt.practiceDay)) {
+    return formatReviewDateShortEs(attempt.practiceDay);
   }
-  return formatReviewDateShortEs(toLocalIsoDate(parsed));
+  const utcDay = attempt.createdAt.slice(0, 10);
+  return isValidIsoCalendarDate(utcDay) ? formatReviewDateShortEs(utcDay) : "";
 }
 
 function nextIntervalHintEs(evaluated: EvaluatedReview): string {
@@ -113,7 +113,7 @@ function AttemptRow({
   readonly currentFactsVersion: number;
 }) {
   const skill = findSkillBySlug(attempt.skill);
-  const dateLabel = formatAttemptDate(attempt.createdAt);
+  const dateLabel = formatAttemptDate(attempt);
 
   return (
     <div className="attempt">
@@ -142,7 +142,7 @@ export function ProgressFlow() {
 
   const now = new Date();
   const evaluatedReviews = hydrated
-    ? listEvaluatedReviews(state.nextReviews, now, state.attempts)
+    ? listEvaluatedReviews(state.nextReviews, now)
     : [];
   const primaryReview = evaluatedReviews[0];
   const secondaryReviews = evaluatedReviews.slice(1);

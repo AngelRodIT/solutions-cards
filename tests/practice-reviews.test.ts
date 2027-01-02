@@ -242,7 +242,6 @@ test("calcula vencimiento al abrir la sesión sin tareas programadas y respeta z
   const on19 = listEvaluatedReviews(
     state.nextReviews,
     new Date(2026, 0, 19, 15, 0),
-    state.attempts,
   );
   assert.deepEqual(
     on19.map((item) => [
@@ -262,7 +261,6 @@ test("calcula vencimiento al abrir la sesión sin tareas programadas y respeta z
   const on22 = listEvaluatedReviews(
     state.nextReviews,
     new Date(2026, 0, 22, 9, 0),
-    state.attempts,
   );
   assert.equal(on22[0]!.review.skill, "presentarse");
   assert.equal(on22[0]!.dueState, "overdue");
@@ -656,17 +654,13 @@ test("datos guardados en esquema v2 previo (sin intervalDays ni appliedAttemptId
   );
   assert.equal(loaded.status, "ok");
   assert.equal(
-    resolveReviewIntervalDays(
-      loaded.state.nextReviews.presentarse!,
-      loaded.state.attempts,
-    ),
+    resolveReviewIntervalDays(loaded.state.nextReviews.presentarse!),
     1,
   );
   assert.equal(
     evaluateScheduledReview(
       loaded.state.nextReviews.presentarse!,
       new Date(2026, 0, 19, 10, 0),
-      loaded.state.attempts,
     ).dueState,
     "due_today",
   );
@@ -705,4 +699,310 @@ test("datos guardados en esquema v2 previo (sin intervalDays ni appliedAttemptId
     });
     assert.equal(deserializeGuestState(raw).status, "corrupt");
   }
+});
+
+function runInTimezone<T>(tz: string, code: string): T {
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+    cwd: process.cwd(),
+    env: { ...process.env, TZ: tz },
+    encoding: "utf8",
+  });
+  return JSON.parse(out) as T;
+}
+
+test("zona horaria: un intervalo de 1 día nunca se convierte en 3 al abrir o recuperar en otra zona (incluidos datos v2 previos)", () => {
+  // Creado en Europe/Madrid (UTC+1) el 19 ene a las 00:30 local (= 18 ene 23:30 UTC),
+  // tras haber practicado el 18 ene y retroceder a 1 día con frase completa (dueDate 20 ene).
+  const created = runInTimezone<{
+    serialized: string;
+    legacySerialized: string;
+    history: unknown;
+  }>(
+    "Europe/Madrid",
+    `
+      import {
+        createInitialGuestState,
+        serializeGuestState,
+        transitionGuestState,
+      } from "./src/lib/practice/index.ts";
+      import { historyFromGuestState } from "./src/lib/account/history.ts";
+
+      function makeClock(iso) {
+        let s = 0;
+        return () => new Date(new Date(iso).getTime() + (++s) * 1000);
+      }
+      function run(state, actions, clock) {
+        return actions.reduce((cur, act) => {
+          const r = transitionGuestState(cur, act, { clock });
+          if (!r.valid) throw new Error(act.type + ":" + r.reason);
+          return r.state;
+        }, state);
+      }
+      function cycle(state, clock, openFull) {
+        let cur = run(state, [{ type: "SELECT_SKILL", skill: "presentarse" }], clock);
+        for (const [next, isTransfer] of [["START_RETRY", false], ["START_TRANSFER", false], [null, true]]) {
+          const turnId = cur.step.turnId;
+          const acts = [];
+          if (isTransfer && openFull) {
+            acts.push({ type: "CHANGE_SUPPORT", level: "frase-completa", turnId });
+          }
+          acts.push(
+            { type: "UPDATE_DRAFT", draft: "I have worked as a backend developer since 2021.", turnId },
+            { type: "SUBMIT_ATTEMPT", submissionId: turnId, turnId },
+          );
+          if (next) acts.push({ type: next });
+          cur = run(cur, acts, clock);
+        }
+        return run(cur, [{ type: "COMPLETE_PRACTICE" }], clock);
+      }
+
+      const day0 = makeClock("2026-01-17T10:00:00+01:00");
+      let state = run(createInitialGuestState(), [
+        { type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" },
+        { type: "PROCEED_TO_SKILLS" },
+      ], day0);
+      state = cycle(state, day0, false);
+      const day1Early = makeClock("2026-01-19T00:30:00+01:00");
+      state = cycle(state, day1Early, true); // reset a 1 día -> due 2026-01-20
+
+      const legacy = structuredClone(state);
+      delete legacy.nextReviews.presentarse.intervalDays;
+      delete legacy.nextReviews.presentarse.scheduledDay;
+      delete legacy.nextReviews.presentarse.progression;
+      delete legacy.nextReviews.presentarse.appliedAttemptIds;
+      delete legacy.step.nextReview.intervalDays;
+      delete legacy.step.nextReview.scheduledDay;
+      delete legacy.step.nextReview.progression;
+      delete legacy.step.nextReview.appliedAttemptIds;
+      for (const a of legacy.attempts) delete a.practiceDay;
+      if (legacy.step.attempt) delete legacy.step.attempt.practiceDay;
+
+      process.stdout.write(JSON.stringify({
+        serialized: serializeGuestState(state),
+        legacySerialized: serializeGuestState(legacy),
+        history: historyFromGuestState(state),
+      }));
+    `,
+  );
+
+  for (const tz of ["Europe/Madrid", "America/Cancun", "UTC"] as const) {
+    const inspected = runInTimezone<{
+      currentInterval: number;
+      legacyInterval: number;
+      recoveredInterval: number;
+    }>(
+      tz,
+      `
+        import {
+          deserializeGuestState,
+          resolveReviewIntervalDays,
+        } from "./src/lib/practice/index.ts";
+        import { guestStateFromHistory, parseHistory } from "./src/lib/account/history.ts";
+
+        const cur = deserializeGuestState(${JSON.stringify(created.serialized)});
+        if (cur.status !== "ok") throw new Error("cur:" + cur.status);
+        const leg = deserializeGuestState(${JSON.stringify(created.legacySerialized)});
+        if (leg.status !== "ok") throw new Error("leg:" + leg.status);
+        const parsed = parseHistory(${JSON.stringify(created.history)});
+        if (!parsed) throw new Error("parseHistory failed");
+        const rec = guestStateFromHistory(parsed);
+        if (!rec) throw new Error("guestStateFromHistory failed");
+
+        process.stdout.write(JSON.stringify({
+          currentInterval: resolveReviewIntervalDays(cur.state.nextReviews.presentarse),
+          legacyInterval: resolveReviewIntervalDays(leg.state.nextReviews.presentarse),
+          recoveredInterval: resolveReviewIntervalDays(rec.nextReviews.presentarse),
+        }));
+      `,
+    );
+
+    assert.equal(inspected.currentInterval, 1, `current in ${tz}`);
+    assert.equal(inspected.legacyInterval, 1, `legacy in ${tz}`);
+    assert.equal(inspected.recoveredInterval, 1, `recovered in ${tz}`);
+  }
+});
+
+test("zona horaria: cambiar de zona no acredita retención sin volver a practicar (nuevos y datos antiguos)", () => {
+  // Dos ciclos el MISMO día natural en America/Cancun (18 ene 10:00 y 18 ene 20:30,
+  // que en UTC/Madrid cae ya en 19 ene 01:30Z).
+  const created = runInTimezone<{
+    serialized: string;
+    legacySerialized: string;
+    history: unknown;
+  }>(
+    "America/Cancun",
+    `
+      import {
+        createInitialGuestState,
+        serializeGuestState,
+        transitionGuestState,
+      } from "./src/lib/practice/index.ts";
+      import { historyFromGuestState } from "./src/lib/account/history.ts";
+
+      function makeClock(iso) {
+        let s = 0;
+        return () => new Date(new Date(iso).getTime() + (++s) * 1000);
+      }
+      function run(state, actions, clock) {
+        return actions.reduce((cur, act) => {
+          const r = transitionGuestState(cur, act, { clock });
+          if (!r.valid) throw new Error(act.type + ":" + r.reason);
+          return r.state;
+        }, state);
+      }
+      function cycle(state, clock) {
+        let cur = run(state, [{ type: "SELECT_SKILL", skill: "presentarse" }], clock);
+        for (const next of ["START_RETRY", "START_TRANSFER", null]) {
+          const turnId = cur.step.turnId;
+          const acts = [
+            { type: "UPDATE_DRAFT", draft: "I have worked as a backend developer since 2021.", turnId },
+            { type: "SUBMIT_ATTEMPT", submissionId: turnId, turnId },
+          ];
+          if (next) acts.push({ type: next });
+          cur = run(cur, acts, clock);
+        }
+        return run(cur, [{ type: "COMPLETE_PRACTICE" }], clock);
+      }
+
+      const morning = makeClock("2026-01-18T10:00:00-05:00");
+      const evening = makeClock("2026-01-18T20:30:00-05:00");
+      let state = run(createInitialGuestState(), [
+        { type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" },
+        { type: "PROCEED_TO_SKILLS" },
+      ], morning);
+      state = cycle(state, morning);
+      state = cycle(state, evening);
+
+      const legacy = structuredClone(state);
+      for (const a of legacy.attempts) delete a.practiceDay;
+
+      process.stdout.write(JSON.stringify({
+        serialized: serializeGuestState(state),
+        legacySerialized: serializeGuestState(legacy),
+        history: historyFromGuestState(state),
+      }));
+    `,
+  );
+
+  for (const tz of ["Europe/Madrid", "America/Cancun", "UTC"] as const) {
+    const inspected = runInTimezone<{
+      currentStatus: string;
+      currentReturns: number;
+      legacyStatus: string;
+      recoveredStatus: string;
+    }>(
+      tz,
+      `
+        import {
+          deserializeGuestState,
+          summarizeWrittenProgress,
+        } from "./src/lib/practice/index.ts";
+        import { guestStateFromHistory, parseHistory } from "./src/lib/account/history.ts";
+
+        const cur = deserializeGuestState(${JSON.stringify(created.serialized)});
+        const leg = deserializeGuestState(${JSON.stringify(created.legacySerialized)});
+        const rec = guestStateFromHistory(parseHistory(${JSON.stringify(created.history)}));
+
+        const curSum = summarizeWrittenProgress(cur.state.attempts, cur.state.factsVersion);
+        const legSum = summarizeWrittenProgress(leg.state.attempts, leg.state.factsVersion);
+        const recSum = summarizeWrittenProgress(rec.attempts, rec.factsVersion);
+
+        process.stdout.write(JSON.stringify({
+          currentStatus: curSum.retention.status,
+          currentReturns: curSum.retention.returnDaysCount,
+          legacyStatus: legSum.retention.status,
+          recoveredStatus: recSum.retention.status,
+        }));
+      `,
+    );
+
+    assert.equal(inspected.currentStatus, "sin-comprobar", `current in ${tz}`);
+    assert.equal(inspected.currentReturns, 0, `returns in ${tz}`);
+    assert.equal(inspected.legacyStatus, "sin-comprobar", `legacy in ${tz}`);
+    assert.equal(inspected.recoveredStatus, "sin-comprobar", `recovered in ${tz}`);
+  }
+});
+
+test("una transferencia enviada a las 23:59 y cerrada a las 00:01 cuenta como mismo día", () => {
+  const day0Morning = localClock(2026, 1, 18, 10, 0);
+  const state = completeCycle(readyBase(day0Morning), "presentarse", day0Morning);
+  assert.equal(state.nextReviews.presentarse?.intervalDays, 1);
+
+  const day0Late = localClock(2026, 1, 18, 23, 59);
+  const beforeClose = completeCycle(state, "presentarse", day0Late, {
+    stopBeforeComplete: true,
+  });
+
+  const day1JustAfterMidnight = localClock(2026, 1, 19, 0, 1);
+  const closed = apply(
+    beforeClose,
+    [{ type: "COMPLETE_PRACTICE" }],
+    day1JustAfterMidnight,
+  );
+  assert.equal(closed.nextReviews.presentarse?.intervalDays, 1);
+  assert.equal(
+    closed.nextReviews.presentarse?.progression,
+    "maintained_same_day",
+  );
+});
+
+test("al recuperar de la cuenta, una transferencia de un ciclo abandonado no se marca como aplicada", () => {
+  const day0 = localClock(2026, 1, 18, 10, 0);
+  // Ciclo 1: se envía la transferencia pero se abandona sin COMPLETE_PRACTICE
+  const abandoned = completeCycle(readyBase(day0), "presentarse", day0, {
+    stopBeforeComplete: true,
+  });
+  const abandonedTransferId = abandoned.attempts.at(-1)!.id;
+
+  // Ciclo 2: se abandona explícitamente el ciclo 1 y se completa un ciclo real
+  const restarted = apply(
+    abandoned,
+    [
+      {
+        type: "SELECT_SKILL",
+        skill: "presentarse",
+        abandonUnfinishedCycle: true,
+      },
+    ],
+    localClock(2026, 1, 18, 12, 0),
+  );
+  let current = restarted;
+  const clock2 = localClock(2026, 1, 18, 12, 5);
+  for (const next of ["START_RETRY", "START_TRANSFER", null] as const) {
+    assert.ok("turnId" in current.step);
+    const { turnId } = current.step;
+    current = apply(
+      current,
+      [
+        {
+          type: "UPDATE_DRAFT",
+          draft: "I have worked as a backend developer since 2021.",
+          turnId,
+        },
+        { type: "SUBMIT_ATTEMPT", submissionId: turnId, turnId },
+      ],
+      clock2,
+    );
+    if (next !== null) {
+      current = apply(current, [{ type: next }], clock2);
+    }
+  }
+  const completed = apply(current, [{ type: "COMPLETE_PRACTICE" }], clock2);
+  assert.equal(
+    completed.nextReviews.presentarse?.appliedAttemptIds?.includes(
+      abandonedTransferId,
+    ),
+    false,
+  );
+  assert.equal(completed.nextReviews.presentarse?.appliedAttemptIds?.length, 1);
+
+  const history = historyFromGuestState(completed)!;
+  assert.ok(parseHistory(structuredClone(history)));
+  const recovered = guestStateFromHistory(history)!;
+  assert.ok(recovered);
+  assert.equal(recovered.nextReviews.presentarse?.appliedAttemptIds?.length, 1);
+  assert.equal(
+    recovered.nextReviews.presentarse?.appliedAttemptIds?.[0],
+    recovered.nextReviews.presentarse?.lastAttemptId,
+  );
 });

@@ -105,7 +105,7 @@ export function SkillsFlow() {
               const review = hydrated ? state.nextReviews[skill.slug] : undefined;
               const evaluated =
                 review !== undefined
-                  ? evaluateScheduledReview(review, new Date(), state.attempts)
+                  ? evaluateScheduledReview(review, new Date())
                   : null;
               return (
                 <div

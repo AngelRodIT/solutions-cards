@@ -22,7 +22,11 @@ import {
   createInitialGuestState,
   resolveAmbiguousFactText,
 } from "./sample-case.ts";
-import { applyReviewAttempt, defaultClock } from "./schedule.ts";
+import {
+  applyReviewAttempt,
+  defaultClock,
+  toLocalIsoDate,
+} from "./schedule.ts";
 import { maxSupportLevel, nextReducedSupport } from "./support.ts";
 import { simulatedTextTutor, type TextTutor } from "./tutor.ts";
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
@@ -1529,6 +1533,7 @@ export function transitionGuestState(
         return invalid(state, "tutor_failed");
       }
 
+      const now = clock();
       const attemptId = `attempt-${state.attempts.length + 1}-${state.step.turnId}`;
       const attempt: PracticeAttempt = {
         id: attemptId,
@@ -1541,7 +1546,8 @@ export function transitionGuestState(
         text: trimmedDraft,
         maxSupportSeen: state.step.maxSupportSeen,
         factsVersion: state.factsVersion,
-        createdAt: clock().toISOString(),
+        createdAt: now.toISOString(),
+        practiceDay: toLocalIsoDate(now),
         review,
       };
 
