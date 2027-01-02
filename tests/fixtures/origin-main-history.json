@@ -1,0 +1,699 @@
+{
+  "sourceCommit": "d2a8da9",
+  "guestEnvelope": {
+    "schemaVersion": 2,
+    "state": {
+      "caseId": "daniela-rios",
+      "sourceKind": "sample-pdf",
+      "personName": "Daniela Ríos",
+      "personRole": "Desarrolladora backend",
+      "targetRole": "Backend Engineer, remoto",
+      "vacancyText": "Backend Engineer, remoto",
+      "vacancyEditedByUser": false,
+      "cvFileName": "Daniela_Ríos_CV.pdf",
+      "cvExcerpt": "Desde 2021 · Desarrollo backend. Migración de pagos a una API en Node.js. Índices en PostgreSQL para consultas lentas. Participé en la reducción del tiempo de respuesta.",
+      "cvPages": [
+        {
+          "pageNumber": 1,
+          "text": "Desde 2021 · Desarrollo backend. Migración de pagos a una API en Node.js. Índices en PostgreSQL para consultas lentas. Participé en la reducción del tiempo de respuesta."
+        }
+      ],
+      "cvTextChangedSinceProposal": false,
+      "omittedContacts": [],
+      "omittedShortFragments": [],
+      "overflowFacts": [],
+      "guidedAnswers": [
+        "",
+        "",
+        ""
+      ],
+      "facts": [
+        {
+          "id": "role-since-2021",
+          "text": "Trabajo como desarrolladora backend desde 2021.",
+          "defaultText": "Trabajo como desarrolladora backend desde 2021.",
+          "sourceRef": "Daniela_Ríos_CV.pdf · pág. 1",
+          "sourcePage": 1,
+          "sourceExcerpt": "Desde 2021 · Desarrollo backend.",
+          "origin": "sample",
+          "status": "confirmado",
+          "editable": true,
+          "ambiguous": false,
+          "version": 1
+        },
+        {
+          "id": "payments-migration",
+          "text": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+          "defaultText": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+          "sourceRef": "Daniela_Ríos_CV.pdf · pág. 1",
+          "sourcePage": 1,
+          "sourceExcerpt": "Migración de pagos a una API en Node.js.",
+          "origin": "sample",
+          "status": "confirmado",
+          "editable": true,
+          "ambiguous": false,
+          "version": 1
+        },
+        {
+          "id": "postgres-indexes",
+          "text": "Las consultas eran lentas y añadí índices en PostgreSQL.",
+          "defaultText": "Las consultas eran lentas y añadí índices en PostgreSQL.",
+          "sourceRef": "Daniela_Ríos_CV.pdf · pág. 1",
+          "sourcePage": 1,
+          "sourceExcerpt": "Índices en PostgreSQL para consultas lentas.",
+          "origin": "sample",
+          "status": "confirmado",
+          "editable": true,
+          "ambiguous": false,
+          "version": 1
+        },
+        {
+          "id": "response-time",
+          "text": "Reduje el tiempo de respuesta.",
+          "defaultText": "Participé en la reducción del tiempo de respuesta.",
+          "sourceRef": "Daniela_Ríos_CV.pdf · pág. 1",
+          "sourcePage": 1,
+          "sourceExcerpt": "Participé en la reducción del tiempo de respuesta.",
+          "origin": "sample",
+          "status": "confirmado",
+          "editable": false,
+          "ambiguous": true,
+          "attribution": "yo",
+          "version": 2
+        }
+      ],
+      "ambiguousDecision": "yo",
+      "factsVersion": 2,
+      "phrasesInvalidatedNotice": false,
+      "step": {
+        "kind": "proximo-repaso",
+        "completedSkill": "explicar-proyecto",
+        "cycleAttemptIds": [
+          "attempt-7-turn-7-z2vgmwxq",
+          "attempt-8-turn-8-w8to9qp7",
+          "attempt-9-turn-9-zkcwpmwt"
+        ],
+        "nextReview": {
+          "skill": "explicar-proyecto",
+          "dueDate": "2026-01-20",
+          "scheduledAt": "2026-01-18T23:40:04.000Z",
+          "modality": "escrito",
+          "recommendedSupport": "palabras-clave",
+          "lastAttemptId": "attempt-9-turn-9-zkcwpmwt",
+          "factsVersion": 2
+        }
+      },
+      "attempts": [
+        {
+          "id": "attempt-1-turn-1-nbwuvil5",
+          "submissionId": "turn-1-nbwuvil5",
+          "skill": "presentarse",
+          "turnKind": "intento",
+          "questionId": "presentarse-base",
+          "questionPromptEn": "Tell me about yourself.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "frase-completa",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T09:00:01.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+          }
+        },
+        {
+          "id": "attempt-2-turn-2-c6wvtg7s",
+          "submissionId": "turn-2-c6wvtg7s",
+          "skill": "presentarse",
+          "turnKind": "reintento",
+          "questionId": "presentarse-base",
+          "questionPromptEn": "Tell me about yourself.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "palabras-clave",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T09:00:02.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+          }
+        },
+        {
+          "id": "attempt-3-turn-3-dx0b1vng",
+          "submissionId": "turn-3-dx0b1vng",
+          "skill": "presentarse",
+          "turnKind": "transferencia",
+          "questionId": "presentarse-transfer",
+          "questionPromptEn": "What have you worked on recently?",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "sin-pistas",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T09:00:03.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. I reduced response time.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa."
+          }
+        },
+        {
+          "id": "attempt-4-turn-4-nscf9lxt",
+          "submissionId": "turn-4-nscf9lxt",
+          "skill": "presentarse",
+          "turnKind": "intento",
+          "questionId": "presentarse-base",
+          "questionPromptEn": "Tell me about yourself.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "frase-completa",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:30:01.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+          }
+        },
+        {
+          "id": "attempt-5-turn-5-vupw0vej",
+          "submissionId": "turn-5-vupw0vej",
+          "skill": "presentarse",
+          "turnKind": "reintento",
+          "questionId": "presentarse-base",
+          "questionPromptEn": "Tell me about yourself.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "palabras-clave",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:30:02.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+          }
+        },
+        {
+          "id": "attempt-6-turn-6-bixty6ym",
+          "submissionId": "turn-6-bixty6ym",
+          "skill": "presentarse",
+          "turnKind": "transferencia",
+          "questionId": "presentarse-transfer",
+          "questionPromptEn": "What have you worked on recently?",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "sin-pistas",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:30:03.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. I reduced response time.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa."
+          }
+        },
+        {
+          "id": "attempt-7-turn-7-z2vgmwxq",
+          "submissionId": "turn-7-z2vgmwxq",
+          "skill": "explicar-proyecto",
+          "turnKind": "intento",
+          "questionId": "proyecto-base",
+          "questionPromptEn": "Tell me about a project you worked on.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "frase-completa",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:40:01.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Recuerda mencionar el resultado confirmado: Reduje el tiempo de respuesta."
+          }
+        },
+        {
+          "id": "attempt-8-turn-8-w8to9qp7",
+          "submissionId": "turn-8-w8to9qp7",
+          "skill": "explicar-proyecto",
+          "turnKind": "reintento",
+          "questionId": "proyecto-base",
+          "questionPromptEn": "Tell me about a project you worked on.",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "palabras-clave",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:40:02.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [
+              {
+                "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+                "evidenceFragment": "I migrated the payments service to a Node.js API."
+              }
+            ],
+            "corrections": [],
+            "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Recuerda mencionar el resultado confirmado: Reduje el tiempo de respuesta."
+          }
+        },
+        {
+          "id": "attempt-9-turn-9-zkcwpmwt",
+          "submissionId": "turn-9-zkcwpmwt",
+          "skill": "explicar-proyecto",
+          "turnKind": "transferencia",
+          "questionId": "proyecto-transfer",
+          "questionPromptEn": "How did you deal with slow queries?",
+          "modality": "escrito",
+          "text": "I migrated the payments service to a Node.js API.",
+          "maxSupportSeen": "sin-pistas",
+          "factsVersion": 2,
+          "createdAt": "2026-01-18T23:40:03.000Z",
+          "review": {
+            "tutorMode": "simulated",
+            "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+            "outcomeKind": "reference_comparison",
+            "originalText": "I migrated the payments service to a Node.js API.",
+            "communicatedIdeas": [],
+            "corrections": [],
+            "referenceSentenceEn": "Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+            "untranslatedFacts": [],
+            "nextTurnTip": "Conecta tu acción principal con el problema que resolviste usando frases cortas."
+          }
+        }
+      ],
+      "nextReviews": {
+        "presentarse": {
+          "skill": "presentarse",
+          "dueDate": "2026-01-20",
+          "scheduledAt": "2026-01-18T23:30:04.000Z",
+          "modality": "escrito",
+          "recommendedSupport": "palabras-clave",
+          "lastAttemptId": "attempt-6-turn-6-bixty6ym",
+          "factsVersion": 2
+        },
+        "explicar-proyecto": {
+          "skill": "explicar-proyecto",
+          "dueDate": "2026-01-20",
+          "scheduledAt": "2026-01-18T23:40:04.000Z",
+          "modality": "escrito",
+          "recommendedSupport": "palabras-clave",
+          "lastAttemptId": "attempt-9-turn-9-zkcwpmwt",
+          "factsVersion": 2
+        }
+      },
+      "processedSubmissionIds": [
+        "turn-1-nbwuvil5",
+        "turn-2-c6wvtg7s",
+        "turn-3-dx0b1vng",
+        "turn-4-nscf9lxt",
+        "turn-5-vupw0vej",
+        "turn-6-bixty6ym",
+        "turn-7-z2vgmwxq",
+        "turn-8-w8to9qp7",
+        "turn-9-zkcwpmwt"
+      ],
+      "turnCounter": 9
+    }
+  },
+  "accountHistory": {
+    "caso": "daniela-rios",
+    "origen": "sample-pdf",
+    "puesto": "Backend Engineer, remoto",
+    "decisionAmbigua": "yo",
+    "versionHechos": 2,
+    "hechos": [
+      {
+        "id": "role-since-2021",
+        "texto": "Trabajo como desarrolladora backend desde 2021.",
+        "version": 1,
+        "ambiguo": false,
+        "atribucion": null,
+        "pagina": 1
+      },
+      {
+        "id": "payments-migration",
+        "texto": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+        "version": 1,
+        "ambiguo": false,
+        "atribucion": null,
+        "pagina": 1
+      },
+      {
+        "id": "postgres-indexes",
+        "texto": "Las consultas eran lentas y añadí índices en PostgreSQL.",
+        "version": 1,
+        "ambiguo": false,
+        "atribucion": null,
+        "pagina": 1
+      },
+      {
+        "id": "response-time",
+        "texto": "Reduje el tiempo de respuesta.",
+        "version": 2,
+        "ambiguo": true,
+        "atribucion": "yo",
+        "pagina": 1
+      }
+    ],
+    "intentos": [
+      {
+        "id": "attempt-1-turn-1-nbwuvil5",
+        "habilidad": "presentarse",
+        "turno": "intento",
+        "preguntaId": "presentarse-base",
+        "preguntaEn": "Tell me about yourself.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "frase-completa",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T09:00:01.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+        }
+      },
+      {
+        "id": "attempt-2-turn-2-c6wvtg7s",
+        "habilidad": "presentarse",
+        "turno": "reintento",
+        "preguntaId": "presentarse-base",
+        "preguntaEn": "Tell me about yourself.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "palabras-clave",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T09:00:02.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+        }
+      },
+      {
+        "id": "attempt-3-turn-3-dx0b1vng",
+        "habilidad": "presentarse",
+        "turno": "transferencia",
+        "preguntaId": "presentarse-transfer",
+        "preguntaEn": "What have you worked on recently?",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "sin-pistas",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T09:00:03.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. I reduced response time.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa."
+        }
+      },
+      {
+        "id": "attempt-4-turn-4-nscf9lxt",
+        "habilidad": "presentarse",
+        "turno": "intento",
+        "preguntaId": "presentarse-base",
+        "preguntaEn": "Tell me about yourself.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "frase-completa",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:30:01.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+        }
+      },
+      {
+        "id": "attempt-5-turn-5-vupw0vej",
+        "habilidad": "presentarse",
+        "turno": "reintento",
+        "preguntaId": "presentarse-base",
+        "preguntaEn": "Tell me about yourself.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "palabras-clave",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:30:02.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I’ve worked as a backend developer since 2021. I migrated the payments service from a monolith to a Node.js API.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Empieza por tu puesto y menciona desde cuándo trabajas en eso antes de pasar al proyecto."
+        }
+      },
+      {
+        "id": "attempt-6-turn-6-bixty6ym",
+        "habilidad": "presentarse",
+        "turno": "transferencia",
+        "preguntaId": "presentarse-transfer",
+        "preguntaEn": "What have you worked on recently?",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "sin-pistas",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:30:03.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. I reduced response time.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Elige uno de tus hechos confirmados y explica en frases cortas por qué importa."
+        }
+      },
+      {
+        "id": "attempt-7-turn-7-z2vgmwxq",
+        "habilidad": "explicar-proyecto",
+        "turno": "intento",
+        "preguntaId": "proyecto-base",
+        "preguntaEn": "Tell me about a project you worked on.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "frase-completa",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:40:01.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Recuerda mencionar el resultado confirmado: Reduje el tiempo de respuesta."
+        }
+      },
+      {
+        "id": "attempt-8-turn-8-w8to9qp7",
+        "habilidad": "explicar-proyecto",
+        "turno": "reintento",
+        "preguntaId": "proyecto-base",
+        "preguntaEn": "Tell me about a project you worked on.",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "palabras-clave",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:40:02.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [
+            {
+              "idea": "Migré el servicio de pagos de un monolito a una API en Node.js.",
+              "evidenceFragment": "I migrated the payments service to a Node.js API."
+            }
+          ],
+          "corrections": [],
+          "referenceSentenceEn": "I migrated the payments service from a monolith to a Node.js API. Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Recuerda mencionar el resultado confirmado: Reduje el tiempo de respuesta."
+        }
+      },
+      {
+        "id": "attempt-9-turn-9-zkcwpmwt",
+        "habilidad": "explicar-proyecto",
+        "turno": "transferencia",
+        "preguntaId": "proyecto-transfer",
+        "preguntaEn": "How did you deal with slow queries?",
+        "modalidad": "escrito",
+        "texto": "I migrated the payments service to a Node.js API.",
+        "apoyoMaximo": "sin-pistas",
+        "versionHechos": 2,
+        "creadoEn": "2026-01-18T23:40:03.000Z",
+        "revision": {
+          "tutorMode": "simulated",
+          "disclaimer": "Revisión de ejemplo, sin evaluación automática",
+          "outcomeKind": "reference_comparison",
+          "communicatedIdeas": [],
+          "corrections": [],
+          "referenceSentenceEn": "Queries were slow, so I added indexes in PostgreSQL. I reduced response time.",
+          "untranslatedFacts": [],
+          "nextTurnTip": "Conecta tu acción principal con el problema que resolviste usando frases cortas."
+        }
+      }
+    ],
+    "repasos": [
+      {
+        "habilidad": "presentarse",
+        "fecha": "2026-01-20",
+        "programadoEn": "2026-01-18T23:30:04.000Z",
+        "modalidad": "escrito",
+        "apoyoRecomendado": "palabras-clave",
+        "intentoId": "attempt-6-turn-6-bixty6ym",
+        "versionHechos": 2
+      },
+      {
+        "habilidad": "explicar-proyecto",
+        "fecha": "2026-01-20",
+        "programadoEn": "2026-01-18T23:40:04.000Z",
+        "modalidad": "escrito",
+        "apoyoRecomendado": "palabras-clave",
+        "intentoId": "attempt-9-turn-9-zkcwpmwt",
+        "versionHechos": 2
+      }
+    ]
+  }
+}

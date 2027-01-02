@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   guestStateFromHistory,
@@ -1005,4 +1006,166 @@ test("al recuperar de la cuenta, una transferencia de un ciclo abandonado no se 
     recovered.nextReviews.presentarse?.appliedAttemptIds?.[0],
     recovered.nextReviews.presentarse?.lastAttemptId,
   );
+});
+
+test("transferencia sin practiceDay (datos de main) enviada 18 ene 23:59 Madrid y cerrada 00:01 mantiene el intervalo en cualquier zona", () => {
+  const prepared = runInTimezone<{ serialized: string }>(
+    "Europe/Madrid",
+    `
+      import {
+        createInitialGuestState,
+        serializeGuestState,
+        transitionGuestState,
+      } from "./src/lib/practice/index.ts";
+
+      function makeClock(iso) {
+        let s = 0;
+        return () => new Date(new Date(iso).getTime() + (++s) * 1000);
+      }
+      function run(state, actions, clock) {
+        return actions.reduce((cur, act) => {
+          const r = transitionGuestState(cur, act, { clock });
+          if (!r.valid) throw new Error(act.type + ":" + r.reason);
+          return r.state;
+        }, state);
+      }
+      function submitCycle(state, clock, close) {
+        let cur = run(state, [{ type: "SELECT_SKILL", skill: "presentarse" }], clock);
+        for (const next of ["START_RETRY", "START_TRANSFER", null]) {
+          const turnId = cur.step.turnId;
+          cur = run(cur, [
+            { type: "UPDATE_DRAFT", draft: "I have worked as a backend developer since 2021.", turnId },
+            { type: "SUBMIT_ATTEMPT", submissionId: turnId, turnId },
+            ...(next ? [{ type: next }] : []),
+          ], clock);
+        }
+        return close ? run(cur, [{ type: "COMPLETE_PRACTICE" }], clock) : cur;
+      }
+
+      const day0 = makeClock("2026-01-18T10:00:00+01:00");
+      let state = run(createInitialGuestState(), [
+        { type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" },
+        { type: "PROCEED_TO_SKILLS" },
+      ], day0);
+      state = submitCycle(state, day0, true);
+      // Segunda transferencia enviada el 18 ene 23:59 Madrid sin cerrar todavía
+      const late = makeClock("2026-01-18T23:59:00+01:00");
+      state = submitCycle(state, late, false);
+
+      // Simula estado guardado por main: sin practiceDay, intervalDays ni scheduledDay
+      const fromMain = structuredClone(state);
+      for (const a of fromMain.attempts) delete a.practiceDay;
+      delete fromMain.step.attempt.practiceDay;
+      delete fromMain.nextReviews.presentarse.intervalDays;
+      delete fromMain.nextReviews.presentarse.scheduledDay;
+      delete fromMain.nextReviews.presentarse.progression;
+      delete fromMain.nextReviews.presentarse.appliedAttemptIds;
+
+      process.stdout.write(JSON.stringify({ serialized: serializeGuestState(fromMain) }));
+    `,
+  );
+
+  for (const tz of ["Europe/Madrid", "America/Cancun", "UTC"] as const) {
+    const result = runInTimezone<{
+      intervalDays: number | undefined;
+      progression: string | undefined;
+    }>(
+      tz,
+      `
+        import {
+          deserializeGuestState,
+          transitionGuestState,
+        } from "./src/lib/practice/index.ts";
+
+        const loaded = deserializeGuestState(${JSON.stringify(prepared.serialized)});
+        if (loaded.status !== "ok") throw new Error(loaded.status);
+        const closed = transitionGuestState(
+          loaded.state,
+          { type: "COMPLETE_PRACTICE" },
+          { clock: () => new Date("2026-01-19T00:01:00+01:00") },
+        );
+        if (!closed.valid) throw new Error(closed.reason);
+        const review = closed.state.nextReviews.presentarse;
+        process.stdout.write(JSON.stringify({
+          intervalDays: review?.intervalDays,
+          progression: review?.progression,
+        }));
+      `,
+    );
+
+    assert.equal(result.intervalDays, 1, `intervalDays in ${tz}`);
+    assert.equal(result.progression, "maintained_same_day", `progression in ${tz}`);
+  }
+});
+
+test("historial real generado por origin/main conserva todos los intentos y repasos con retención sin comprobar", () => {
+  const fixturePath = new URL("./fixtures/origin-main-history.json", import.meta.url);
+  const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as {
+    readonly guestEnvelope: { readonly state: { readonly attempts: readonly unknown[]; readonly nextReviews: Record<string, unknown> } };
+    readonly accountHistory: { readonly intentos: readonly unknown[]; readonly repasos: readonly unknown[] };
+  };
+  const expectedAttempts = fixture.guestEnvelope.state.attempts.length;
+  const expectedReviews = Object.keys(fixture.guestEnvelope.state.nextReviews).length;
+  assert.equal(expectedAttempts, 9);
+  assert.equal(expectedReviews, 2);
+
+  for (const tz of ["Europe/Madrid", "America/Cancun", "UTC"] as const) {
+    const checked = runInTimezone<{
+      guestStatus: string;
+      guestAttempts: number;
+      guestReviews: number;
+      guestRetention: string;
+      guestIntervals: number[];
+      accountAttempts: number;
+      accountReviews: number;
+      accountRetention: string;
+      accountIntervals: number[];
+    }>(
+      tz,
+      `
+        import { readFileSync } from "node:fs";
+        import {
+          deserializeGuestState,
+          resolveReviewIntervalDays,
+          summarizeWrittenProgress,
+        } from "./src/lib/practice/index.ts";
+        import { guestStateFromHistory, parseHistory } from "./src/lib/account/history.ts";
+
+        const fixture = JSON.parse(readFileSync("tests/fixtures/origin-main-history.json", "utf8"));
+        const guest = deserializeGuestState(JSON.stringify(fixture.guestEnvelope));
+        if (guest.status !== "ok") throw new Error("guest:" + guest.status);
+
+        const parsed = parseHistory(fixture.accountHistory);
+        if (!parsed) throw new Error("parseHistory failed");
+        const recovered = guestStateFromHistory(parsed);
+        if (!recovered) throw new Error("guestStateFromHistory failed");
+
+        const guestSummary = summarizeWrittenProgress(guest.state.attempts, guest.state.factsVersion);
+        const recSummary = summarizeWrittenProgress(recovered.attempts, recovered.factsVersion);
+
+        process.stdout.write(JSON.stringify({
+          guestStatus: guest.status,
+          guestAttempts: guest.state.attempts.length,
+          guestReviews: Object.keys(guest.state.nextReviews).length,
+          guestRetention: guestSummary.retention.status,
+          guestIntervals: Object.values(guest.state.nextReviews).map((r) => resolveReviewIntervalDays(r)),
+          accountAttempts: recovered.attempts.length,
+          accountReviews: Object.keys(recovered.nextReviews).length,
+          accountRetention: recSummary.retention.status,
+          accountIntervals: Object.values(recovered.nextReviews).map((r) => resolveReviewIntervalDays(r)),
+        }));
+      `,
+    );
+
+    assert.equal(checked.guestStatus, "ok", tz);
+    assert.equal(checked.guestAttempts, expectedAttempts, tz);
+    assert.equal(checked.guestReviews, expectedReviews, tz);
+    assert.equal(checked.guestRetention, "sin-comprobar", tz);
+    assert.deepEqual(checked.guestIntervals, [1, 1], tz);
+
+    assert.equal(checked.accountAttempts, expectedAttempts, tz);
+    assert.equal(checked.accountReviews, expectedReviews, tz);
+    assert.equal(checked.accountRetention, "sin-comprobar", tz);
+    assert.deepEqual(checked.accountIntervals, [1, 1], tz);
+  }
 });

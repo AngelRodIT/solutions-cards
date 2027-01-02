@@ -265,7 +265,9 @@ export function applyReviewAttempt(
 
   // Usa el día natural fijado al enviar la transferencia para que cerrar tras
   // medianoche (23:59 -> 00:01) siga contando como el mismo día de práctica.
-  const effectiveDay = isValidIsoCalendarDate(attempt.practiceDay)
+  // Si falta `practiceDay` (datos de main), no se deduce con la zona actual ni avanza.
+  const hasKnownPracticeDay = isValidIsoCalendarDate(attempt.practiceDay);
+  const effectiveDay = hasKnownPracticeDay
     ? attempt.practiceDay
     : toLocalIsoDate(now);
   let intervalDays: ReviewIntervalDays;
@@ -283,6 +285,7 @@ export function applyReviewAttempt(
       progression = "reset_full_sentence";
     } else if (
       attempt.maxSupportSeen === "sin-pistas" &&
+      hasKnownPracticeDay &&
       effectiveDay > previousScheduledDay
     ) {
       intervalDays = nextReviewIntervalDays(previousInterval);
