@@ -1,7 +1,6 @@
 import {
   hasPhoneContactContext,
   isContactInfoLine,
-  isDateOrYearSpan,
   stripContactFragments,
 } from "../cv/contact-filter.ts";
 import type { GuestPracticeState } from "../practice/types.ts";
@@ -314,7 +313,7 @@ const INLINE_DOMAIN_RE =
   /\b(?:[\p{L}0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\b/giu;
 const INLINE_HANDLE_RE = /(?<![\p{L}\p{N}_/])@[\p{L}\p{N}_.-]{2,}/gu;
 const INLINE_PHONE_RE =
-  /(?<![\p{L}\p{N}.,])(?:\+\d{1,3}[\s.\-\u2010-\u2015\u2212]?)?(?:\(\d{1,4}\)[\s.\-\u2010-\u2015\u2212]?)?\d(?:[\s.\-\u2010-\u2015\u2212]?\d){6,14}(?![\p{L}\p{N}]|[.,]\d)/gu;
+  /(?<![\p{L}\p{N}.,])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,4}\)[\s.-]?)?\d(?:[\s.-]?\d){6,13}(?![\p{L}\p{N}]|[.,]\d)/gu;
 
 // Frases que presentan un dominio como propio.
 const OWN_SITE_CUE_RE =
@@ -344,22 +343,21 @@ function isQuantity(candidate: string): boolean {
 }
 
 function isPhoneLike(candidate: string, before: string, after: string): boolean {
-  const normalized = candidate.replace(/[\u2010-\u2015\u2212]/g, "-");
-  const digits = normalized.replace(/\D/g, "");
+  const digits = candidate.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) {
     return false;
   }
   if (
-    normalized.startsWith("+") ||
-    hasPhoneContactContext(before, after, normalized)
+    candidate.startsWith("+") ||
+    hasPhoneContactContext(before, after, candidate)
   ) {
     return true;
   }
   return !(
-    isDateOrYearSpan(normalized) ||
-    /^(?:19|20)\d{2}\s(?:19|20)\d{2}$/.test(normalized) ||
-    isIpv4(normalized) ||
-    isQuantity(normalized)
+    /^(?:19|20)\d{2}(?:\s*-\s*|\s)(?:19|20)\d{2}$/.test(candidate) ||
+    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate) ||
+    isIpv4(candidate) ||
+    isQuantity(candidate)
   );
 }
 
@@ -414,7 +412,7 @@ function redactContacts(text: string, tokens: ReadonlySet<string>): string {
       isPhoneLike(
         match,
         whole.slice(Math.max(0, offset - 48), offset),
-        whole.slice(offset + match.length, offset + match.length + 24),
+        whole.slice(offset + match.length, offset + match.length + 40),
       )
         ? CONTACT_PLACEHOLDER
         : match,

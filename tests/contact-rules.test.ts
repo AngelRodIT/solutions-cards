@@ -111,6 +111,57 @@ test("fechas, años, versiones, IP y miles no son teléfonos", () => {
   }
 });
 
+test("paridad con main en fechas, intervalos, porcentajes, versiones y cifras", () => {
+  // Frases que main conserva: ninguna puede perderse.
+  const mainKept = [
+    "Mantuve el servicio de facturación el 12-05-2024.",
+    "Mantuve el servicio de facturación el 2024-05-12.",
+    "Mantuve el servicio de facturación el 15.03.2021.",
+    "Mantuve el servicio de facturación el 12 05 2024.",
+    "Reduje errores el 12-05-2024 (45% menos).",
+    "Mantuve el servicio (12-05-2024) 24h.",
+    "Desarrollé APIs (2021-03–2023-05).",
+    "Mantuve el servicio de 2021-03 - 2023-05.",
+    "Entregué el módulo 2021-03-2023-05 en producción.",
+    "Mantuve el servicio en 2021-2023.",
+    "Mantuve el servicio en 2019 - 2023.",
+    "Desarrollé el formulario de contacto en 2021-2023.",
+    "Soporte directo 2021-2023.",
+    "Lideré el equipo de soporte (2021-2023) 100% remoto.",
+    "Lideré el equipo de soporte (2021-2023) 50 usuarios.",
+    "Migré 120 servidores (2021-2023).",
+    "Procesé 1.200.000 (2021-2023).",
+    "Atendí 1.200.000 registros entre 2021-2023.",
+    "Versión v10.0.19041.1234 (2021-2023).",
+    "Publiqué la versión 2024.11.20345 en producción.",
+    "Desplegué el build 10.0.19041.1234 sin cortes.",
+    "Configuré 192.168.100.200 (2021-2023).",
+    "Configuré la subred 10.20.30.40 en producción.",
+  ];
+  for (const line of mainKept) {
+    assert.equal(stripContactFragments(line).keptText, line, line);
+    assert.deepEqual(
+      propose(line).facts.map((fact) => fact.text),
+      [line],
+      line,
+    );
+  }
+
+  // Frases que main ocultaba: ninguna puede reaparecer.
+  const mainHidden = [
+    `${USEFUL}, Tel: 55-1234-5678`,
+    `${USEFUL}, +52 55 1234 5678`,
+    `${USEFUL}, ana@example.com`,
+    `${USEFUL}, 55 1234 5678`,
+    "Desarrollé la app móvil 2021-2023.",
+  ];
+  for (const line of mainHidden) {
+    const result = propose(line);
+    assert.deepEqual(result.facts, [], line);
+    assert.ok(result.omittedContacts.length > 0, line);
+  }
+});
+
 test("un teléfono junto a una palabra de contacto o en pares se retira aunque parezca fecha", () => {
   const cases = [
     `${USEFUL}, llámame al 55 12 03 2021`,
@@ -124,6 +175,8 @@ test("un teléfono junto a una palabra de contacto o en pares se retira aunque p
     `${USEFUL}, contacto: 12-05-2024`,
     `${USEFUL}, whatsapp 2024-05-12`,
     `${USEFUL}, 12-05-2024 (WhatsApp)`,
+    `${USEFUL}, 12.05.2024 (móvil personal)`,
+    `${USEFUL}, 12.05.2024 (mi móvil personal)`,
     `${USEFUL}, 55 12 03 2021`,
     `${USEFUL}, 55-12-03-2021`,
     `${USEFUL}, 55.12.03.2021`,

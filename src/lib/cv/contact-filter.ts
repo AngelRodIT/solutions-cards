@@ -126,11 +126,11 @@ const DATE_RANGE_RE = /^(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)\d{2}$/;
 // Dígitos unidos por los separadores de un teléfono, también los de Unicode.
 const DIGIT_RUN_RE =
   /\+?\(?\d(?:[\p{Zs}\t\u200B-\u200D\u2060\uFEFF().\-\u2010-\u2015\u2212]{0,5}\d)*/gu;
-// Fechas completas e intervalos de años (no un trozo dentro de un teléfono más largo).
-const SINGLE_DATE_RE =
-  /^(?:(?:19|20)\d{2}([-.])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-.])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})$/;
-const SINGLE_YEAR_RE = /^(?:19|20)\d{2}$/;
-const SINGLE_YEAR_SPAN_RE = /^(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+$/;
+// Lo que tiene forma de otra cosa. Las miradas atrás evitan empezar a medias.
+const DATE_RE =
+  /(?<!\d)(?:(?:19|20)\d{2}([-. ])(?:0?[1-9]|1[0-2])\1(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])([-. ])(?:0?[1-9]|1[0-2])\2(?:19|20)\d{2}|(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])[-.](?:19|20)\d{2})(?!\d)/g;
+const YEAR_SPAN_RE =
+  /(?<!\d)(?:19|20)\d{2}(?: ?- ?(?:19|20)\d{2})+(?!\d)/g;
 // IPv4 sin ceros a la izquierda en octetos de varias cifras («12.05.20.24» no es IP).
 const IP_RE =
   /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)(?!\d|\.\d)/g;
@@ -149,26 +149,15 @@ const PHONE_CONTACT_ACTION_LEAD_RE =
   /(?<![\p{L}\p{N}])(?:ll[aá]m[ae](?:me|nos)?|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|m[aá]ndame|env[ií]ame|comun[ií]cate|(?:call|contact|reach|text|message|whatsapp|phone|dm)\s+(?:me|us))(?:\s+(?:al?|por|en|v[ií]a|via|at|on|by|to|con))?(?:\s+(?:el|mi|nuestro|my|our))?(?:\s+(?:n[uú]mero|tel[eé]fono|tel\.?|cel\.?|celular|m[oó]vil|whatsapp|whats\s+app|phone|mobile|number))?\s*[,:=\-–—.]?\s*$/iu;
 
 const PHONE_CONTACT_LABEL_LEAD_RE =
-  /(?<![\p{L}\p{N}])(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whats?app|whats\s+app|wsp|wapp|contacto|contact|n[uú]mero|number|ext(?:ensi[oó]n)?|directo)\.?(?:\s+(?:de\s+contacto|personal|directo|laboral|m[oó]vil|celular|principal))?(?:\s+(?:es|is|al?))?\s*\)?\s*[:=\-–—.#]?\s*$/iu;
+  /(?<![\p{L}\p{N}])(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whats?app|whats\s+app|contacto|contact|(?:mi|my)\s+(?:n[uú]mero|number))\.?(?:\s+(?:de\s+contacto|personal|directo|laboral|m[oó]vil|celular|principal))?(?:\s+(?:es|is|al?))?\s*\)?\s*[:=\-–—.#]?\s*$/iu;
 
 const PHONE_CONTACT_TRAIL_RE =
-  /^\s*\(\s*(?:tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|m[oó]vil|phone|mobile|whats?app|whats\s+app|contacto)\s*\)/iu;
+  /^\s*\(\s*(?:(?:solo|mi|my)\s+)?(?:tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|m[oó]vil|phone|mobile|whats?app|whats\s+app|contacto)(?:(?:\s+|[/,-]\s*)(?:personal|directo|laboral|profesional|principal|oficina|trabajo|privado|m[oó]vil|celular|whats?app|tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|contacto|de\s+contacto|work|direct|home)){0,2}\s*\)/iu;
 
 const PHONE_ABBREV_END_RE = /\b(?:tel|cel)\.$/i;
 
-export function isDateOrYearSpan(value: string): boolean {
-  const trimmed = value.trim();
-  if (SINGLE_DATE_RE.test(trimmed) || SINGLE_YEAR_SPAN_RE.test(trimmed)) {
-    return true;
-  }
-  const rangeParts = trimmed.split(" - ");
-  if (rangeParts.length === 2) {
-    const [left, right] = rangeParts as [string, string];
-    const isDateEndpoint = (part: string) =>
-      SINGLE_DATE_RE.test(part) || SINGLE_YEAR_RE.test(part);
-    return isDateEndpoint(left) && isDateEndpoint(right);
-  }
-  return false;
+function isPairedPhoneRun(rest: string): boolean {
+  return PAIRED_PHONE_RE.test(rest) && !STANDALONE_IP_RE.test(rest);
 }
 
 export function hasPhoneContactContext(
@@ -203,17 +192,19 @@ function isPhoneRun(
   minDigits: number,
 ): boolean {
   let rest = normalizePhoneRun(run);
-  // Con «+» delante o junto a una palabra de contacto no es fecha, ni versión, ni cantidad.
-  if (!/^\(?\+/.test(rest) && !hasPhoneContactContext(before, after, rest)) {
-    const candidate = /^\([^)]+$/.test(rest) ? rest.slice(1) : rest;
-    if (isDateOrYearSpan(candidate)) {
-      return false;
-    }
+  // Con «+» delante, junto a una palabra de contacto o agrupado en pares no es fecha.
+  if (
+    !/^\(?\+/.test(rest) &&
+    !hasPhoneContactContext(before, after, rest) &&
+    !isPairedPhoneRun(rest)
+  ) {
     if (VERSION_LEAD_RE.test(before)) {
       // Una versión lleva puntos: «v5512345678» sigue siendo un número.
       rest = rest.replace(/^\d+(?:\.\d+)+/, " ");
     }
     rest = rest
+      .replace(DATE_RE, " ")
+      .replace(YEAR_SPAN_RE, " ")
       .replace(IP_RE, " ")
       // Con puntos y un grupo de una cifra tras el primero: una versión.
       .replace(DOTTED_RE, (token) =>
@@ -243,7 +234,7 @@ function findPhoneRuns(
         source.slice(Math.max(0, match.index - 48), match.index),
         source.slice(
           match.index + match[0].length,
-          match.index + match[0].length + 24,
+          match.index + match[0].length + 40,
         ),
         minDigits,
       ),
@@ -327,11 +318,11 @@ export function containsPhoneNumber(text: string): boolean {
     const before = source.slice(Math.max(0, match.index - 48), match.index);
     const after = source.slice(
       match.index + run.length,
-      match.index + run.length + 24,
+      match.index + run.length + 40,
     );
     if (
       hasPhoneContactContext(before, after, rest) ||
-      (PAIRED_PHONE_RE.test(rest) && !STANDALONE_IP_RE.test(rest))
+      isPairedPhoneRun(rest)
     ) {
       return true;
     }
@@ -457,8 +448,16 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   // Un paréntesis con contacto sale entero y deja intacto lo que lo rodea.
   const body = trimmed
-    .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string) => {
+    .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string, offset: number) => {
       if (!mustBeRemoved(inner) && !hasContactCue(inner)) {
+        return match;
+      }
+      // Si el paréntesis etiqueta un número que va justo delante («12.05.2024 (mi móvil)»),
+      // se conserva unido para que la frase con ese teléfono salga completa.
+      if (
+        PHONE_CONTACT_TRAIL_RE.test(match) &&
+        /\d\s*$/.test(trimmed.slice(0, offset))
+      ) {
         return match;
       }
       omittedFragments.push(inner.trim());
