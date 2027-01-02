@@ -92,8 +92,6 @@ export function OutcomeFlow() {
   }
 
   const lastAttempt = cycleAttempts.at(-1);
-  const reviewAttempt =
-    attemptById.get(outcomeStep.nextReview.lastAttemptId) ?? lastAttempt;
   const finishedWithoutHints = lastAttempt?.maxSupportSeen === "sin-pistas";
   const now = new Date();
   const evaluated = evaluateScheduledReview(outcomeStep.nextReview, now);
@@ -194,7 +192,7 @@ export function OutcomeFlow() {
               {describeReviewProgressionReason(
                 outcomeStep.nextReview,
                 evaluated,
-                reviewAttempt,
+                state.attempts,
               )}
             </p>
           </div>

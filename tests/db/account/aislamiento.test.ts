@@ -530,6 +530,26 @@ test("descartar un hecho del ejemplo, practicar, restaurarlo y confirmarlo guard
   assert.deepEqual((await saved(mara)).map(comparable), [comparable(restoredHistory)]);
 });
 
+test("restaurar el hecho ambiguo descartado como logro del equipo guarda sin pedir confirmación", async () => {
+  const omar = await createPerson("omar");
+  created.push(omar);
+  const discarded = apply(createInitialGuestState(), [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "descartar" },
+    { type: "PROCEED_TO_SKILLS" },
+    { type: "SELECT_SKILL", skill: "explicar-proyecto" },
+    { type: "UPDATE_DRAFT", draft: "I migrated the payments service." },
+    { type: "SUBMIT_ATTEMPT", submissionId: "db-ambiguous-1" },
+  ]);
+  assert.equal((await save(omar, historyFromGuestState(discarded))).status, 200);
+
+  const restoredAsTeam = apply(discarded, [
+    { type: "DECIDE_AMBIGUOUS_FACT", decision: "equipo", abandonUnfinishedCycle: true },
+  ]);
+  const restoredHistory = historyFromGuestState(restoredAsTeam)!;
+  assert.equal((await save(omar, restoredHistory)).status, 200);
+  assert.deepEqual((await saved(omar)).map(comparable), [comparable(restoredHistory)]);
+});
+
 test("sin versión, reasignar un repaso guardado a otro intento exige confirmación", async () => {
   const nora = await createPerson("nora");
   created.push(nora);

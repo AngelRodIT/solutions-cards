@@ -1171,26 +1171,23 @@ test("historial real generado por origin/main conserva todos los intentos y repa
   }
 });
 
-test("el resultado no dice «Repasaste el mismo día» cuando falta el día de práctica de la transferencia", () => {
+test("el resultado no dice «Repasaste el mismo día» cuando falta el día de práctica de alguno de los intentos", () => {
   const day0 = localClock(2026, 1, 18, 10, 0);
   const first = completeCycle(readyBase(day0), "presentarse", day0);
 
-  // Caso 1: mismo día conocido -> sí dice «Repasaste el mismo día».
+  // Caso 1: mismo día conocido en ambos intentos -> sí dice «Repasaste el mismo día».
   const sameDayClock = localClock(2026, 1, 18, 18, 0);
   const sameDayClosed = completeCycle(first, "presentarse", sameDayClock);
   const sameDayReview = sameDayClosed.nextReviews.presentarse!;
-  const sameDayAttempt = sameDayClosed.attempts.find(
-    (item) => item.id === sameDayReview.lastAttemptId,
-  );
   const sameDayText = describeReviewProgressionReason(
     sameDayReview,
     evaluateScheduledReview(sameDayReview, sameDayClock()),
-    sameDayAttempt,
+    sameDayClosed.attempts,
   );
   assert.match(sameDayText, /Repasaste el mismo día/);
 
   // Caso 2: transferencia antigua sin practiceDay -> no afirma que fue el mismo día.
-  const pending = completeCycle(first, "presentarse", localClock(2026, 1, 19, 10, 0), {
+  const pending = completeCycle(first, "presentarse", localClock(2026, 1, 18, 23, 59), {
     stopBeforeComplete: true,
   });
   const legacyPending = structuredClone(pending);
@@ -1212,8 +1209,52 @@ test("el resultado no dice «Repasaste el mismo día» cuando falta el día de p
   const legacyText = describeReviewProgressionReason(
     legacyReview,
     evaluateScheduledReview(legacyReview, closeClock()),
-    legacyAttempt,
+    legacyClosed.attempts,
   );
   assert.equal(legacyText.includes("Repasaste el mismo día"), false);
   assert.match(legacyText, /día de práctica/i);
+
+  // Caso 3: tras cerrar después de medianoche una transferencia antigua sin fecha,
+  // repasar ese mismo día natural tampoco debe afirmar «Repasaste el mismo día».
+  const afterMidnightClock = localClock(2026, 1, 19, 0, 1);
+  const closedAfterMidnight = apply(
+    legacyPending,
+    [{ type: "COMPLETE_PRACTICE" }],
+    afterMidnightClock,
+  );
+  const laterSameDayClock = localClock(2026, 1, 19, 10, 0);
+  const practicedLater = completeCycle(
+    closedAfterMidnight,
+    "presentarse",
+    laterSameDayClock,
+  );
+  const laterReview = practicedLater.nextReviews.presentarse!;
+  const laterAttempt = practicedLater.attempts.find(
+    (item) => item.id === laterReview.lastAttemptId,
+  );
+  assert.equal(laterReview.progression, "maintained_same_day");
+  assert.equal(laterAttempt?.practiceDay, "2026-01-19");
+
+  const laterText = describeReviewProgressionReason(
+    laterReview,
+    evaluateScheduledReview(laterReview, laterSameDayClock()),
+    practicedLater.attempts,
+  );
+  assert.equal(laterText.includes("Repasaste el mismo día"), false);
+  assert.match(laterText, /día de práctica/i);
+
+  // Caso 4: un repaso adicional ese mismo día (ya con ambos días conocidos) sí lo dice.
+  const secondSameDayClock = localClock(2026, 1, 19, 15, 0);
+  const practicedAgain = completeCycle(
+    practicedLater,
+    "presentarse",
+    secondSameDayClock,
+  );
+  const againReview = practicedAgain.nextReviews.presentarse!;
+  const againText = describeReviewProgressionReason(
+    againReview,
+    evaluateScheduledReview(againReview, secondSameDayClock()),
+    practicedAgain.attempts,
+  );
+  assert.match(againText, /Repasaste el mismo día/);
 });

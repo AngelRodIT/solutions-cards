@@ -1,7 +1,10 @@
 -- repaso conflicto cambio intento
 --
--- Sin p_version, reasignar un repaso guardado a otro intento con la misma fecha,
--- programación y apoyo exige confirmación en vez de sobrescribir la asociación.
+-- Sin p_version:
+-- - Reasignar un repaso guardado a otro intento con la misma fecha, programación y apoyo
+--   exige confirmación en vez de sobrescribir la asociación.
+-- - Pasar decision_ambigua de 'descartar' a 'yo' o 'equipo' solo añade el hecho y no
+--   exige confirmación si no se pierde nada más.
 
 create or replace function public.guardar_historial(p_historial jsonb, p_version uuid default null)
 returns jsonb
@@ -109,6 +112,8 @@ begin
              (p.puesto <> '' and p.puesto is distinct from p_historial ->> 'puesto')
              or (p.origen <> 'none' and p.origen is distinct from p_historial ->> 'origen')
              or (p.decision_ambigua <> 'pendiente'
+                 and not (p.decision_ambigua = 'descartar'
+                          and p_historial ->> 'decisionAmbigua' in ('yo', 'equipo'))
                  and p.decision_ambigua is distinct from p_historial ->> 'decisionAmbigua')))
         or exists (
           select 1 from public.hechos h
