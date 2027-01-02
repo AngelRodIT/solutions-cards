@@ -128,6 +128,7 @@ export function createInitialGuestState(): GuestPracticeState {
     step: { kind: "hechos" },
     attempts: [],
     nextReviews: {},
+    agentFaults: [],
     processedSubmissionIds: [],
     turnCounter: 0,
   };
@@ -157,6 +158,7 @@ export function createEmptyGuestState(): GuestPracticeState {
     step: { kind: "hechos" },
     attempts: [],
     nextReviews: {},
+    agentFaults: [],
     processedSubmissionIds: [],
     turnCounter: 0,
   };

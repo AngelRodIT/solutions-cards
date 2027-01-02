@@ -73,6 +73,12 @@ export function SiteHeader() {
         >
           Progreso
         </Link>
+        <Link
+          href="/agente"
+          aria-current={pathname === "/agente" ? "page" : undefined}
+        >
+          Tu agente
+        </Link>
       </nav>
 
       <HeaderAccountLink />

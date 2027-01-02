@@ -1,3 +1,8 @@
+import type {
+  ChosenFault,
+  FaultType,
+  SummaryOrigin,
+} from "../agent-handoff/types.ts";
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
 
 export type PracticeModality = "escrito";
@@ -170,6 +175,33 @@ export interface NextReviewItem {
   readonly legacyWithoutAttempt?: boolean;
 }
 
+export interface SavedAgentFault {
+  /** Identificador estable por contenido (`agente-<16 hex>`). */
+  readonly id: string;
+  readonly type: FaultType;
+  readonly said: string;
+  readonly better: string;
+  readonly reason: string;
+  readonly missed?: string;
+  readonly factId?: string;
+  readonly origin: SummaryOrigin;
+  readonly savedAt: string;
+  readonly savedDay: string;
+  readonly modality: PracticeModality;
+  readonly dueDate: string;
+  readonly scheduledAt: string;
+  readonly scheduledDay: string;
+  readonly intervalDays: ReviewIntervalDays;
+  readonly recommendedSupport: SupportLevelId;
+  readonly progression: ReviewProgressionOutcome;
+  readonly reviewCount: number;
+  readonly lastReviewedAt?: string;
+  readonly lastPracticeDay?: string;
+  readonly lastMaxSupportSeen?: SupportLevelId;
+  readonly lastAnswer?: string;
+  readonly appliedSubmissionIds: readonly string[];
+}
+
 export interface HechosStep {
   readonly kind: "hechos";
   readonly preferredSkill?: SkillSlug;
@@ -271,6 +303,8 @@ export interface GuestPracticeState {
   readonly step: PracticeStep;
   readonly attempts: readonly PracticeAttempt[];
   readonly nextReviews: Readonly<Partial<Record<SkillSlug, NextReviewItem>>>;
+  /** Fallos elegidos en /agente y guardados localmente para repasar por escrito. */
+  readonly agentFaults?: readonly SavedAgentFault[];
   readonly processedSubmissionIds: readonly string[];
   readonly turnCounter: number;
 }
@@ -391,6 +425,22 @@ export type GuestAction =
   | { readonly type: "START_RETRY" }
   | { readonly type: "START_TRANSFER" }
   | { readonly type: "COMPLETE_PRACTICE" }
+  | {
+      readonly type: "SAVE_AGENT_FAULTS";
+      readonly faults: readonly ChosenFault[];
+    }
+  | {
+      readonly type: "RECORD_AGENT_FAULT_REVIEW";
+      readonly faultId: string;
+      readonly submissionId: string;
+      readonly answer: string;
+      readonly maxSupportSeen: SupportLevelId;
+    }
+  | {
+      readonly type: "DELETE_AGENT_FAULT";
+      readonly faultId: string;
+    }
+  | { readonly type: "CLEAR_AGENT_FAULTS" }
   | { readonly type: "CLEAR_ALL_DATA" };
 
 export type InvalidTransitionReason =
@@ -416,7 +466,11 @@ export type InvalidTransitionReason =
   | "content_replaced"
   | "clear_failed"
   | "save_failed"
-  | "invalid_state";
+  | "invalid_state"
+  | "empty_agent_selection"
+  | "invalid_agent_fault"
+  | "agent_fault_not_found"
+  | "agent_faults_limit";
 
 export interface TransitionResult {
   readonly state: GuestPracticeState;

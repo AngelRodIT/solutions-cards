@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AGENT_FAULT_TYPE_LABEL } from "@/lib/agent-handoff";
 import {
   canProceedFromFacts,
   formatElapsedDaysEs,
@@ -10,9 +12,11 @@ import {
   formatReviewDateShortEs,
   getSupportLabel,
   isValidIsoCalendarDate,
+  listEvaluatedAgentFaults,
   listEvaluatedReviews,
   summarizeAttemptFactVersions,
   summarizeWrittenProgress,
+  type EvaluatedAgentFaultReview,
   type EvaluatedReview,
   type PracticeAttempt,
   type TurnKind,
@@ -65,7 +69,9 @@ function nextIntervalHintEs(evaluated: EvaluatedReview): string {
 
 function renderHeading(
   hasProgress: boolean,
-  primaryReview: EvaluatedReview | undefined,
+  earliestDue:
+    | Pick<EvaluatedReview, "dueState" | "daysUntilDue">
+    | undefined,
 ) {
   if (!hasProgress) {
     return (
@@ -74,7 +80,7 @@ function renderHeading(
       </>
     );
   }
-  if (primaryReview === undefined) {
+  if (earliestDue === undefined) {
     return (
       <>
         Tu avance <em>escrito.</em>
@@ -82,8 +88,8 @@ function renderHeading(
     );
   }
   if (
-    primaryReview.dueState === "overdue" ||
-    primaryReview.dueState === "due_today"
+    earliestDue.dueState === "overdue" ||
+    earliestDue.dueState === "due_today"
   ) {
     return (
       <>
@@ -91,7 +97,7 @@ function renderHeading(
       </>
     );
   }
-  if (primaryReview.dueState === "due_tomorrow") {
+  if (earliestDue.dueState === "due_tomorrow") {
     return (
       <>
         Vuelve <em>mañana.</em>
@@ -100,7 +106,7 @@ function renderHeading(
   }
   return (
     <>
-      Vuelve en <em>{formatElapsedDaysEs(primaryReview.daysUntilDue)}.</em>
+      Vuelve en <em>{formatElapsedDaysEs(earliestDue.daysUntilDue)}.</em>
     </>
   );
 }
@@ -137,8 +143,9 @@ function AttemptRow({
 
 export function ProgressFlow() {
   const router = useRouter();
-  const { hydrated, state, deletedNotice } = useGuestPractice();
+  const { hydrated, state, deletedNotice, dispatch } = useGuestPractice();
   const { startSkill, abandonPanel } = useStartSkill();
+  const [deletingFaultId, setDeletingFaultId] = useState<string | null>(null);
 
   const now = new Date();
   const evaluatedReviews = hydrated
@@ -146,13 +153,26 @@ export function ProgressFlow() {
     : [];
   const primaryReview = evaluatedReviews[0];
   const secondaryReviews = evaluatedReviews.slice(1);
+  const evaluatedAgentFaults: readonly EvaluatedAgentFaultReview[] = hydrated
+    ? listEvaluatedAgentFaults(state.agentFaults, now)
+    : [];
+  const primaryAgentFault = evaluatedAgentFaults[0];
+  const earliestDue =
+    primaryReview !== undefined && primaryAgentFault !== undefined
+      ? primaryReview.review.dueDate <= primaryAgentFault.fault.dueDate
+        ? primaryReview
+        : primaryAgentFault
+      : (primaryReview ?? primaryAgentFault);
 
   const writtenAttempts = [...state.attempts].reverse();
   const recentAttempts = writtenAttempts.slice(0, 6);
   const olderAttempts = writtenAttempts.slice(6);
 
   const hasProgress =
-    hydrated && (writtenAttempts.length > 0 || evaluatedReviews.length > 0);
+    hydrated &&
+    (writtenAttempts.length > 0 ||
+      evaluatedReviews.length > 0 ||
+      evaluatedAgentFaults.length > 0);
   const progress = summarizeWrittenProgress(state.attempts, state.factsVersion);
   const versions = summarizeAttemptFactVersions(
     state.attempts,
@@ -167,11 +187,17 @@ export function ProgressFlow() {
     startSkill(skill);
   }
 
+  async function handleDeleteAgentFault(faultId: string) {
+    setDeletingFaultId(faultId);
+    await dispatch({ type: "DELETE_AGENT_FAULT", faultId });
+    setDeletingFaultId(null);
+  }
+
   return (
     <div className="layout">
       <section className="intro">
         <div className="kicker">Progreso · Sin cuenta</div>
-        <RouteHeading>{renderHeading(hasProgress, primaryReview)}</RouteHeading>
+        <RouteHeading>{renderHeading(hasProgress, earliestDue)}</RouteHeading>
         <p className="lead">
           {!hasProgress
             ? "Termina una práctica escrita y calcularemos tus repasos de 1, 3 y 7 días al abrir o cerrar cada sesión."
@@ -219,6 +245,9 @@ export function ProgressFlow() {
                       ? "Revisar hechos"
                       : "Subir CV o puesto"}{" "}
                   <ArrowIcon />
+                </Link>
+                <Link className="link" href="/agente">
+                  Traer fallos de tu agente
                 </Link>
               </div>
               <div className="rule">
@@ -324,6 +353,100 @@ export function ProgressFlow() {
                   Termina los tres pasos de una habilidad para programar tu
                   próximo repaso de 1, 3 o 7 días.
                 </p>
+              )}
+
+              {evaluatedAgentFaults.length > 0 && (
+                <div className="rule stack" aria-label="Fallos de tu agente">
+                  <div className="between">
+                    <h2>Fallos de tu agente</h2>
+                    <span className="small">
+                      {plural(
+                        evaluatedAgentFaults.length,
+                        "fallo guardado",
+                        "fallos guardados",
+                      )}
+                    </span>
+                  </div>
+                  <p className="small">
+                    Repasos por escrito según tu agente (1, 3 y 7 días). Nunca
+                    crean ni cambian tus hechos ni cuentan como práctica oral.
+                  </p>
+                  <div>
+                    {evaluatedAgentFaults.map((evaluated) => {
+                      const { fault } = evaluated;
+                      return (
+                        <div className={styles.reviewRow} key={fault.id}>
+                          <div className={styles.reviewRowInfo}>
+                            <div className={styles.agentFaultTags}>
+                              <span
+                                className={
+                                  fault.type === "pronunciacion"
+                                    ? "tag standby"
+                                    : "tag"
+                                }
+                              >
+                                {AGENT_FAULT_TYPE_LABEL[fault.type]}
+                              </span>
+                              <span
+                                className={
+                                  evaluated.dueState === "overdue" ||
+                                  evaluated.dueState === "due_today"
+                                    ? "tag standby"
+                                    : "tag"
+                                }
+                              >
+                                {evaluated.dayLabel}
+                              </span>
+                              {fault.origin === "ejemplo" && (
+                                <span className="tag">Ejemplo</span>
+                              )}
+                            </div>
+                            <span lang="en" className="phrase">
+                              {fault.better}
+                            </span>
+                            <p className="small">
+                              {evaluated.statusSummaryEs} · Intervalo de{" "}
+                              {formatIntervalDaysEs(evaluated.intervalDays)} ·{" "}
+                              {formatReviewDateEs(fault.dueDate)} · Escrito
+                            </p>
+                            {fault.type === "pronunciacion" && (
+                              <p className="small">
+                                Opinión según tu agente, no una medición. No
+                                cuenta como práctica oral.
+                              </p>
+                            )}
+                          </div>
+                          <div className={styles.agentFaultActions}>
+                            <Link
+                              className="secondary"
+                              href={`/agente#repasar=${encodeURIComponent(fault.id)}`}
+                            >
+                              Repasar por escrito
+                            </Link>
+                            <button
+                              type="button"
+                              className="link"
+                              disabled={deletingFaultId === fault.id}
+                              aria-label={`Borrar fallo: ${fault.better}`}
+                              onClick={() =>
+                                void handleDeleteAgentFault(fault.id)
+                              }
+                            >
+                              {deletingFaultId === fault.id
+                                ? "Borrando…"
+                                : "Borrar"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="actions actions-flush">
+                    <Link className="link" href="/agente#repasar">
+                      Gestionar fallos de tu agente
+                    </Link>
+                  </div>
+                </div>
               )}
 
               <div className="rule stack">
@@ -438,8 +561,9 @@ export function ProgressFlow() {
             <div>
               <h3>Datos en este navegador</h3>
               <p className="small">
-                Sin cuenta, tus hechos editados, borradores, intentos y próximos
-                repasos se guardan solo aquí. Puedes borrarlos cuando quieras.
+                Sin cuenta, tus hechos editados, borradores, intentos, próximos
+                repasos y fallos de tu agente se guardan solo aquí (sin
+                sincronización con cuenta). Puedes borrarlos cuando quieras.
               </p>
             </div>
             <DeleteDataControl variant="inline" />

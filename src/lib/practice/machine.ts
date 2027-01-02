@@ -1,4 +1,14 @@
 import {
+  MAX_REASON_LENGTH,
+  MAX_SAVED_AGENT_FAULTS,
+  MAX_SENTENCE_LENGTH,
+} from "../agent-handoff/limits.ts";
+import {
+  isAgentFaultId,
+  isFaultType,
+  isSummaryOrigin,
+} from "../agent-handoff/practice.ts";
+import {
   detectCollaborationCue,
   proposeFactsFromCvPagesWithMeta,
   proposeFactsFromGuidedAnswersWithMeta,
@@ -23,11 +33,17 @@ import {
   resolveAmbiguousFactText,
 } from "./sample-case.ts";
 import {
+  applyAgentFaultReview,
   applyReviewAttempt,
+  createSavedAgentFault,
   defaultClock,
   toLocalIsoDate,
 } from "./schedule.ts";
-import { maxSupportLevel, nextReducedSupport } from "./support.ts";
+import {
+  isSupportLevelId,
+  maxSupportLevel,
+  nextReducedSupport,
+} from "./support.ts";
 import { simulatedTextTutor, type TextTutor } from "./tutor.ts";
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
 import type {
@@ -718,6 +734,7 @@ export function transitionGuestState(
       const freshSample = createInitialGuestState();
       return valid({
         ...freshSample,
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
         step:
           action.preferredSkill !== undefined
@@ -793,6 +810,7 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(
           state,
           preserved.vacancyText === state.vacancyText
@@ -951,6 +969,7 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(
           state,
           preserved.vacancyText === state.vacancyText
@@ -1696,6 +1715,144 @@ export function transitionGuestState(
           cycleAttemptIds: state.step.cycleAttemptIds,
           nextReview,
         },
+      });
+    }
+
+    case "SAVE_AGENT_FAULTS": {
+      if (action.faults.length === 0) {
+        return invalid(state, "empty_agent_selection");
+      }
+
+      const existing = state.agentFaults ?? [];
+      const seenIds = new Set(existing.map((item) => item.id));
+      const confirmedFactIds = new Set(
+        getConfirmedFacts(state.facts).map((fact) => fact.id),
+      );
+      const now = clock();
+      const added = [];
+
+      for (const fault of action.faults) {
+        if (
+          !isAgentFaultId(fault.id) ||
+          !isFaultType(fault.type) ||
+          !isSummaryOrigin(fault.origin) ||
+          typeof fault.said !== "string" ||
+          fault.said.trim().length === 0 ||
+          fault.said.length > MAX_SENTENCE_LENGTH ||
+          typeof fault.better !== "string" ||
+          fault.better.trim().length === 0 ||
+          fault.better.length > MAX_SENTENCE_LENGTH ||
+          typeof fault.reason !== "string" ||
+          fault.reason.trim().length === 0 ||
+          fault.reason.length > MAX_REASON_LENGTH ||
+          (fault.missed !== undefined &&
+            (typeof fault.missed !== "string" ||
+              fault.missed.trim().length === 0 ||
+              fault.missed.length > MAX_SENTENCE_LENGTH))
+        ) {
+          return invalid(state, "invalid_agent_fault");
+        }
+        if (seenIds.has(fault.id)) {
+          continue;
+        }
+        seenIds.add(fault.id);
+        const linkedFactId =
+          fault.factId !== undefined && confirmedFactIds.has(fault.factId)
+            ? fault.factId
+            : undefined;
+        added.push(
+          createSavedAgentFault(
+            {
+              id: fault.id,
+              type: fault.type,
+              said: fault.said,
+              better: fault.better,
+              reason: fault.reason,
+              origin: fault.origin,
+              ...(fault.missed !== undefined ? { missed: fault.missed } : {}),
+              ...(linkedFactId !== undefined ? { factId: linkedFactId } : {}),
+            },
+            now,
+          ),
+        );
+      }
+
+      if (added.length === 0) {
+        return valid(state);
+      }
+
+      if (existing.length + added.length > MAX_SAVED_AGENT_FAULTS) {
+        return invalid(state, "agent_faults_limit");
+      }
+
+      return valid({
+        ...state,
+        agentFaults: [...existing, ...added],
+      });
+    }
+
+    case "RECORD_AGENT_FAULT_REVIEW": {
+      if (!isSupportLevelId(action.maxSupportSeen)) {
+        return invalid(state, "invalid_agent_fault");
+      }
+      const existing = state.agentFaults ?? [];
+      const index = existing.findIndex((item) => item.id === action.faultId);
+      if (index === -1) {
+        return invalid(state, "agent_fault_not_found");
+      }
+
+      const submissionId = action.submissionId.trim();
+      const target = existing[index]!;
+      if (
+        submissionId.length === 0 ||
+        target.appliedSubmissionIds.includes(submissionId)
+      ) {
+        return invalid(state, "duplicate_submission");
+      }
+
+      const answer = action.answer.slice(0, MAX_DRAFT_LENGTH).trim();
+      if (answer.length === 0) {
+        return invalid(state, "empty_attempt");
+      }
+
+      const { fault: updated, applied } = applyAgentFaultReview({
+        fault: target,
+        submissionId,
+        answer,
+        maxSupportSeen: action.maxSupportSeen,
+        now: clock(),
+      });
+      if (!applied) {
+        return invalid(state, "duplicate_submission");
+      }
+
+      const nextFaults = existing.map((item, itemIndex) =>
+        itemIndex === index ? updated : item,
+      );
+      return valid({
+        ...state,
+        agentFaults: nextFaults,
+      });
+    }
+
+    case "DELETE_AGENT_FAULT": {
+      const existing = state.agentFaults ?? [];
+      if (!existing.some((item) => item.id === action.faultId)) {
+        return invalid(state, "agent_fault_not_found");
+      }
+      return valid({
+        ...state,
+        agentFaults: existing.filter((item) => item.id !== action.faultId),
+      });
+    }
+
+    case "CLEAR_AGENT_FAULTS": {
+      if ((state.agentFaults?.length ?? 0) === 0) {
+        return valid(state);
+      }
+      return valid({
+        ...state,
+        agentFaults: [],
       });
     }
 
