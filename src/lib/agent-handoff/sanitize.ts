@@ -1,4 +1,5 @@
 import {
+  hasExplicitPhoneCue,
   isContactInfoLine,
   stripContactFragments,
 } from "../cv/contact-filter.ts";
@@ -302,10 +303,10 @@ function redactNames(text: string, tokens: ReadonlySet<string>): string {
 }
 
 const INLINE_EMAIL_RE =
-  /[^\s<>()[\]{},;:|]+@[^\s<>()[\]{},;|@/]+\.\p{L}{2,}/gu;
+  /(?<=^|[\s<>()[\]{},;:|])[^\s<>()[\]{},;:|@]{1,64}@[^\s<>()[\]{},;|@/]+\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)/giu;
 // Correo partido por espacios; exige un dominio conocido para no tocar «@pytest.fixture».
 const SPACED_EMAIL_RE =
-  /[\p{L}\p{N}._%+-]+\s*@\s*[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\s?\.(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe|edu)\b/giu;
+  /(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]{1,64}\s{0,3}@\s{0,3}[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\s?\.(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe|edu)(?![\p{L}\p{M}\p{N}])/giu;
 const INLINE_URL_RE =
   /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|dev|io|me|es|mx|co|ar|cl|pe)\/[^\s<>()]+/giu;
 const INLINE_DOMAIN_RE =
@@ -339,7 +340,7 @@ function isQuantity(candidate: string): boolean {
   );
 }
 
-function isPhoneLike(candidate: string): boolean {
+function isPhoneLike(candidate: string, before: string, after: string): boolean {
   const digits = candidate.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) {
     return false;
@@ -347,12 +348,13 @@ function isPhoneLike(candidate: string): boolean {
   if (candidate.startsWith("+")) {
     return true;
   }
-  return !(
+  if (isIpv4(candidate) || isQuantity(candidate)) {
+    return false;
+  }
+  const isDateLike =
     /^(?:19|20)\d{2}(?:\s*-\s*|\s)(?:19|20)\d{2}$/.test(candidate) ||
-    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate) ||
-    isIpv4(candidate) ||
-    isQuantity(candidate)
-  );
+    /^(?:19|20)\d{2}[-.]\d{2}[-.]\d{2}$/.test(candidate);
+  return isDateLike ? hasExplicitPhoneCue(before, after) : true;
 }
 
 // Ante la duda con un contacto, se quita: la persona revisa el mensaje y puede editarlo.
@@ -402,8 +404,14 @@ function redactContacts(text: string, tokens: ReadonlySet<string>): string {
     .replace(INLINE_URL_RE, CONTACT_PLACEHOLDER)
     .replace(INLINE_DOMAIN_RE, domain)
     .replace(INLINE_HANDLE_RE, handle)
-    .replace(INLINE_PHONE_RE, (match) =>
-      isPhoneLike(match) ? CONTACT_PLACEHOLDER : match,
+    .replace(INLINE_PHONE_RE, (match, offset: number, whole: string) =>
+      isPhoneLike(
+        match,
+        whole.slice(Math.max(0, offset - 48), offset),
+        whole.slice(offset + match.length, offset + match.length + 40),
+      )
+        ? CONTACT_PLACEHOLDER
+        : match,
     );
 }
 

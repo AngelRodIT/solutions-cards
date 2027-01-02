@@ -92,9 +92,28 @@ const CASES: readonly (readonly [string, string | null])[] = [
   ["Desarrolladora | ana.lopez @gmail.com", `Desarrolladora | ${C}`],
   ["Desarrolladora | ana.lopez@ gmail.com", `Desarrolladora | ${C}`],
   ["Desarrolladora | ana.lopez @ gmail .com", `Desarrolladora | ${C}`],
+  ["Organicé el evento de datos, ana@diseño.mx", `Organicé el evento de datos, ${C}`],
+  ["Organicé el evento de datos, josé.pérez@diseño.españa", `Organicé el evento de datos, ${C}`],
+  ["Organicé el evento de datos, ñandú@diseño.xn--p1ai", `Organicé el evento de datos, ${C}`],
+  ["Organicé el evento de datos, jose\u0301@disen\u0303o.espan\u0303a", `Organicé el evento de datos, ${C}`],
+  ["Desarrolladora | josé @ diseño.mx", `Desarrolladora | ${C}`],
   ["Desarrolladora | 612.345.678", `Desarrolladora | ${C}`],
   ["Desarrolladora | 612 345 000", `Desarrolladora | ${C}`],
   ["Desarrolladora | 55.12.34.56.78", `Desarrolladora | ${C}`],
+  ["Organicé el evento de datos, llámame al 55 12 03 2021", `Organicé el evento de datos, llámame al ${C}`],
+  ["Organicé el evento de datos, llámame al 2024-05-12", `Organicé el evento de datos, llámame al ${C}`],
+  ["Organicé el evento de datos, llámame al 12-05-2024", `Organicé el evento de datos, llámame al ${C}`],
+  ["Organicé el evento de datos, 12.05.2024 (móvil personal)", `Organicé el evento de datos, ${C} (móvil personal)`],
+  ["Organicé el evento de datos, 2024-05-12 (móvil personal)", `Organicé el evento de datos, ${C} (móvil personal)`],
+  ["Organicé el evento de datos, 12-05-2024 (personal)", `Organicé el evento de datos, ${C} (personal)`],
+  ["Organicé el evento de datos, 15.03.2021", `Organicé el evento de datos, ${C}`],
+  ["Organicé el evento de datos, tel: 2024-05-12", `Organicé el evento de datos, tel: ${C}`],
+  ["Organicé el evento de datos, tel. 2024-05-12", `Organicé el evento de datos, tel. ${C}`],
+  ["Organicé el evento de datos, teléfono: 2024-05-12", `Organicé el evento de datos, teléfono: ${C}`],
+  ["Organicé el evento de datos, cel. 2021-2023", `Organicé el evento de datos, cel. ${C}`],
+  ["Organicé el evento de datos, móvil: 2024-05-12", `Organicé el evento de datos, móvil: ${C}`],
+  ["Organicé el evento de datos. WhatsApp: 2024-05-12", "Organicé el evento de datos."],
+  ["Organicé el evento de datos, whatsapp: 2024-05-12", ""],
   ["Mi portafolio es alopez.dev", `Mi portafolio es ${C}`],
   ["Mi web es alopez.com", `Mi web es ${C}`],
   ["Más en alopez.com", `Más en ${C}`],
@@ -139,6 +158,21 @@ const CASES: readonly (readonly [string, string | null])[] = [
   ["Atendí 1.200.000 usuarios.", INTACT],
   ["Gestioné 15.000.000 registros y 150.000.000 eventos.", INTACT],
   ["reduje 30% en 2021-2023", INTACT],
+  ["Mantuve el servicio el 2024-05-12.", INTACT],
+  ["Mantuve el servicio de 2021-03 - 2023-05.", INTACT],
+  ["Desarrollé APIs (2021-03–2023-05).", INTACT],
+  ["Lideré el equipo de soporte (2021-2023) 100% remoto.", INTACT],
+  ["Lideré el equipo de soporte (2021-2023) 50 usuarios.", INTACT],
+  ["Migré 120 servidores (2021-2023).", INTACT],
+  ["Procesé 1.200.000 (2021-2023).", INTACT],
+  ["Configuré 192.168.100.200 (2021-2023).", INTACT],
+  ["Configuré la subred 10.20.30.40 en producción.", INTACT],
+  ["Configuré el proxy interno (10.20.30.40).", INTACT],
+  ["Desplegué la versión 10.02.03.04 en producción.", INTACT],
+  ["Versión v10.0.19041.1234 (2021-2023).", INTACT],
+  ["Atendí soporte y contacto 2021-2023.", INTACT],
+  ["Soporte directo 2021-2023.", INTACT],
+  ["Desarrollé el formulario de contacto en 2021-2023.", INTACT],
   ["Configuré el servidor 10.0.0.1 y el 192.168.100.200.", INTACT],
   ["Publiqué componentes con @angular/core.", INTACT],
   ["Usé @Transactional, @property y reglas @media.", INTACT],
@@ -159,4 +193,72 @@ test("el puesto se filtra igual y conserva una empresa de una palabra", () => {
   const company = buildAgentContext(withText("Trabajé con Globant.", "Backend Engineer - Globant"));
   assert.equal(company.role, "Backend Engineer - Globant");
   assert.equal(company.redactedFacts, 0);
+});
+
+test("paridad con main en frases técnicas del contexto del agente", () => {
+  const mainKeptFragments = [
+    "2024-05-12",
+    "(2024-05-12)",
+    "2021-2023",
+    "2019 - 2023",
+    "2021-03 - 2023-05",
+    "(2021-03–2023-05)",
+    "(2021-2023) 100% remoto",
+    "(2021-2023) 50 usuarios",
+    "120 servidores (2021-2023)",
+    "1.200.000 (2021-2023)",
+    "1.200.000 registros entre 2021-2023",
+    "99.9% SLA (2020-2024)",
+    "10.0.0.1",
+    "192.168.100.200",
+    "192.168.100.200 (2021-2023)",
+    "192.168.100.200 (móvil)",
+    "192.168.100.200 (tel.)",
+    "192.168.100.200 (whatsapp)",
+    "10.20.30.40",
+    "(10.20.30.40)",
+    "versión 10.02.03.04",
+    "versión 10.02.03.04 (móvil)",
+    "versión 10.02.03.04 (tel.)",
+    "versión 10.02.03.04 (whatsapp)",
+    "v10.0.19041.1234 (2021-2023)",
+    "v10.0.19041.1234 (móvil)",
+    "v2.14.300 con 99.9% de disponibilidad",
+  ];
+  // Frases donde main ya ocultaba la secuencia numérica: no pueden reaparecer.
+  const mainRedactedPairs: readonly (readonly [string, string])[] = [
+    ["versión 2024.11.20345", `versión ${C}`],
+    ["build 10.0.19041.1234", `build ${C}`],
+    ["12-05-2024 (personal)", `${C} (personal)`],
+    ["15.03.2021", C],
+    [", Tel. 55-1234-5678", `, Tel. ${C}`],
+    [", Cel. 55 1234 5678", `, Cel. ${C}`],
+  ];
+  const prefixes = [
+    "Mantuve el servicio de facturación",
+    "Lideré el equipo de soporte",
+    "Atendí soporte y contacto",
+    "Desarrollé el formulario de contacto en",
+  ];
+  const wrong: string[] = [];
+  for (const prefix of prefixes) {
+    for (const fragment of mainKeptFragments) {
+      const line = `${prefix} ${fragment}.`;
+      const actual = buildAgentContext(withText(line)).facts[0]?.text ?? "";
+      if (actual !== line) {
+        wrong.push(`${line} → ${actual}`);
+      }
+    }
+    for (const [fragment, expectedFragment] of mainRedactedPairs) {
+      const join = (part: string) =>
+        part.startsWith(",") ? `${prefix}${part}` : `${prefix} ${part}.`;
+      const line = join(fragment);
+      const expected = join(expectedFragment);
+      const actual = buildAgentContext(withText(line)).facts[0]?.text ?? "";
+      if (actual !== expected) {
+        wrong.push(`${line} → ${actual}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
