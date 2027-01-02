@@ -5,13 +5,13 @@
  */
 
 // Las repeticiones van acotadas: sin tope, un texto largo se recorre al cuadrado.
-// El dominio admite cualquier longitud, también el superior.
+// Admite letras Unicode en usuario y dominio, de cualquier longitud (también el superior).
 const EMAIL_RE =
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.(?:xn--[A-Z0-9-]{2,}|[A-Z]{2,})\b/i;
+  /(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}._%+-]{1,64}@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)(?![\p{L}\p{M}\p{N}])/iu;
 
 // Correo partido por un salto de línea o espacio dentro del dominio (ej. "omar.velez@exam ple.org")
 const SPLIT_EMAIL_RE =
-  /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9-]{1,63}(?:\s{1,3}[A-Z0-9-]{1,63}){1,4}\.[A-Z]{2,}\b/i;
+  /(?<![\p{L}\p{M}\p{N}])[\p{L}\p{M}\p{N}._%+-]{1,64}@[\p{L}\p{M}\p{N}-]{1,63}(?:\s{1,3}[\p{L}\p{M}\p{N}-]{1,63}){1,4}\.(?:xn--[a-z0-9-]{2,}|\p{L}\p{M}*\p{L}[\p{L}\p{M}]*)(?![\p{L}\p{M}\p{N}])/iu;
 
 const URL_RE =
   /\b(?:https?:\/\/|www\.|linkedin\.com\/|github\.com\/|gitlab\.com\/|bitbucket\.org\/|behance\.net\/|dribbble\.com\/|medium\.com\/|x\.com\/|twitter\.com\/|t\.me\/|wa\.me\/|discord\.gg\/|portafolio\.|portfolio\.)\S*/i;
@@ -137,7 +137,26 @@ const DOTTED_RE = /(?<![\d.])\d+(?:\.\d+){2,}(?![\d.])/g;
 const THOUSANDS_RE = /(?<![\d.])\d{1,3}(?:\.\d{3})+(?!\d|\.\d)/g;
 const VERSION_LEAD_RE = /(?:\bv|\bversi[oó]n|\bversion|\bver\.|\bbuild|\brelease) ?$/i;
 
-function isPhoneRun(run: string, before: string, minDigits: number): boolean {
+// Indicación explícita e inmediata de llamada o número antes de una cifra con forma de fecha.
+const EXPLICIT_PHONE_LEAD_RE =
+  /(?<![\p{L}\p{N}])(?:(?:ll[aá]m[ae](?:me|nos)?|ll[aá]menme|escr[ií]b[ae](?:me|nos)|cont[aá]ct[ae](?:me|nos)|cont[aá]ctenme|(?:call|contact|reach|text)\s+(?:me|us))(?:\s+(?:al?|por\s+(?:tel[eé]fono|m[oó]vil|whats?app)|at|on))?\s*[,:]?|(?:tel|cel)\.\s*[:\-]?|(?:tel(?:[eé]fono)?|cel(?:ular)?|m[oó]vil|phone|mobile|whats?app)\s*[:=\-–—]|(?:mi|my)\s+(?:n[uú]mero|tel[eé]fono|cel(?:ular)?|m[oó]vil|whats?app|phone|mobile|number)\s*(?:es|is|:)?)\s*$/iu;
+
+// Etiqueta telefónica entre paréntesis justo después del número (ej. «(móvil personal)»).
+const EXPLICIT_PHONE_TRAIL_RE =
+  /^\s*\(\s*(?:(?:solo|mi|my)\s+)?(?:tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|m[oó]vil|phone|mobile|whats?app|whats\s+app)(?:(?:\s+|[/,-]\s*)(?:personal|directo|laboral|profesional|principal|oficina|trabajo|privado|m[oó]vil|celular|whats?app|tel(?:[eé]fono)?\.?|cel(?:ular)?\.?|work|direct|home)){0,2}\s*\)/iu;
+
+export function hasExplicitPhoneCue(before: string, after: string): boolean {
+  return (
+    EXPLICIT_PHONE_LEAD_RE.test(before) || EXPLICIT_PHONE_TRAIL_RE.test(after)
+  );
+}
+
+function isPhoneRun(
+  run: string,
+  before: string,
+  after: string,
+  minDigits: number,
+): boolean {
   let rest = run
     .replace(/[\u2010-\u2015\u2212]/g, "-")
     .replace(/[\p{Zs}\t\u200B-\u200D\u2060\uFEFF]+/gu, " ");
@@ -147,9 +166,10 @@ function isPhoneRun(run: string, before: string, minDigits: number): boolean {
       // Una versión lleva puntos: «v5512345678» sigue siendo un número.
       rest = rest.replace(/^\d+(?:\.\d+)+/, " ");
     }
+    if (!hasExplicitPhoneCue(before, after)) {
+      rest = rest.replace(DATE_RE, " ").replace(YEAR_SPAN_RE, " ");
+    }
     rest = rest
-      .replace(DATE_RE, " ")
-      .replace(YEAR_SPAN_RE, " ")
       .replace(IP_RE, " ")
       // Con puntos y un grupo de una cifra tras el primero: una versión.
       .replace(DOTTED_RE, (token) =>
@@ -176,7 +196,11 @@ function findPhoneRuns(
     .filter((match) =>
       isPhoneRun(
         match[0],
-        source.slice(Math.max(0, match.index - 12), match.index),
+        source.slice(Math.max(0, match.index - 48), match.index),
+        source.slice(
+          match.index + match[0].length,
+          match.index + match[0].length + 40,
+        ),
         minDigits,
       ),
     )
@@ -280,7 +304,7 @@ function hasContactCue(text: string): boolean {
  */
 function isDoubtfulContactLine(line: string): boolean {
   const hasUrl = containsUrlOrSocialLink(line);
-  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "gi"), " ");
+  const withoutEmails = line.replace(new RegExp(EMAIL_RE.source, "giu"), " ");
   if (
     AT_SIGN_RE.test(withoutEmails) &&
     (hasUrl ||
@@ -356,8 +380,16 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   // Un paréntesis con contacto sale entero y deja intacto lo que lo rodea.
   const body = trimmed
-    .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string) => {
+    .replace(/\s{0,5}\(([^()]*)\)/g, (match, inner: string, offset: number) => {
       if (!mustBeRemoved(inner) && !hasContactCue(inner)) {
+        return match;
+      }
+      // Si el paréntesis etiqueta un número que va justo delante («12.05.2024 (mi móvil)»),
+      // se conserva unido para que la frase con ese teléfono salga completa.
+      if (
+        EXPLICIT_PHONE_TRAIL_RE.test(match) &&
+        /\d\s*$/.test(trimmed.slice(0, offset))
+      ) {
         return match;
       }
       omittedFragments.push(inner.trim());
@@ -377,9 +409,17 @@ export function stripContactFragments(text: string): ContactStripResult {
 
   // 1. Separar por oraciones para conservar frases de experiencia junto a una frase con correo/teléfono
   const sentences = splitSentences(body);
+  let afterPhoneLabel = false;
 
   for (const sentence of sentences) {
-    if (!mustBeRemoved(sentence)) {
+    const followsPhoneLabel = afterPhoneLabel;
+    afterPhoneLabel =
+      DANGLING_PHONE_LABEL_RE.test(sentence) ||
+      /^(?:tel|cel)\.$/i.test(sentence);
+    if (
+      !mustBeRemoved(sentence) &&
+      !(followsPhoneLabel && mustBeRemoved(`Tel. ${sentence}`))
+    ) {
       keep(sentence);
       continue;
     }
