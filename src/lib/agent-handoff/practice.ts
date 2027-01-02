@@ -1,5 +1,5 @@
 import type { SupportLevelId } from "../skills.ts";
-import { comparisonKey } from "./text.ts";
+import { comparisonKey, foldAccents } from "./text.ts";
 import type { AgentFault, FaultType, SummaryOrigin } from "./types.ts";
 
 const AGENT_FAULT_ID_RE = /^agente-[0-9a-f]{16}$/;
@@ -92,10 +92,13 @@ function cleanToken(raw: string): string {
 
 function maskSingleWord(word: string): string {
   const chars = [...word];
+  if (chars.length <= 1) {
+    return "1 letra";
+  }
   if (chars.length >= 4) {
     return `${chars[0]}…${chars.at(-1)} (${chars.length} letras)`;
   }
-  return `${chars[0] ?? ""}…`;
+  return `${chars[0]}… (${chars.length} letras)`;
 }
 
 /**
@@ -137,10 +140,16 @@ export function extractFaultKeywords(better: string): readonly string[] {
   if (keywords.length === 0) {
     return tokens.filter((_, index) => index % 2 === 0).slice(0, 6);
   }
-  if (keywords.length === tokens.length) {
-    return keywords.slice(0, Math.max(1, tokens.length - 1));
+  const reduced =
+    keywords.length === tokens.length
+      ? keywords.slice(0, Math.max(1, tokens.length - 1))
+      : keywords;
+  if (textContainsCorrection(reduced.join(" "), better)) {
+    return reduced.length > 1
+      ? reduced.slice(0, reduced.length - 1)
+      : [maskSingleWord(reduced[0]!)];
   }
-  return keywords;
+  return reduced;
 }
 
 export type AgentAnswerComparison =
@@ -172,12 +181,48 @@ export function compareAgentFaultAnswer(
   return "different";
 }
 
+function normalizedCorrectionWords(value: string): readonly string[] {
+  return foldAccents(value)
+    .replace(/[\u2010-\u2015\u2212-]/g, " ")
+    .replace(/[.,;:"'‘’“”«»()[\]{}…¿?¡`*_|!?]/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " $& ")
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+}
+
+/**
+ * True si `candidate` contiene todas las palabras normalizadas de `better` en
+ * el mismo orden (secuencia contenida o diferencia solo por palabras quitadas:
+ * muletillas, repeticiones, mayúsculas o puntuación).
+ */
+export function textContainsCorrection(
+  candidate: string,
+  better: string,
+): boolean {
+  const needle = normalizedCorrectionWords(better);
+  if (needle.length === 0) {
+    return false;
+  }
+  const haystack = normalizedCorrectionWords(candidate);
+  let matched = 0;
+  for (const word of haystack) {
+    if (word === needle[matched]) {
+      matched += 1;
+      if (matched === needle.length) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export interface AgentPracticeVisibility {
-  /** Muestra «DIJE» solo cuando difiere de «MEJOR» (no revela la corrección). */
+  /** Muestra «DIJE» solo si no contiene la corrección (salvo con frase completa o tras enviar). */
   readonly showSaid: boolean;
-  /** Oculta el motivo del agente en «sin-pistas» antes de enviar; abrirlo exige ayuda. */
+  /** Oculta el motivo en «sin-pistas» antes de enviar; si contiene la corrección, solo con frase completa. */
   readonly showReason: boolean;
-  /** Oculta «FALTÓ» en «sin-pistas» antes de enviar para no dar pistas implícitas. */
+  /** Oculta «FALTÓ» en «sin-pistas» antes de enviar; si contiene la corrección, solo con frase completa. */
   readonly showMissed: boolean;
   readonly showKeywords: boolean;
   readonly showBetter: boolean;
@@ -186,22 +231,36 @@ export interface AgentPracticeVisibility {
 /**
  * Define qué piezas de un fallo del agente son visibles según el nivel de apoyo
  * abierto y si ya se envió la respuesta. Con «sin-pistas» antes de responder no
- * muestra nada que revele la respuesta.
+ * muestra nada que revele la corrección.
  */
 export function getAgentPracticeVisibility(
-  fault: Pick<AgentFault, "said" | "better" | "missed">,
+  fault: Pick<AgentFault, "said" | "better"> & {
+    readonly reason?: string;
+    readonly missed?: string;
+  },
   currentSupport: SupportLevelId,
   submitted: boolean,
 ): AgentPracticeVisibility {
   const sameSaidAndBetter =
     comparisonKey(fault.said) === comparisonKey(fault.better);
+  const saidRevealsBetter = textContainsCorrection(fault.said, fault.better);
+  const reasonRevealsBetter =
+    fault.reason !== undefined &&
+    textContainsCorrection(fault.reason, fault.better);
+  const missedRevealsBetter =
+    fault.missed !== undefined &&
+    textContainsCorrection(fault.missed, fault.better);
+
   const supportOpen = currentSupport !== "sin-pistas";
+  const fullOpen = submitted || currentSupport === "frase-completa";
 
   return {
-    showSaid: !sameSaidAndBetter,
-    showReason: submitted || supportOpen,
-    showMissed: Boolean(fault.missed) && (submitted || supportOpen),
+    showSaid: !sameSaidAndBetter && (!saidRevealsBetter || fullOpen),
+    showReason: fullOpen || (supportOpen && !reasonRevealsBetter),
+    showMissed:
+      Boolean(fault.missed) &&
+      (fullOpen || (supportOpen && !missedRevealsBetter)),
     showKeywords: !submitted && currentSupport === "palabras-clave",
-    showBetter: submitted || currentSupport === "frase-completa",
+    showBetter: fullOpen,
   };
 }

@@ -231,6 +231,10 @@ function FaultPracticeSession({
             <>
               Repasa <em>por escrito.</em>
             </>
+          ) : !visibility.showSaid && submitted === null ? (
+            <>
+              Recuerda la <em>frase.</em>
+            </>
           ) : (
             <>
               Reformula la <em>frase.</em>
@@ -292,10 +296,21 @@ function FaultPracticeSession({
               </p>
             ) : (
               submitted === null &&
-              currentSupport === "sin-pistas" && (
-                <p className={`small ${styles.line}`}>
-                  Palabra o frase señalada por tu agente (oculta sin pistas).
-                </p>
+              currentSupport !== "frase-completa" && (
+                <div className={styles.line}>
+                  <p className="small">
+                    Recuerda la frase de memoria sin pistas. Abrirla para verla
+                    contará como ayuda usada.
+                  </p>
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={sending}
+                    onClick={() => handleChangeSupport("frase-completa")}
+                  >
+                    Ver la frase (cuenta como frase completa)
+                  </button>
+                </div>
               )
             )}
             {visibility.showReason && (

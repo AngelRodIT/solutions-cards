@@ -950,3 +950,103 @@ test("en «sin pistas» no se muestra la explicación ni nada que revele la resp
   assert.match(practiceViewSource, /getAgentPracticeVisibility\(/);
   assert.match(practiceViewSource, /visibility\.showReason/);
 });
+
+test("en «sin pistas» oculta DIJE si contiene la corrección (muletillas, repetición, mayúsculas) y protege motivo, palabras clave y hecho faltante", () => {
+  const better = "I added indexes to speed up queries.";
+  const leakingSaidCases = [
+    // Muletilla al final (secuencia contenida)
+    "I added indexes to speed up queries, you know.",
+    // Muletillas al inicio y en medio (solo palabras quitadas)
+    "Well, I, um, basically added like indexes to, you know, speed up queries.",
+    // Palabras repetidas
+    "I added added indexes to speed up queries queries.",
+    // Mayúsculas, guion y puntuación distinta
+    "I ADDED, indexes! to SPEED-UP queries?",
+  ];
+
+  for (const said of leakingSaidCases) {
+    const fault = {
+      said,
+      better,
+      reason: "Quita las muletillas o repeticiones para sonar más directo.",
+    };
+    const noHints = getAgentPracticeVisibility(fault, "sin-pistas", false);
+    assert.equal(noHints.showSaid, false, `sin-pistas debe ocultar: ${said}`);
+    assert.equal(noHints.showReason, false, `sin-pistas oculta motivo: ${said}`);
+    assert.equal(noHints.showBetter, false);
+    assert.equal(noHints.showKeywords, false);
+
+    // Con palabras clave tampoco debe enseñar un DIJE que contiene MEJOR entero
+    const keywordsOnly = getAgentPracticeVisibility(
+      fault,
+      "palabras-clave",
+      false,
+    );
+    assert.equal(
+      keywordsOnly.showSaid,
+      false,
+      `palabras-clave debe ocultar DIJE revelador: ${said}`,
+    );
+    assert.equal(keywordsOnly.showKeywords, true);
+
+    // Abrir frase completa (cuenta como ayuda completa) o enviar ya lo permite ver
+    const full = getAgentPracticeVisibility(fault, "frase-completa", false);
+    assert.equal(full.showBetter, true);
+    assert.equal(full.showReason, true);
+
+    const submitted = getAgentPracticeVisibility(fault, "sin-pistas", true);
+    assert.equal(submitted.showBetter, true);
+    assert.equal(submitted.showReason, true);
+  }
+
+  // Cuando DIJE sí cambia palabras y no contiene MEJOR, sigue mostrándose en «sin pistas»
+  for (const [said, target] of [
+    [
+      "I migrate the payment service to a Node.js API.",
+      "I migrated the payment service to a Node.js API.",
+    ],
+    ["I used C#.", "I used C++."],
+  ] as const) {
+    const vis = getAgentPracticeVisibility(
+      { said, better: target },
+      "sin-pistas",
+      false,
+    );
+    assert.equal(vis.showSaid, true, `debe mostrar DIJE no revelador: ${said}`);
+  }
+
+  // Si motivo o FALTÓ contienen la corrección entera, tampoco se revelan con palabras clave
+  const leakingMetaFault = {
+    said: "I put indexes for slow queries.",
+    better,
+    reason: "Di «I added indexes to speed up queries» en lugar de «put».",
+    missed: "I added indexes to speed up queries.",
+  };
+  const noHintsMeta = getAgentPracticeVisibility(
+    leakingMetaFault,
+    "sin-pistas",
+    false,
+  );
+  assert.equal(noHintsMeta.showReason, false);
+  assert.equal(noHintsMeta.showMissed, false);
+
+  const keywordsMeta = getAgentPracticeVisibility(
+    leakingMetaFault,
+    "palabras-clave",
+    false,
+  );
+  assert.equal(keywordsMeta.showReason, false);
+  assert.equal(keywordsMeta.showMissed, false);
+
+  const fullMeta = getAgentPracticeVisibility(
+    leakingMetaFault,
+    "frase-completa",
+    false,
+  );
+  assert.equal(fullMeta.showReason, true);
+  assert.equal(fullMeta.showMissed, true);
+
+  // Palabras clave de una sola letra nunca revelan literalmente la respuesta
+  assert.notEqual(extractFaultKeywords("a")[0]?.toLowerCase(), "a");
+  assert.equal(extractFaultKeywords("a")[0], "1 letra");
+});
