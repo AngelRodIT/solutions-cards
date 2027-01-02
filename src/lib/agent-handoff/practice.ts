@@ -1,3 +1,4 @@
+import type { SupportLevelId } from "../skills.ts";
 import { comparisonKey } from "./text.ts";
 import type { AgentFault, FaultType, SummaryOrigin } from "./types.ts";
 
@@ -169,4 +170,38 @@ export function compareAgentFaultAnswer(
     return "matches_said";
   }
   return "different";
+}
+
+export interface AgentPracticeVisibility {
+  /** Muestra «DIJE» solo cuando difiere de «MEJOR» (no revela la corrección). */
+  readonly showSaid: boolean;
+  /** Oculta el motivo del agente en «sin-pistas» antes de enviar; abrirlo exige ayuda. */
+  readonly showReason: boolean;
+  /** Oculta «FALTÓ» en «sin-pistas» antes de enviar para no dar pistas implícitas. */
+  readonly showMissed: boolean;
+  readonly showKeywords: boolean;
+  readonly showBetter: boolean;
+}
+
+/**
+ * Define qué piezas de un fallo del agente son visibles según el nivel de apoyo
+ * abierto y si ya se envió la respuesta. Con «sin-pistas» antes de responder no
+ * muestra nada que revele la respuesta.
+ */
+export function getAgentPracticeVisibility(
+  fault: Pick<AgentFault, "said" | "better" | "missed">,
+  currentSupport: SupportLevelId,
+  submitted: boolean,
+): AgentPracticeVisibility {
+  const sameSaidAndBetter =
+    comparisonKey(fault.said) === comparisonKey(fault.better);
+  const supportOpen = currentSupport !== "sin-pistas";
+
+  return {
+    showSaid: !sameSaidAndBetter,
+    showReason: submitted || supportOpen,
+    showMissed: Boolean(fault.missed) && (submitted || supportOpen),
+    showKeywords: !submitted && currentSupport === "palabras-clave",
+    showBetter: submitted || currentSupport === "frase-completa",
+  };
 }

@@ -7,6 +7,7 @@ import {
   compareAgentFaultAnswer,
   comparisonKey,
   extractFaultKeywords,
+  getAgentPracticeVisibility,
   matchConfirmedFact,
   type AgentAnswerComparison,
   type AgentContext,
@@ -131,8 +132,11 @@ function FaultPracticeSession({
   );
   const now = new Date();
   const evaluated = evaluateAgentFaultReview(fault, now);
-  const sameSaidAndBetter =
-    comparisonKey(fault.said) === comparisonKey(fault.better);
+  const visibility = getAgentPracticeVisibility(
+    fault,
+    currentSupport,
+    submitted !== null,
+  );
   const matchedFact = fault.missed
     ? matchConfirmedFact(fault.missed, context.facts)
     : undefined;
@@ -279,19 +283,28 @@ function FaultPracticeSession({
                 <span className="tag">Ejemplo</span>
               )}
             </div>
-            {!sameSaidAndBetter && (
+            {visibility.showSaid ? (
               <p className={styles.line}>
                 <span className="small">Antes dijiste (según tu agente)</span>
                 <span lang="en" className={styles.said}>
                   {fault.said}
                 </span>
               </p>
+            ) : (
+              submitted === null &&
+              currentSupport === "sin-pistas" && (
+                <p className={`small ${styles.line}`}>
+                  Palabra o frase señalada por tu agente (oculta sin pistas).
+                </p>
+              )
             )}
-            <p className={styles.line}>
-              <span className="small">Por qué (según tu agente)</span>
-              <span>{fault.reason}</span>
-            </p>
-            {fault.missed && (
+            {visibility.showReason && (
+              <p className={styles.line}>
+                <span className="small">Por qué (según tu agente)</span>
+                <span>{fault.reason}</span>
+              </p>
+            )}
+            {visibility.showMissed && fault.missed && (
               <p className={`small ${styles.line}`}>
                 {matchedFact
                   ? `Faltó mencionar tu hecho confirmado: «${matchedFact.text}»`
@@ -328,10 +341,10 @@ function FaultPracticeSession({
                 lang={currentSupport === "sin-pistas" ? "es" : "en"}
                 aria-live="polite"
               >
-                {currentSupport === "frase-completa" && fault.better}
-                {currentSupport === "palabras-clave" && keywords.join(" · ")}
+                {visibility.showBetter && fault.better}
+                {visibility.showKeywords && keywords.join(" · ")}
                 {currentSupport === "sin-pistas" &&
-                  "Inténtalo de memoria. Puedes volver a ver las pistas."}
+                  "Inténtalo de memoria. Si abres Palabras clave o Frase completa para ver pistas o el motivo, contará como ayuda usada."}
               </div>
 
               <label className="field-label">

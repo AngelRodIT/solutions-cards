@@ -1,3 +1,4 @@
+import { MAX_SAVED_AGENT_FAULTS } from "../agent-handoff/limits.ts";
 import {
   GUEST_STORAGE_KEY,
   deserializeGuestState,
@@ -27,6 +28,7 @@ import type {
   GuestAction,
   GuestPracticeState,
   InvalidTransitionReason,
+  SavedAgentFault,
   TransitionResult,
 } from "./types.ts";
 
@@ -521,9 +523,30 @@ export async function executeAtomicGuestTransition(
   return outcome ?? refused(memory, "storage_busy");
 }
 
+function mergePreservedAgentFaults(
+  existing: readonly SavedAgentFault[] | undefined,
+  incoming: readonly SavedAgentFault[] | undefined,
+): readonly SavedAgentFault[] {
+  const base = existing ?? [];
+  const extra = incoming ?? [];
+  if (extra.length === 0) {
+    return base;
+  }
+  const seen = new Set(base.map((fault) => fault.id));
+  const merged = [...base];
+  for (const fault of extra) {
+    if (!seen.has(fault.id) && merged.length < MAX_SAVED_AGENT_FAULTS) {
+      seen.add(fault.id);
+      merged.push(fault);
+    }
+  }
+  return merged;
+}
+
 /**
  * Sustituye la preparación completa, por ejemplo al recuperar un historial.
  * Con `expectedStateToken` solo reemplaza lo que la persona vio al confirmar.
+ * Los fallos guardados del agente en este navegador se conservan siempre.
  */
 export async function replaceStoredGuestState(
   storage: StorageLike | null,
@@ -551,6 +574,10 @@ export async function replaceStoredGuestState(
     options.beforeWrite?.();
     const replacement = {
       ...parsed.state,
+      agentFaults: mergePreservedAgentFaults(
+        current.state.agentFaults,
+        parsed.state.agentFaults,
+      ),
       scopes: freshScopes(parsed.state, ["vacancy", "guided", "cv"]),
     };
     if (!saveGuestState(storage, replacement)) {

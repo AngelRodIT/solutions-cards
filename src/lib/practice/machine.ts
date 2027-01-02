@@ -295,8 +295,7 @@ export function hasUserWorkToLose(state: GuestPracticeState): boolean {
   if (
     hasActiveDraft(state) ||
     state.attempts.length > 0 ||
-    Object.keys(state.nextReviews).length > 0 ||
-    (state.agentFaults?.length ?? 0) > 0
+    Object.keys(state.nextReviews).length > 0
   ) {
     return true;
   }
@@ -326,8 +325,7 @@ export function hasWorkToLoseOnReplaceCv(state: GuestPracticeState): boolean {
   if (
     hasActiveDraft(state) ||
     state.attempts.length > 0 ||
-    Object.keys(state.nextReviews).length > 0 ||
-    (state.agentFaults?.length ?? 0) > 0
+    Object.keys(state.nextReviews).length > 0
   ) {
     return true;
   }
@@ -736,6 +734,7 @@ export function transitionGuestState(
       const freshSample = createInitialGuestState();
       return valid({
         ...freshSample,
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(state, ["vacancy", "guided", "cv"]),
         step:
           action.preferredSkill !== undefined
@@ -811,6 +810,7 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(
           state,
           preserved.vacancyText === state.vacancyText
@@ -969,6 +969,7 @@ export function transitionGuestState(
 
       return valid({
         ...createEmptyGuestState(),
+        agentFaults: state.agentFaults ?? [],
         scopes: freshScopes(
           state,
           preserved.vacancyText === state.vacancyText

@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  guestStateFromHistory,
+  historyFromGuestState,
+} from "../src/lib/account/history.ts";
+import {
   AGENT_FAULT_TYPE_LABEL,
   EXAMPLE_SUMMARY,
   MAX_SAVED_AGENT_FAULTS,
   buildAgentContext,
   compareAgentFaultAnswer,
   extractFaultKeywords,
+  getAgentPracticeVisibility,
   getChosenFaults,
   parseSummary,
   type ChosenFault,
@@ -24,8 +29,10 @@ import {
   hasWorkToLoseOnReplaceCv,
   listAppKeys,
   listEvaluatedAgentFaults,
+  maxSupportLevel,
   openGuestStore,
   readGuestStoreMemory,
+  replaceStoredGuestState,
   serializeGuestState,
   summarizeWrittenProgress,
   transitionGuestState,
@@ -422,8 +429,9 @@ test("se pueden borrar uno a uno, todos a la vez y también con «Borrar mis dat
   );
   assert.equal(outcome.result.valid, true);
   assert.equal(outcome.state.agentFaults?.length, 4);
-  assert.equal(hasUserWorkToLose(outcome.state), true);
-  assert.equal(hasWorkToLoseOnReplaceCv(outcome.state), true);
+  // Los fallos del agente se conservan al reemplazar preparación/CV, así que por sí solos no se pierden
+  assert.equal(hasUserWorkToLose(outcome.state), false);
+  assert.equal(hasWorkToLoseOnReplaceCv(outcome.state), false);
 
   // Borrar uno
   outcome = await executeAtomicGuestTransition(
@@ -724,4 +732,221 @@ test("pistas de palabras clave y comparación escrita funcionan con frases y pro
     }),
     "matches_better",
   );
+});
+
+test("los fallos del agente se conservan en /sin-cv, carga/regeneración de CV, ejemplo y recuperación de cuenta", async () => {
+  const day0 = localClock(2026, 1, 18, 10, 0);
+  const chosen = exampleChosen(createInitialGuestState());
+  const savedOne = chosen.slice(0, 1);
+
+  const baseWithOnlyFault = apply(
+    createEmptyGuestState(),
+    [{ type: "SAVE_AGENT_FAULTS", faults: savedOne }],
+    day0,
+  );
+
+  // 1. /sin-cv (SUBMIT_GUIDED_ANSWERS) con un fallo guardado como único trabajo
+  const onlyFault = apply(
+    baseWithOnlyFault,
+    [
+      {
+        type: "UPDATE_GUIDED_ANSWER",
+        index: 0,
+        text: "Migré un servicio de pagos de un monolito a Node.js.",
+      },
+    ],
+    day0,
+  );
+  const afterSinCv = apply(
+    onlyFault,
+    [{ type: "SUBMIT_GUIDED_ANSWERS" }],
+    day0,
+  );
+  assert.deepEqual(afterSinCv.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 2. /sin-cv (SUBMIT_GUIDED_ANSWERS) reemplazando trabajo previo confirmado
+  const afterSinCvReplace = apply(
+    afterSinCv,
+    [
+      { type: "CONFIRM_FACT", factId: afterSinCv.facts[0]!.id },
+      {
+        type: "UPDATE_GUIDED_ANSWER",
+        index: 1,
+        text: "Añadí índices en PostgreSQL para acelerar consultas lentas.",
+      },
+      { type: "SUBMIT_GUIDED_ANSWERS", confirmReplaceWork: true },
+    ],
+    day0,
+  );
+  assert.deepEqual(afterSinCvReplace.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 3. Cargar CV (LOAD_CV_PREPARATION) con un fallo guardado como único trabajo
+  const afterCvFromOnlyFault = apply(
+    baseWithOnlyFault,
+    [
+      {
+        type: "LOAD_CV_PREPARATION",
+        fileName: "cv.pdf",
+        pages: [
+          {
+            pageNumber: 1,
+            text: "Experiencia\nMigré el servicio de pagos a Node.js y añadí índices en PostgreSQL.",
+          },
+        ],
+      },
+    ],
+    day0,
+  );
+  assert.deepEqual(afterCvFromOnlyFault.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 4. Reemplazar CV existente (LOAD_CV_PREPARATION con confirmReplaceWork)
+  const afterCvReplace = apply(
+    afterCvFromOnlyFault,
+    [
+      {
+        type: "LOAD_CV_PREPARATION",
+        fileName: "cv-v2.pdf",
+        pages: [
+          {
+            pageNumber: 1,
+            text: "Experiencia\nOptimicé las consultas de inventario con índices compuestos.",
+          },
+        ],
+        confirmReplaceWork: true,
+      },
+    ],
+    day0,
+  );
+  assert.deepEqual(afterCvReplace.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 5. Regenerar hechos del CV (PROPOSE_FACTS_FROM_CV)
+  const afterProposeCv = apply(
+    afterCvReplace,
+    [
+      {
+        type: "UPDATE_CV_PAGE_TEXT",
+        pageNumber: 1,
+        text: "Experiencia\nAutomaticé los despliegues con GitHub Actions y pruebas automáticas.",
+      },
+      { type: "PROPOSE_FACTS_FROM_CV", confirmReplaceWork: true },
+    ],
+    day0,
+  );
+  assert.deepEqual(afterProposeCv.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 6. Cambiar al caso de ejemplo (SWITCH_TO_SAMPLE_CASE), solo con fallo y reemplazando trabajo previo
+  const afterSampleFromOnlyFault = apply(
+    baseWithOnlyFault,
+    [{ type: "SWITCH_TO_SAMPLE_CASE" }],
+    day0,
+  );
+  assert.equal(afterSampleFromOnlyFault.caseId, "daniela-rios");
+  assert.deepEqual(
+    afterSampleFromOnlyFault.agentFaults,
+    baseWithOnlyFault.agentFaults,
+  );
+
+  const afterSampleReplace = apply(
+    afterProposeCv,
+    [{ type: "SWITCH_TO_SAMPLE_CASE", confirmReplaceWork: true }],
+    day0,
+  );
+  assert.equal(afterSampleReplace.caseId, "daniela-rios");
+  assert.deepEqual(afterSampleReplace.agentFaults, baseWithOnlyFault.agentFaults);
+
+  // 7. Recuperación de cuenta (replaceStoredGuestState con guestStateFromHistory)
+  const storage = memoryStorage();
+  const locks = queuedLocks();
+  storage.setItem(GUEST_STORAGE_KEY, serializeGuestState(afterSampleReplace));
+
+  const accountSource = apply(
+    createInitialGuestState(),
+    [{ type: "DECIDE_AMBIGUOUS_FACT", decision: "yo" }],
+    day0,
+  );
+  const history = historyFromGuestState(accountSource);
+  assert.ok(history);
+  const recovered = guestStateFromHistory(history);
+  assert.ok(recovered);
+  assert.deepEqual(recovered.agentFaults, []);
+
+  const replaced = await replaceStoredGuestState(storage, recovered, {
+    locks,
+    fence: null,
+  });
+  assert.equal(replaced.result.valid, true);
+  assert.deepEqual(replaced.state.agentFaults, baseWithOnlyFault.agentFaults);
+  assert.deepEqual(
+    readGuestStoreMemory(storage).state.agentFaults,
+    baseWithOnlyFault.agentFaults,
+  );
+});
+
+test("en «sin pistas» no se muestra la explicación ni nada que revele la respuesta; abrir pistas cuenta como ayuda", () => {
+  const initial = createInitialGuestState();
+  const chosen = exampleChosen(initial);
+  const grammarFault = chosen.find((item) => item.type === "gramatica")!;
+  const pronFault = chosen.find((item) => item.type === "pronunciacion")!;
+
+  // Sin pistas antes de enviar: no muestra explicación, ni mejor frase, ni palabras clave, ni FALTÓ
+  const hiddenGrammar = getAgentPracticeVisibility(
+    grammarFault,
+    "sin-pistas",
+    false,
+  );
+  assert.equal(hiddenGrammar.showReason, false);
+  assert.equal(hiddenGrammar.showBetter, false);
+  assert.equal(hiddenGrammar.showKeywords, false);
+  assert.equal(hiddenGrammar.showMissed, false);
+  assert.equal(hiddenGrammar.showSaid, true);
+
+  // En pronunciación (DIJE === MEJOR), sin pistas tampoco revela la palabra ni la explicación fonética
+  const hiddenPron = getAgentPracticeVisibility(pronFault, "sin-pistas", false);
+  assert.equal(hiddenPron.showReason, false);
+  assert.equal(hiddenPron.showBetter, false);
+  assert.equal(hiddenPron.showKeywords, false);
+  assert.equal(hiddenPron.showSaid, false);
+
+  // Al abrir «palabras-clave» o «frase-completa», se muestra la explicación y cuenta como ayuda usada
+  const withKeywords = getAgentPracticeVisibility(
+    grammarFault,
+    "palabras-clave",
+    false,
+  );
+  assert.equal(withKeywords.showKeywords, true);
+  assert.equal(withKeywords.showReason, true);
+  assert.equal(withKeywords.showBetter, false);
+  assert.equal(
+    maxSupportLevel("sin-pistas", "palabras-clave"),
+    "palabras-clave",
+  );
+
+  const withFull = getAgentPracticeVisibility(
+    grammarFault,
+    "frase-completa",
+    false,
+  );
+  assert.equal(withFull.showBetter, true);
+  assert.equal(withFull.showReason, true);
+  assert.equal(
+    maxSupportLevel("sin-pistas", "frase-completa"),
+    "frase-completa",
+  );
+
+  // Tras enviar la respuesta, se muestra la referencia y la explicación para comparar
+  const afterSubmit = getAgentPracticeVisibility(
+    pronFault,
+    "sin-pistas",
+    true,
+  );
+  assert.equal(afterSubmit.showBetter, true);
+  assert.equal(afterSubmit.showReason, true);
+
+  // Comprueba que practice-view.tsx no muestre fault.reason sin pasar por visibilidad de apoyo
+  const practiceViewSource = readFileSync(
+    new URL("../src/components/agent/practice-view.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(practiceViewSource, /getAgentPracticeVisibility\(/);
+  assert.match(practiceViewSource, /visibility\.showReason/);
 });
