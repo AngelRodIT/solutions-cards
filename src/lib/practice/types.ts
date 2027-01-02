@@ -133,8 +133,22 @@ export interface PracticeAttempt {
   readonly maxSupportSeen: SupportLevelId;
   readonly factsVersion: number;
   readonly createdAt: string;
+  /** Día natural local (YYYY-MM-DD) fijado al enviar el intento. Opcional en datos previos. */
+  readonly practiceDay?: string;
   readonly review: AttemptReview;
 }
+
+export const REVIEW_INTERVAL_DAYS = [1, 3, 7] as const;
+
+export type ReviewIntervalDays = (typeof REVIEW_INTERVAL_DAYS)[number];
+
+export type ReviewProgressionOutcome =
+  | "initial"
+  | "advanced"
+  | "maintained_max"
+  | "maintained_same_day"
+  | "maintained_keywords"
+  | "reset_full_sentence";
 
 export interface NextReviewItem {
   readonly skill: SkillSlug;
@@ -144,6 +158,14 @@ export interface NextReviewItem {
   readonly recommendedSupport: SupportLevelId;
   readonly lastAttemptId: string;
   readonly factsVersion: number;
+  /** Intervalo vigente en días (1, 3 o 7). Opcional en datos guardados antes de P5. */
+  readonly intervalDays?: ReviewIntervalDays;
+  /** Día natural local (YYYY-MM-DD) en que se fijó el repaso. Opcional en datos previos. */
+  readonly scheduledDay?: string;
+  /** Regla aplicada en el último cálculo del intervalo. Opcional en datos previos. */
+  readonly progression?: ReviewProgressionOutcome;
+  /** Intentos ya aplicados a los repasos de esta habilidad para evitar doble aplicación. */
+  readonly appliedAttemptIds?: readonly string[];
   /** Repaso migrado de la versión 1 sin el intento al que apunta. */
   readonly legacyWithoutAttempt?: boolean;
 }
@@ -388,6 +410,7 @@ export type InvalidTransitionReason =
   | "empty_attempt"
   | "duplicate_submission"
   | "stale_question"
+  | "tutor_failed"
   | "storage_busy"
   | "fact_changed_elsewhere"
   | "content_replaced"
