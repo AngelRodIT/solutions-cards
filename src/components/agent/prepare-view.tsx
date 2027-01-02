@@ -21,10 +21,13 @@ interface PrepareViewProps {
   readonly message: string | null;
   readonly draft: string | null;
   readonly agent: AgentName;
+  readonly savedCount: number;
+  readonly dueCount: number;
   readonly onDraft: (draft: string | null) => void;
   readonly onAgent: (agent: AgentName) => void;
   readonly onPaste: () => void;
   readonly onExample: () => void;
+  readonly onOpenSaved: () => void;
 }
 
 function MissingFacts({ state }: { readonly state: GuestPracticeState }) {
@@ -67,10 +70,13 @@ export function PrepareView({
   message,
   draft,
   agent,
+  savedCount,
+  dueCount,
   onDraft,
   onAgent,
   onPaste,
   onExample,
+  onOpenSaved,
 }: PrepareViewProps) {
   return (
     <div className="layout">
@@ -83,6 +89,28 @@ export function PrepareView({
           Conversa por voz donde ya lo haces y trae aquí lo que falló.
         </p>
         <div className="side">
+          {savedCount > 0 && (
+            <div className="note yellow side-block">
+              <strong>
+                {savedCount === 1
+                  ? "Tienes 1 fallo guardado"
+                  : `Tienes ${savedCount} fallos guardados`}
+              </strong>
+              <p className="small">
+                {dueCount > 0
+                  ? `${dueCount === 1 ? "1 toca repasar hoy" : `${dueCount} tocan repasar hoy`} · repaso por escrito (1, 3 y 7 días).`
+                  : "Listos para repasar por escrito con intervalos de 1, 3 y 7 días."}
+              </p>
+              <div className={styles.sideActions}>
+                <button type="button" className="link" onClick={onOpenSaved}>
+                  Ver y repasar mis fallos
+                </button>
+                <Link className="link" href="/progreso">
+                  Ver en Progreso
+                </Link>
+              </div>
+            </div>
+          )}
           <div className="note side-block" role="note">
             <strong>Tú copias y pegas.</strong>
             <p className="small">

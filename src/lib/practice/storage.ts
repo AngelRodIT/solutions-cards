@@ -1,6 +1,20 @@
+import {
+  MAX_REASON_LENGTH,
+  MAX_SAVED_AGENT_FAULTS,
+  MAX_SENTENCE_LENGTH,
+} from "../agent-handoff/limits.ts";
+import {
+  isAgentFaultId,
+  isFaultType,
+  isSummaryOrigin,
+} from "../agent-handoff/practice.ts";
 import { MAX_CV_PAGES } from "../cv/limits.ts";
 import { isSkillSlug, type SkillSlug } from "../skills.ts";
-import { DANIELA_CASE, createEmptyGuestState } from "./sample-case.ts";
+import {
+  DANIELA_CASE,
+  MAX_DRAFT_LENGTH,
+  createEmptyGuestState,
+} from "./sample-case.ts";
 import {
   isReviewIntervalDays,
   isReviewProgressionOutcome,
@@ -20,6 +34,7 @@ import type {
   PracticeTemplate,
   PreparationSourceKind,
   PreparedQuestion,
+  SavedAgentFault,
   TurnKind,
 } from "./types.ts";
 
@@ -336,6 +351,54 @@ function isNextReviewItem(value: unknown): value is NextReviewItem {
   );
 }
 
+function isSavedAgentFault(value: unknown): value is SavedAgentFault {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isAgentFaultId(value.id) &&
+    isFaultType(value.type) &&
+    isNonEmptyString(value.said) &&
+    value.said.trim().length > 0 &&
+    value.said.length <= MAX_SENTENCE_LENGTH &&
+    isNonEmptyString(value.better) &&
+    value.better.trim().length > 0 &&
+    value.better.length <= MAX_SENTENCE_LENGTH &&
+    isNonEmptyString(value.reason) &&
+    value.reason.trim().length > 0 &&
+    value.reason.length <= MAX_REASON_LENGTH &&
+    (value.missed === undefined ||
+      (isNonEmptyString(value.missed) &&
+        value.missed.trim().length > 0 &&
+        value.missed.length <= MAX_SENTENCE_LENGTH)) &&
+    (value.factId === undefined || isNonEmptyString(value.factId)) &&
+    isSummaryOrigin(value.origin) &&
+    isNonEmptyString(value.savedAt) &&
+    isValidIsoCalendarDate(value.savedDay) &&
+    value.modality === "escrito" &&
+    isValidIsoCalendarDate(value.dueDate) &&
+    isNonEmptyString(value.scheduledAt) &&
+    isValidIsoCalendarDate(value.scheduledDay) &&
+    isReviewIntervalDays(value.intervalDays) &&
+    isSupportLevelId(value.recommendedSupport) &&
+    isReviewProgressionOutcome(value.progression) &&
+    typeof value.reviewCount === "number" &&
+    Number.isInteger(value.reviewCount) &&
+    value.reviewCount >= 0 &&
+    (value.lastReviewedAt === undefined ||
+      isNonEmptyString(value.lastReviewedAt)) &&
+    (value.lastPracticeDay === undefined ||
+      isValidIsoCalendarDate(value.lastPracticeDay)) &&
+    (value.lastMaxSupportSeen === undefined ||
+      isSupportLevelId(value.lastMaxSupportSeen)) &&
+    (value.lastAnswer === undefined ||
+      (typeof value.lastAnswer === "string" &&
+        value.lastAnswer.length <= MAX_DRAFT_LENGTH)) &&
+    isStringArray(value.appliedSubmissionIds) &&
+    value.appliedSubmissionIds.every((id) => id.length > 0)
+  );
+}
+
 function isPracticeStep(value: unknown): value is PracticeStep {
   if (!isRecord(value) || typeof value.kind !== "string") {
     return false;
@@ -501,6 +564,7 @@ function migrateV1ToV2(v1: V1GuestPracticeState): GuestPracticeState {
       ]),
     ) as GuestPracticeState["nextReviews"],
     processedSubmissionIds: v1.processedSubmissionIds,
+    agentFaults: [],
     turnCounter: v1.turnCounter,
   };
 }
@@ -551,6 +615,10 @@ function isV2GuestPracticeState(value: unknown): value is GuestPracticeState {
     !Array.isArray(value.attempts) ||
     !value.attempts.every(isPracticeAttempt) ||
     !isValidNextReviewsMap(value.nextReviews) ||
+    (value.agentFaults !== undefined &&
+      (!Array.isArray(value.agentFaults) ||
+        value.agentFaults.length > MAX_SAVED_AGENT_FAULTS ||
+        !value.agentFaults.every(isSavedAgentFault))) ||
     !isStringArray(value.processedSubmissionIds) ||
     typeof value.turnCounter !== "number" ||
     !Number.isInteger(value.turnCounter) ||
@@ -635,13 +703,24 @@ function findStateIncoherence(state: GuestPracticeState): string | null {
   const pages = state.cvPages.map((page) => page.pageNumber);
   // Los datos guardados antes de los excedentes no los traen.
   const everyFact = [...state.facts, ...(state.overflowFacts ?? [])];
+  const agentFaults = state.agentFaults ?? [];
   if (
     new Set(everyFact.map((fact) => fact.id)).size !==
       (state.overflowFacts?.length ?? 0) + state.facts.length ||
     attempts.size !== state.attempts.length ||
-    new Set(pages).size !== pages.length
+    new Set(pages).size !== pages.length ||
+    new Set(agentFaults.map((fault) => fault.id)).size !== agentFaults.length
   ) {
     return "duplicated_identifier";
+  }
+  for (const fault of agentFaults) {
+    if (
+      new Set(fault.appliedSubmissionIds).size !==
+        fault.appliedSubmissionIds.length ||
+      fault.appliedSubmissionIds.length > fault.reviewCount
+    ) {
+      return "incoherent_agent_fault";
+    }
   }
   // Nada puede venir de una versión de los hechos que aún no existe.
   if (
@@ -867,6 +946,7 @@ export function deserializeGuestState(raw: string | null): DeserializeResult {
       omittedContacts: parsed.state.omittedContacts ?? [],
       omittedShortFragments: parsed.state.omittedShortFragments ?? [],
       overflowFacts: parsed.state.overflowFacts ?? [],
+      agentFaults: parsed.state.agentFaults ?? [],
     },
   };
 }

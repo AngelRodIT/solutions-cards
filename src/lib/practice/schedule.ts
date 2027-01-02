@@ -1,3 +1,4 @@
+import type { ChosenFault } from "../agent-handoff/types.ts";
 import type { SkillSlug, SupportLevelId } from "../skills.ts";
 import {
   REVIEW_INTERVAL_DAYS,
@@ -7,6 +8,7 @@ import {
   type PracticeAttempt,
   type ReviewIntervalDays,
   type ReviewProgressionOutcome,
+  type SavedAgentFault,
 } from "./types.ts";
 
 export const defaultClock: Clock = () => new Date();
@@ -240,6 +242,49 @@ export interface ApplyReviewAttemptResult {
   readonly applied: boolean;
 }
 
+function computeNextInterval(input: {
+  readonly previousInterval: ReviewIntervalDays;
+  readonly previousScheduledDay: string;
+  readonly maxSupportSeen: SupportLevelId;
+  readonly effectiveDay: string;
+  readonly hasKnownPracticeDay: boolean;
+}): {
+  readonly intervalDays: ReviewIntervalDays;
+  readonly progression: ReviewProgressionOutcome;
+} {
+  const {
+    previousInterval,
+    previousScheduledDay,
+    maxSupportSeen,
+    effectiveDay,
+    hasKnownPracticeDay,
+  } = input;
+
+  if (maxSupportSeen === "frase-completa") {
+    return { intervalDays: 1, progression: "reset_full_sentence" };
+  }
+  if (
+    maxSupportSeen === "sin-pistas" &&
+    hasKnownPracticeDay &&
+    effectiveDay > previousScheduledDay
+  ) {
+    return {
+      intervalDays: nextReviewIntervalDays(previousInterval),
+      progression: previousInterval === 7 ? "maintained_max" : "advanced",
+    };
+  }
+  if (maxSupportSeen === "palabras-clave") {
+    return {
+      intervalDays: previousInterval,
+      progression: "maintained_keywords",
+    };
+  }
+  return {
+    intervalDays: previousInterval,
+    progression: "maintained_same_day",
+  };
+}
+
 /**
  * Regla de avance y retroceso entre 1, 3 y 7 días:
  * - Primer ciclo completado de la habilidad: 1 día.
@@ -277,27 +322,15 @@ export function applyReviewAttempt(
     intervalDays = 1;
     progression = "initial";
   } else {
-    const previousInterval = resolveReviewIntervalDays(previousReview);
-    const previousScheduledDay = getReviewScheduledDay(previousReview);
-
-    if (attempt.maxSupportSeen === "frase-completa") {
-      intervalDays = 1;
-      progression = "reset_full_sentence";
-    } else if (
-      attempt.maxSupportSeen === "sin-pistas" &&
-      hasKnownPracticeDay &&
-      effectiveDay > previousScheduledDay
-    ) {
-      intervalDays = nextReviewIntervalDays(previousInterval);
-      progression =
-        previousInterval === 7 ? "maintained_max" : "advanced";
-    } else if (attempt.maxSupportSeen === "palabras-clave") {
-      intervalDays = previousInterval;
-      progression = "maintained_keywords";
-    } else {
-      intervalDays = previousInterval;
-      progression = "maintained_same_day";
-    }
+    const computed = computeNextInterval({
+      previousInterval: resolveReviewIntervalDays(previousReview),
+      previousScheduledDay: getReviewScheduledDay(previousReview),
+      maxSupportSeen: attempt.maxSupportSeen,
+      effectiveDay,
+      hasKnownPracticeDay,
+    });
+    intervalDays = computed.intervalDays;
+    progression = computed.progression;
   }
 
   const prevApplied =
@@ -327,14 +360,103 @@ export function applyReviewAttempt(
   return { review, applied: true };
 }
 
+export function createSavedAgentFault(
+  fault: ChosenFault,
+  now: Date,
+): SavedAgentFault {
+  const today = toLocalIsoDate(now);
+  const isoNow = now.toISOString();
+  return {
+    id: fault.id,
+    type: fault.type,
+    said: fault.said,
+    better: fault.better,
+    reason: fault.reason,
+    ...(fault.missed !== undefined ? { missed: fault.missed } : {}),
+    ...(fault.factId !== undefined ? { factId: fault.factId } : {}),
+    origin: fault.origin,
+    savedAt: isoNow,
+    savedDay: today,
+    modality: "escrito",
+    dueDate: addCalendarDays(today, 1),
+    scheduledAt: isoNow,
+    scheduledDay: today,
+    intervalDays: 1,
+    recommendedSupport: "palabras-clave",
+    progression: "initial",
+    reviewCount: 0,
+    appliedSubmissionIds: [],
+  };
+}
+
+export interface ApplyAgentFaultReviewInput {
+  readonly fault: SavedAgentFault;
+  readonly submissionId: string;
+  readonly answer: string;
+  readonly maxSupportSeen: SupportLevelId;
+  readonly now: Date;
+}
+
+export interface ApplyAgentFaultReviewResult {
+  readonly fault: SavedAgentFault;
+  readonly applied: boolean;
+}
+
+/**
+ * Aplica un repaso escrito de un fallo del agente reutilizando la misma regla
+ * de intervalos 1 / 3 / 7 días que las habilidades. Idempotente por submissionId.
+ */
+export function applyAgentFaultReview(
+  input: ApplyAgentFaultReviewInput,
+): ApplyAgentFaultReviewResult {
+  const { fault, submissionId, answer, maxSupportSeen, now } = input;
+  if (fault.appliedSubmissionIds.includes(submissionId)) {
+    return { fault, applied: false };
+  }
+
+  const today = toLocalIsoDate(now);
+  const previousInterval = resolveReviewIntervalDays(fault);
+  const previousScheduledDay = getReviewScheduledDay(fault);
+  const { intervalDays, progression } = computeNextInterval({
+    previousInterval,
+    previousScheduledDay,
+    maxSupportSeen,
+    effectiveDay: today,
+    hasKnownPracticeDay: true,
+  });
+
+  const recommendedSupport: SupportLevelId =
+    intervalDays === 1 ? "palabras-clave" : "sin-pistas";
+  const isoNow = now.toISOString();
+
+  return {
+    applied: true,
+    fault: {
+      ...fault,
+      modality: "escrito",
+      dueDate: addCalendarDays(today, intervalDays),
+      scheduledAt: isoNow,
+      scheduledDay: today,
+      intervalDays,
+      recommendedSupport,
+      progression,
+      reviewCount: fault.reviewCount + 1,
+      lastReviewedAt: isoNow,
+      lastPracticeDay: today,
+      lastMaxSupportSeen: maxSupportSeen,
+      lastAnswer: answer,
+      appliedSubmissionIds: [...fault.appliedSubmissionIds, submissionId],
+    },
+  };
+}
+
 export type ReviewDueState =
   | "overdue"
   | "due_today"
   | "due_tomorrow"
   | "upcoming";
 
-export interface EvaluatedReview {
-  readonly review: NextReviewItem;
+interface EvaluatedDueMetadata {
   readonly intervalDays: ReviewIntervalDays;
   readonly dueState: ReviewDueState;
   readonly daysUntilDue: number;
@@ -345,18 +467,22 @@ export interface EvaluatedReview {
   readonly statusSummaryEs: string;
 }
 
-/**
- * Calcula al abrir o mostrar la sesión si cada repaso está vencido, toca hoy,
- * mañana o en días posteriores, sin tareas programadas.
- */
-export function evaluateScheduledReview(
-  review: NextReviewItem,
+export interface EvaluatedReview extends EvaluatedDueMetadata {
+  readonly review: NextReviewItem;
+}
+
+export interface EvaluatedAgentFaultReview extends EvaluatedDueMetadata {
+  readonly fault: SavedAgentFault;
+}
+
+function evaluateDueMetadata(
+  item: Pick<NextReviewItem, "dueDate" | "intervalDays" | "scheduledDay">,
   now: Date,
-): EvaluatedReview {
+): EvaluatedDueMetadata {
   const today = toLocalIsoDate(now);
-  const intervalDays = resolveReviewIntervalDays(review);
-  const scheduledDay = getReviewScheduledDay(review);
-  const daysUntilDue = diffCalendarDays(today, review.dueDate);
+  const intervalDays = resolveReviewIntervalDays(item);
+  const scheduledDay = getReviewScheduledDay(item);
+  const daysUntilDue = diffCalendarDays(today, item.dueDate);
 
   let dueState: ReviewDueState;
   let statusSummaryEs: string;
@@ -376,16 +502,29 @@ export function evaluateScheduledReview(
   }
 
   return {
-    review,
     intervalDays,
     dueState,
     daysUntilDue,
     scheduledDay,
-    dayLabel: describeReviewDayLabel(review.dueDate, now, intervalDays),
+    dayLabel: describeReviewDayLabel(item.dueDate, now, intervalDays),
     intervalLabel: `Día ${intervalDays}`,
     nextMilestoneDays:
       intervalDays === 1 ? 3 : intervalDays === 3 ? 7 : null,
     statusSummaryEs,
+  };
+}
+
+/**
+ * Calcula al abrir o mostrar la sesión si cada repaso está vencido, toca hoy,
+ * mañana o en días posteriores, sin tareas programadas.
+ */
+export function evaluateScheduledReview(
+  review: NextReviewItem,
+  now: Date,
+): EvaluatedReview {
+  return {
+    review,
+    ...evaluateDueMetadata(review, now),
   };
 }
 
@@ -397,6 +536,32 @@ export function listEvaluatedReviews(
     .filter((item): item is NextReviewItem => item !== undefined)
     .map((review) => evaluateScheduledReview(review, now))
     .sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate));
+}
+
+export function evaluateAgentFaultReview(
+  fault: SavedAgentFault,
+  now: Date,
+): EvaluatedAgentFaultReview {
+  return {
+    fault,
+    ...evaluateDueMetadata(fault, now),
+  };
+}
+
+export function listEvaluatedAgentFaults(
+  agentFaults: readonly SavedAgentFault[] | undefined,
+  now: Date,
+): readonly EvaluatedAgentFaultReview[] {
+  if (agentFaults === undefined || agentFaults.length === 0) {
+    return [];
+  }
+  return agentFaults
+    .map((fault) => evaluateAgentFaultReview(fault, now))
+    .sort(
+      (a, b) =>
+        a.fault.dueDate.localeCompare(b.fault.dueDate) ||
+        a.fault.savedAt.localeCompare(b.fault.savedAt),
+    );
 }
 
 export interface RealDayRetentionSummary {

@@ -199,16 +199,20 @@ test("un puesto o un archivo sin nombre no borra tecnologías", () => {
   assert.equal(context.redactedFacts, 0);
 });
 
-test("la función no usa red, claves ni almacenamiento", () => {
+test("la función no usa red, claves ni almacenamiento directo", () => {
   const dirs = ["src/lib/agent-handoff", "src/components/agent", "src/app/agente"];
   for (const dir of dirs) {
     const url = new URL(`../${dir}/`, import.meta.url);
     for (const name of readdirSync(url).filter((n) => /\.tsx?$/.test(n))) {
+      const source = readFileSync(new URL(name, url), "utf8");
       assert.doesNotMatch(
-        readFileSync(new URL(name, url), "utf8"),
-        /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|dangerouslySetInnerHTML|process\.env|dispatch\(/,
+        source,
+        /\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|dangerouslySetInnerHTML|process\.env/,
         `${dir}/${name}`,
       );
+      if (dir !== "src/components/agent") {
+        assert.doesNotMatch(source, /\bdispatch\(/, `${dir}/${name}`);
+      }
     }
   }
 });
