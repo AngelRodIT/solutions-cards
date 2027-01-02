@@ -111,32 +111,54 @@ test("fechas, años, versiones, IP y miles no son teléfonos", () => {
   }
 });
 
-test("paridad con main en fechas, intervalos, porcentajes, versiones y cifras", () => {
-  // Frases que main conserva: ninguna puede perderse.
+test("paridad con main en frases técnicas con fechas, periodos, IP, versiones, cifras y porcentajes", () => {
+  const technicalFragments = [
+    "12-05-2024",
+    "2024-05-12",
+    "15.03.2021",
+    "12 05 2024",
+    "(12-05-2024)",
+    "(12-05-2024) 24h",
+    "12-05-2024 (45% menos)",
+    "2021-2023",
+    "2019 - 2023",
+    "2021-03 - 2023-05",
+    "(2021-03–2023-05)",
+    "2021-03-2023-05",
+    "(2021-2023) 100% remoto",
+    "(2021-2023) 50 usuarios",
+    "120 servidores (2021-2023)",
+    "1.200.000 (2021-2023)",
+    "1.200.000 registros entre 2021-2023",
+    "99.9% SLA (2020-2024)",
+    "10.0.0.1",
+    "192.168.100.200",
+    "192.168.100.200 (2021-2023)",
+    "10.20.30.40",
+    "(10.20.30.40)",
+    "versión 10.02.03.04",
+    "v10.0.19041.1234 (2021-2023)",
+    "versión 2024.11.20345",
+    "build 10.0.19041.1234",
+    "v2.14.300 con 99.9% de disponibilidad",
+  ];
+  const prefixes = [
+    "Mantuve el servicio de facturación",
+    "Lideré el equipo de soporte",
+    "Desarrollé el módulo de soporte y contacto",
+  ];
   const mainKept = [
-    "Mantuve el servicio de facturación el 12-05-2024.",
-    "Mantuve el servicio de facturación el 2024-05-12.",
-    "Mantuve el servicio de facturación el 15.03.2021.",
-    "Mantuve el servicio de facturación el 12 05 2024.",
-    "Reduje errores el 12-05-2024 (45% menos).",
-    "Mantuve el servicio (12-05-2024) 24h.",
     "Desarrollé APIs (2021-03–2023-05).",
-    "Mantuve el servicio de 2021-03 - 2023-05.",
-    "Entregué el módulo 2021-03-2023-05 en producción.",
-    "Mantuve el servicio en 2021-2023.",
-    "Mantuve el servicio en 2019 - 2023.",
-    "Desarrollé el formulario de contacto en 2021-2023.",
-    "Soporte directo 2021-2023.",
     "Lideré el equipo de soporte (2021-2023) 100% remoto.",
-    "Lideré el equipo de soporte (2021-2023) 50 usuarios.",
-    "Migré 120 servidores (2021-2023).",
-    "Procesé 1.200.000 (2021-2023).",
-    "Atendí 1.200.000 registros entre 2021-2023.",
-    "Versión v10.0.19041.1234 (2021-2023).",
-    "Publiqué la versión 2024.11.20345 en producción.",
-    "Desplegué el build 10.0.19041.1234 sin cortes.",
-    "Configuré 192.168.100.200 (2021-2023).",
-    "Configuré la subred 10.20.30.40 en producción.",
+    "Atendí soporte y contacto 2021-2023.",
+    "Configuré el proxy interno (10.20.30.40).",
+    "Desplegué la versión 10.02.03.04 en producción.",
+    "Desarrollé el formulario de contacto en 2021-2023.",
+    "Actualicé la app el 12-05-2024 (contacto con clientes).",
+    "Soporte directo 2021-2023.",
+    ...prefixes.flatMap((prefix) =>
+      technicalFragments.map((fragment) => `${prefix} ${fragment}.`),
+    ),
   ];
   for (const line of mainKept) {
     assert.equal(stripContactFragments(line).keptText, line, line);
@@ -162,7 +184,7 @@ test("paridad con main en fechas, intervalos, porcentajes, versiones y cifras", 
   }
 });
 
-test("un teléfono junto a una palabra de contacto o en pares se retira aunque parezca fecha", () => {
+test("un teléfono con forma de fecha solo se retira con indicación explícita inmediata", () => {
   const cases = [
     `${USEFUL}, llámame al 55 12 03 2021`,
     `${USEFUL}, llámame al 12-05-2024`,
@@ -170,20 +192,13 @@ test("un teléfono junto a una palabra de contacto o en pares se retira aunque p
     `${USEFUL}, llámame al 2021-2023`,
     `${USEFUL}, tel: 12-05-2024`,
     `${USEFUL}, tel. 2024-05-12`,
-    `${USEFUL}, cel 12-05-2024`,
+    `${USEFUL}, teléfono: 12-05-2024`,
     `${USEFUL}, cel. 2021-2023`,
-    `${USEFUL}, contacto: 12-05-2024`,
-    `${USEFUL}, whatsapp 2024-05-12`,
+    `${USEFUL}, móvil: 12-05-2024`,
+    `${USEFUL}, whatsapp: 2024-05-12`,
     `${USEFUL}, 12-05-2024 (WhatsApp)`,
     `${USEFUL}, 12.05.2024 (móvil personal)`,
     `${USEFUL}, 12.05.2024 (mi móvil personal)`,
-    `${USEFUL}, 55 12 03 2021`,
-    `${USEFUL}, 55-12-03-2021`,
-    `${USEFUL}, 55.12.03.2021`,
-    `${USEFUL}, 55 12 03 20 21`,
-    `${USEFUL}, 12 05 20 24`,
-    `${USEFUL}, 12-05-20-24`,
-    `${USEFUL}, 12.05.20.24`,
   ];
   for (const line of cases) {
     const result = propose(line);

@@ -1,5 +1,5 @@
 import {
-  hasPhoneContactContext,
+  hasExplicitPhoneCue,
   isContactInfoLine,
   stripContactFragments,
 } from "../cv/contact-filter.ts";
@@ -328,9 +328,7 @@ function isIpv4(candidate: string): boolean {
   const parts = candidate.split(".");
   return (
     parts.length === 4 &&
-    parts.every(
-      (part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255,
-    )
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
   );
 }
 
@@ -347,10 +345,7 @@ function isPhoneLike(candidate: string, before: string, after: string): boolean 
   if (digits.length < 8 || digits.length > 15) {
     return false;
   }
-  if (
-    candidate.startsWith("+") ||
-    hasPhoneContactContext(before, after, candidate)
-  ) {
+  if (candidate.startsWith("+") || hasExplicitPhoneCue(before, after)) {
     return true;
   }
   return !(

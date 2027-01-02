@@ -108,10 +108,12 @@ const CASES: readonly (readonly [string, string | null])[] = [
   ["Organicé el evento de datos, 12-05-2024 (personal)", `Organicé el evento de datos, ${C} (personal)`],
   ["Organicé el evento de datos, 15.03.2021", `Organicé el evento de datos, ${C}`],
   ["Organicé el evento de datos, tel: 2024-05-12", `Organicé el evento de datos, tel: ${C}`],
-  ["Organicé el evento de datos, contacto: 2021-2023", `Organicé el evento de datos, contacto: ${C}`],
-  ["Organicé el evento de datos, whatsapp 2024-05-12", `Organicé el evento de datos, whatsapp ${C}`],
-  ["Organicé el evento de datos, 12 05 20 24", `Organicé el evento de datos, ${C}`],
-  ["Organicé el evento de datos, 12.05.20.24", `Organicé el evento de datos, ${C}`],
+  ["Organicé el evento de datos, tel. 2024-05-12", `Organicé el evento de datos, tel. ${C}`],
+  ["Organicé el evento de datos, teléfono: 2024-05-12", `Organicé el evento de datos, teléfono: ${C}`],
+  ["Organicé el evento de datos, cel. 2021-2023", `Organicé el evento de datos, cel. ${C}`],
+  ["Organicé el evento de datos, móvil: 2024-05-12", `Organicé el evento de datos, móvil: ${C}`],
+  ["Organicé el evento de datos. WhatsApp: 2024-05-12", "Organicé el evento de datos."],
+  ["Organicé el evento de datos, whatsapp: 2024-05-12", ""],
   ["Mi portafolio es alopez.dev", `Mi portafolio es ${C}`],
   ["Mi web es alopez.com", `Mi web es ${C}`],
   ["Más en alopez.com", `Más en ${C}`],
@@ -165,7 +167,10 @@ const CASES: readonly (readonly [string, string | null])[] = [
   ["Procesé 1.200.000 (2021-2023).", INTACT],
   ["Configuré 192.168.100.200 (2021-2023).", INTACT],
   ["Configuré la subred 10.20.30.40 en producción.", INTACT],
+  ["Configuré el proxy interno (10.20.30.40).", INTACT],
+  ["Desplegué la versión 10.02.03.04 en producción.", INTACT],
   ["Versión v10.0.19041.1234 (2021-2023).", INTACT],
+  ["Atendí soporte y contacto 2021-2023.", INTACT],
   ["Soporte directo 2021-2023.", INTACT],
   ["Desarrollé el formulario de contacto en 2021-2023.", INTACT],
   ["Configuré el servidor 10.0.0.1 y el 192.168.100.200.", INTACT],
@@ -188,4 +193,61 @@ test("el puesto se filtra igual y conserva una empresa de una palabra", () => {
   const company = buildAgentContext(withText("Trabajé con Globant.", "Backend Engineer - Globant"));
   assert.equal(company.role, "Backend Engineer - Globant");
   assert.equal(company.redactedFacts, 0);
+});
+
+test("paridad con main en frases técnicas del contexto del agente", () => {
+  const mainKeptFragments = [
+    "2024-05-12",
+    "(2024-05-12)",
+    "2021-2023",
+    "2019 - 2023",
+    "2021-03 - 2023-05",
+    "(2021-03–2023-05)",
+    "(2021-2023) 100% remoto",
+    "(2021-2023) 50 usuarios",
+    "120 servidores (2021-2023)",
+    "1.200.000 (2021-2023)",
+    "1.200.000 registros entre 2021-2023",
+    "99.9% SLA (2020-2024)",
+    "10.0.0.1",
+    "192.168.100.200",
+    "192.168.100.200 (2021-2023)",
+    "10.20.30.40",
+    "(10.20.30.40)",
+    "versión 10.02.03.04",
+    "v10.0.19041.1234 (2021-2023)",
+    "v2.14.300 con 99.9% de disponibilidad",
+  ];
+  // Frases donde main ya ocultaba la secuencia numérica: no pueden reaparecer.
+  const mainRedactedPairs: readonly (readonly [string, string])[] = [
+    ["versión 2024.11.20345", `versión ${C}`],
+    ["build 10.0.19041.1234", `build ${C}`],
+    ["12-05-2024 (personal)", `${C} (personal)`],
+    ["15.03.2021", C],
+  ];
+  const prefixes = [
+    "Mantuve el servicio de facturación",
+    "Lideré el equipo de soporte",
+    "Atendí soporte y contacto",
+    "Desarrollé el formulario de contacto en",
+  ];
+  const wrong: string[] = [];
+  for (const prefix of prefixes) {
+    for (const fragment of mainKeptFragments) {
+      const line = `${prefix} ${fragment}.`;
+      const actual = buildAgentContext(withText(line)).facts[0]?.text ?? "";
+      if (actual !== line) {
+        wrong.push(`${line} → ${actual}`);
+      }
+    }
+    for (const [fragment, expectedFragment] of mainRedactedPairs) {
+      const line = `${prefix} ${fragment}.`;
+      const expected = `${prefix} ${expectedFragment}.`;
+      const actual = buildAgentContext(withText(line)).facts[0]?.text ?? "";
+      if (actual !== expected) {
+        wrong.push(`${line} → ${actual}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
